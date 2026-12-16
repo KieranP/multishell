@@ -26,6 +26,7 @@ use crate::connection::ConnectionId;
 use crate::control::SessionStateReport;
 use crate::debug_counts::SessionUsage;
 use crate::git_watch::GitWatchOrder;
+use crate::process_log::log_error;
 use crate::protocol::{
     Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalSize,
 };
@@ -130,7 +131,7 @@ impl Sessions {
         let integration =
             IntegrationFiles::write(helper.as_deref().unwrap_or_default(), integration_folder)
                 .inspect_err(|error| {
-                    eprintln!("multishell: writing the shell integration failed: {error}");
+                    log_error("writing the shell integration", &error);
                 })
                 .ok();
         std::thread::Builder::new()

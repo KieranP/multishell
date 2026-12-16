@@ -18,6 +18,7 @@ use crate::daemon::{Daemon, DaemonSetup};
 use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::open_file_limit::raise_open_file_limit;
 use crate::process::{Launch, spawn_unattended};
+use crate::process_log::log_error;
 use crate::state_paths::StatePaths;
 
 mod unused_builds;
@@ -133,7 +134,7 @@ async fn serve_until_idle(
                 tokio::spawn(async move {
                     let stream = StallLimited::new(stream, STALLED_CONNECTION);
                     if let Err(error) = serve(stream, daemon).await {
-                        eprintln!("multishell: an app's connection ended: {error}");
+                        log_error("serving an app", &error);
                     }
                     connections.fetch_sub(1, Ordering::SeqCst);
                 });

@@ -1,5 +1,5 @@
-//! `debug tools`, the View menu's item; `debug samples` and `debug memory`, what they
-//! measured; `debug screenshot`, drawn by the app and written
+//! `debug tools`, the View menu's item; `debug samples`, `memory`, `git` and `mark`, what
+//! they measured; `debug screenshot`, drawn by the app and written
 //! here, so the app never writes a path a request names; `debug notifications`; and
 //! `debug report`, a state as a hook sends it.
 
@@ -14,6 +14,7 @@ use multishell_daemon::control::{
     ControlRefusal, ControlRequest, ReportedState, SessionStateReport,
 };
 
+use super::debug_log::run_log;
 use super::{DEBUG, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
@@ -27,9 +28,11 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
 /// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 5] = ["git", "info", "log", "mark", "services"];
+const LATER_SUBCOMMANDS: [&str; 2] = ["info", "services"];
 /// And the options of its `debug samples`.
 const LATER_SAMPLES_OPTIONS: [&str; 3] = ["--follow", "--count", "--summary"];
+/// What `debug git` prints unless told.
+const RUNS_PRINTED: usize = 20;
 
 pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outcome {
     match arguments.split_first() {
@@ -49,6 +52,16 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         Some((subcommand, [])) if subcommand == "memory" => {
             ask(&ControlRequest::DebugMemory {}, environment)
         }
+        Some((subcommand, rest)) if subcommand == "git" => {
+            let options = CommandOptions::parse(rest, &["last"], &[], DEBUG)?;
+            let last = options.count("last")?.unwrap_or(RUNS_PRINTED);
+            ask(&ControlRequest::DebugGitRuns { last }, environment)
+        }
+        Some((subcommand, [name])) if subcommand == "mark" => ask(
+            &ControlRequest::MarkDebugSample { name: name.clone() },
+            environment,
+        ),
+        Some((subcommand, rest)) if subcommand == "log" => run_log(rest, environment),
         Some((subcommand, [])) if subcommand == "notifications" => {
             ask(&ControlRequest::DebugNotifications {}, environment)
         }

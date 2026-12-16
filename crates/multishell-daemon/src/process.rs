@@ -11,11 +11,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, ProcessSession};
-use rustix::process::{Pid, Signal};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, waitid};
 use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::signal::unix::{SignalKind, signal};
 
 use crate::inherited_shell_state::inherited_shell_state;
 use crate::protocol::SessionExit;
+use crate::resource_usage::exit_usage;
+use crate::work_recording::{RunUnderWay, begin_run};
 
 /// zsh has been macOS's shell for new accounts since Catalina.
 #[cfg(target_os = "macos")]
@@ -63,6 +66,8 @@ const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
 pub(crate) struct Child {
     pub(crate) pid: i32,
     handle: Box<dyn ChildWrapper>,
+    /// Its run as the debug tools record it, which ends as this is dropped.
+    run: Option<RunUnderWay>,
 }
 
 impl Child {
@@ -71,7 +76,11 @@ impl Child {
             .id()
             .and_then(|pid| i32::try_from(pid).ok())
             .ok_or_else(|| io::Error::other("the program was reaped as it started"))?;
-        Ok(Child { pid, handle })
+        Ok(Child {
+            pid,
+            handle,
+            run: None,
+        })
     }
 }
 
@@ -284,7 +293,11 @@ fn spawn_detached(
     }
     let mut wrapped = CommandWrap::from(command);
     wrapped.wrap(ProcessSession);
-    Child::new(wrapped.spawn()?)
+    let run = begin_run(launch.program, launch.arguments, launch.directory);
+    Ok(Child {
+        run,
+        ..Child::new(wrapped.spawn()?)?
+    })
 }
 
 /// One pipe read on a task until it closes or is collected; a child left
@@ -341,7 +354,25 @@ async fn read_into(mut reader: impl AsyncRead + Unpin, sink: &Mutex<Vec<u8>>, ke
 
 /// Resolves once the program has exited, with how it ended, reaping it.
 pub(crate) async fn wait_for_exit(mut child: Child) -> io::Result<SessionExit> {
+    if let Some(run) = &mut child.run
+        && let Ok(()) = until_exited_unreaped(child.pid).await
+    {
+        run.exit_usage = exit_usage(child.pid);
+    }
     Ok(session_exit(child.handle.wait().await?))
+}
+
+/// The kernel forgets what a program used once it is reaped, which tokio does
+/// as it answers a wait. Most runs end between two looks at the process table.
+async fn until_exited_unreaped(pid: i32) -> io::Result<()> {
+    let pid = process_id(pid).ok_or(io::ErrorKind::InvalidInput)?;
+    let looking = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    // Listened for before the first look, or an exit between the two is missed.
+    let mut child_exits = signal(SignalKind::child())?;
+    while waitid(WaitId::Pid(pid), looking)?.is_none() {
+        child_exits.recv().await;
+    }
+    Ok(())
 }
 
 fn session_exit(status: ExitStatus) -> SessionExit {
@@ -470,6 +501,27 @@ mod tests {
         for pid in [0, -1, -2] {
             assert!(!is_taken(pid), "pid {pid}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_recorded_program_still_gives_its_output_and_how_it_ended() {
+        let _recording = crate::work_recording::Recording::start();
+        let launch = Launch {
+            program: Path::new("/bin/sh"),
+            argument_zero: "sh".into(),
+            arguments: &["-c", "printf out; exit 3"],
+            directory: Path::new("/"),
+            environment: &[],
+            removed: &[],
+        };
+        let (program, mut child) = CapturedProgram::start(&launch).unwrap();
+        child.run = begin_run(Path::new("git"), &["status"], Path::new("/"));
+        assert!(child.run.is_some());
+
+        let exit = wait_for_exit(child).await.unwrap();
+
+        assert_eq!(exit, SessionExit::Code(3));
+        assert_eq!(program.output(exit).await.standard_output, b"out");
     }
 
     #[tokio::test]

@@ -238,6 +238,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::DebugSamples { last } => debug_requests::samples(last, cx),
         ControlRequest::DebugMemory {} => debug_requests::memory(cx),
+        ControlRequest::DebugGitRuns { last } => debug_requests::runs(last, cx),
+        ControlRequest::DebugLog { seconds } => debug_requests::log(seconds),
+        ControlRequest::MarkDebugSample { name } => debug_requests::mark(name, cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),
         ControlRequest::ReportPaneState { report } => {
             return board_requests::report_pane_state(*report, ask, client, cx);

@@ -6,6 +6,8 @@ mod cpu_meter;
 mod frame_watch;
 mod history;
 mod memory_table;
+mod pending_work;
+mod run_log;
 mod sampler;
 mod thread_cpu;
 
@@ -14,7 +16,10 @@ use gpui::{App, Global};
 pub(crate) use frame_watch::note_window_draw;
 pub(crate) use history::DebugSample;
 pub(crate) use memory_table::{AppPart, MemoryTable, memory_table};
-pub(crate) use sampler::{LivePane, newest_samples};
+pub(crate) use run_log::{LoggedRun, RunTally};
+pub(crate) use sampler::{
+    LivePane, mark_next_sample, newest_runs, newest_samples, note_state_save,
+};
 pub(crate) use thread_cpu::{ThreadCpu, ThreadGroup};
 
 /// Never saved, as measuring costs something every second it is on.

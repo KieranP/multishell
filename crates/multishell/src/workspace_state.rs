@@ -1,6 +1,8 @@
 //! The workspace as the state file holds it: loaded at launch, saved off the
 //! UI thread after each change, and once more in place at quit.
 
+use std::time::Instant;
+
 use gpui::{App, AppContext, Global};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::store::{SaveError, StateFile, WorkspaceStore};
@@ -8,6 +10,7 @@ use multishell_daemon::StatePaths;
 
 use crate::alert_words;
 use crate::app::log_error;
+use crate::debug_tools::note_state_save;
 use crate::workspace::alert;
 
 pub(crate) struct WorkspaceState {
@@ -85,10 +88,19 @@ pub(crate) fn change<R>(cx: &mut App, change: impl FnOnce(&mut WorkspaceStore) -
     let changed = change(store);
     let save = store.prepare_save();
     if let Some(save) = save.filter(|_| !yields_to_running_copy(cx)) {
-        let writing = cx.background_spawn(async move { save.write().map(drop) });
+        let writing = cx.background_spawn(async move {
+            let started = Instant::now();
+            let bytes_written = save.write()?;
+            Ok((bytes_written, started.elapsed()))
+        });
         cx.spawn(async move |cx| {
             let saved = writing.await;
-            cx.update(|cx| hear_save(&saved, cx));
+            cx.update(|cx| {
+                if let Ok((Some(bytes_written), duration)) = saved {
+                    note_state_save(duration, bytes_written, cx);
+                }
+                hear_save(&saved.map(drop), cx);
+            });
         })
         .detach();
     }

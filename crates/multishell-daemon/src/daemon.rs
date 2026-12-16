@@ -12,6 +12,7 @@ use crate::debug_counts::DebugCounters;
 use crate::helper_socket::{
     SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
 };
+use crate::process_log::log_error;
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
 use crate::worktree_requests::RunningOperations;
@@ -72,7 +73,7 @@ impl Daemon {
         let (helper_socket, socket_failure) = match served {
             Ok(server) => (server, None),
             Err(failure) => {
-                eprintln!("multishell: serving the helper's socket: {failure}");
+                log_error("serving the helper's socket", &failure);
                 (None, Some(failure))
             }
         };

@@ -10,7 +10,9 @@ use libproc::processes::{ProcFilter, pids_by_type};
 use libproc::thread_info::ThreadInfo;
 use sysctl::{Ctl, CtlValue, Sysctl};
 
-use super::{FootprintParts, MemoryPressure, ProcessActivity, ProcessUsage, ThreadUsage};
+use super::{
+    ExitUsage, FootprintParts, MemoryPressure, ProcessActivity, ProcessUsage, ThreadUsage,
+};
 
 /// Room for what is opened between a count and the list it sizes.
 const LIST_HEADROOM: usize = 16;
@@ -75,6 +77,15 @@ impl ProcessTable {
             cpu_time: cpu_time(usage.ri_user_time, usage.ri_system_time)?,
         })
     }
+}
+
+pub(super) fn exit_usage(pid: i32) -> Option<ExitUsage> {
+    let usage: RUsageInfoV4 = pidrusage(pid).ok()?;
+    Some(ExitUsage {
+        pid,
+        cpu_time: cpu_time(usage.ri_user_time, usage.ri_system_time)?,
+        peak_footprint: Some(usage.ri_lifetime_max_phys_footprint),
+    })
 }
 
 fn own_pid() -> i32 {

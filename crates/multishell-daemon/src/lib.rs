@@ -27,6 +27,8 @@ mod inherited_shell_state;
 mod login_environment;
 mod open_file_limit;
 mod process;
+mod process_log;
+mod program_command_name;
 mod protocol;
 mod pty;
 mod remote_host;
@@ -39,6 +41,7 @@ mod shell_integration;
 mod state_paths;
 mod tool_requests;
 mod window_requests;
+mod work_recording;
 mod worktree_requests;
 pub mod worktrees;
 
@@ -69,6 +72,7 @@ pub use git_watch::{
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
+pub use process_log::{LoggedLine, lines_logged_since, log_error};
 pub use protocol::{
     ActionRun, ClipboardRequest, FrameError, HandshakeError, LaunchCommand, RequestFailure,
     SessionColors, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
@@ -83,3 +87,4 @@ pub use service_tools::ServiceToolStatus;
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;
+pub use work_recording::{ProgramRun, RecordedWork, WorkTally};

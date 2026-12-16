@@ -746,6 +746,11 @@ impl Client {
         }
     }
 
+    /// The debug tools went off: the daemon records for this app no more.
+    pub fn end_debug_counts(&self) {
+        drop(self.request(RequestBody::EndDebugCounts));
+    }
+
     /// For the debug tools, once a second while they are on.
     pub fn read_debug_counts(
         &self,

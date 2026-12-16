@@ -1,18 +1,19 @@
-//! `multishell debug samples` and `debug memory`: the figures Debug Info
-//! draws, as JSON. One the system would not give is left out, never zero.
+//! `multishell debug samples`, `memory`, `git`, `mark` and `log`: the figures
+//! Debug Info draws, as JSON. One the system would not give is left out, never zero.
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::App;
 use multishell_core::shared::utc_time::UtcTime;
 use multishell_daemon::control::{ControlRefusal, ControlReply, wire_uuid};
 use multishell_daemon::resource_usage::{MemoryPressure, ProcessUsage};
+use multishell_daemon::{WorkTally, lines_logged_since};
 use serde_json::{Map, Value, json};
 
 use super::{json_reply, no_window};
 use crate::debug_tools::{
-    AppPart, DebugSample, MemoryTable, ThreadCpu, ThreadGroup, are_debug_tools_on, memory_table,
-    newest_samples,
+    AppPart, DebugSample, LoggedRun, MemoryTable, RunTally, ThreadCpu, ThreadGroup,
+    are_debug_tools_on, mark_next_sample, memory_table, newest_runs, newest_samples,
 };
 
 pub(super) fn samples(last: usize, cx: &App) -> ControlReply {
@@ -27,6 +28,65 @@ pub(super) fn memory(cx: &App) -> ControlReply {
         return ControlReply::refused(ControlRefusal::DebugToolsOff {});
     }
     memory_table(cx).map_or_else(no_window, |table| json_reply(&memory_record(&table)))
+}
+
+/// The newest `last`, oldest first, each with the sample it ended in.
+pub(super) fn runs(last: usize, cx: &App) -> ControlReply {
+    if !are_debug_tools_on(cx) {
+        return ControlReply::refused(ControlRefusal::DebugToolsOff {});
+    }
+    json_reply(&newest_runs(last, cx).map(run_record).collect())
+}
+
+/// Says which sample has it, so `debug samples` lines it up with the figures around it.
+pub(super) fn mark(name: String, cx: &mut App) -> ControlReply {
+    json_reply(&json!({ "sample": mark_next_sample(name, cx) }))
+}
+
+pub(super) fn log(seconds: u64) -> ControlReply {
+    let since = SystemTime::now().checked_sub(Duration::from_secs(seconds));
+    let lines = lines_logged_since(since.unwrap_or(UNIX_EPOCH));
+    json_reply(
+        &lines
+            .iter()
+            .map(|line| {
+                json!({
+                    "timestamp": UtcTime::from_system_time(line.at).iso_8601(),
+                    "eventMessage": line.text,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn run_record(logged: &LoggedRun) -> Value {
+    let LoggedRun { sample, host, run } = logged;
+    without_missing(json!({
+        "sample": sample,
+        "host": host,
+        "command": run.command,
+        "directory": run.directory,
+        "milliseconds": milliseconds(run.duration),
+        "peakMemory": run.exit_usage.and_then(|usage| usage.peak_footprint),
+    }))
+}
+
+fn tally_record(tally: &RunTally) -> Value {
+    without_missing(json!({
+        "runs": tally.run_count,
+        "totalMilliseconds": milliseconds(tally.total_duration),
+        "slowestMilliseconds": milliseconds(tally.slowest_duration),
+        "peakMemory": tally.peak_memory,
+    }))
+}
+
+fn work_record(tally: &WorkTally) -> Value {
+    json!({
+        "count": tally.count,
+        "totalMilliseconds": milliseconds(tally.total_duration),
+        "slowestMilliseconds": milliseconds(tally.slowest_duration),
+        "bytesWritten": tally.bytes_written,
+    })
 }
 
 fn milliseconds(duration: Duration) -> f64 {
@@ -64,10 +124,14 @@ fn without_missing(record: Value) -> Value {
 fn sample_record(sample: &DebugSample) -> Value {
     let threads = sample.thread_cpu.as_ref();
     let percent_of = |group| threads.and_then(|threads| threads.percent_of(group));
-    let taken_at = sample.taken_at.duration_since(UNIX_EPOCH);
+    let runs: Map<String, Value> = sample
+        .runs
+        .iter()
+        .map(|(command, tally)| (command.clone(), tally_record(tally)))
+        .collect();
     without_missing(json!({
         "sequence": sample.sequence,
-        "takenAt": UtcTime::from_unix_seconds(taken_at.unwrap_or_default().as_secs()).iso_8601(),
+        "takenAt": UtcTime::from_system_time(sample.taken_at).iso_8601(),
         "elapsedMilliseconds": milliseconds(sample.elapsed),
         "framesPerSecond": sample.frame_rate.frames_per_second,
         "longestFrameMilliseconds": sample.frame_rate.longest_frame.map(milliseconds),
@@ -87,6 +151,13 @@ fn sample_record(sample: &DebugSample) -> Value {
         "openDescriptors": sample.open_file_count,
         "memoryPressure": sample.memory_pressure.map(pressure_word),
         "fileEvents": sample.file_event_count,
+        "cliExecutionsStarted": sample.runs_started,
+        "cliExecutionsRunning": sample.runs_under_way,
+        "cliExecutions": runs,
+        "stateReports": sample.state_reports.count,
+        "stateReportHandling": work_record(&sample.state_reports),
+        "stateSaves": work_record(&sample.state_saves),
+        "marks": sample.marks,
     }))
 }
 
@@ -140,18 +211,76 @@ fn memory_record(table: &MemoryTable) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use multishell_daemon::ProgramRun;
+
     use super::*;
     use crate::debug_tools::set_debug_tools_on;
     use crate::window_requests::MainWindow;
 
     #[test]
-    fn samples_and_memory_are_refused_while_the_debug_tools_are_off() {
+    fn samples_memory_and_runs_are_refused_while_the_debug_tools_are_off() {
         let (_folder, store) = crate::workspace::tests::store_with_one_project();
         let (cx, _window) = crate::workspace::tests::window_over(store);
 
-        for reply in cx.update(|cx| [samples(1, cx), memory(cx)]) {
+        for reply in cx.update(|cx| [samples(1, cx), memory(cx), runs(1, cx)]) {
             assert_eq!(reply.refusal, Some(ControlRefusal::DebugToolsOff {}));
         }
+    }
+
+    #[test]
+    fn a_mark_names_the_sample_it_lands_in_and_null_while_the_tools_are_off() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+        let told = |cx: &mut App| -> Value {
+            serde_json::from_str(&mark("click".to_owned(), cx).output.unwrap()).unwrap()
+        };
+        assert_eq!(cx.update(told), json!({ "sample": null }));
+        cx.update(|cx| set_debug_tools_on(true, cx));
+        assert_eq!(cx.update(told), json!({ "sample": 0 }));
+        cx.update(|cx| set_debug_tools_on(false, cx));
+    }
+
+    #[test]
+    fn an_error_the_app_logged_is_read_back_with_its_time() {
+        crate::app::log_error("testing debug log", &"it was asked to");
+        let told: Value = serde_json::from_str(&log(60).output.unwrap()).unwrap();
+        let line = told
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|line| line["eventMessage"] == "testing debug log: it was asked to")
+            .unwrap();
+        assert!(line["timestamp"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[test]
+    fn a_run_is_told_with_its_sample_host_and_peak_and_without_those_it_lacks() {
+        let run = ProgramRun {
+            command: "git fetch".to_owned(),
+            directory: "/repo".to_owned(),
+            duration: Duration::from_millis(250),
+            exit_usage: None,
+        };
+        let here = LoggedRun {
+            sample: 4,
+            host: None,
+            run: run.clone(),
+        };
+        assert_eq!(
+            run_record(&here),
+            json!({
+                "sample": 4,
+                "command": "git fetch",
+                "directory": "/repo",
+                "milliseconds": 250.0,
+            })
+        );
+        let there = LoggedRun {
+            sample: 4,
+            host: Some("build-box".to_owned()),
+            run,
+        };
+        assert_eq!(run_record(&there)["host"], "build-box");
     }
 
     #[test]

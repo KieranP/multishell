@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::agent_hooks::integration::home_directory;
+use crate::process_log::log_error;
 use crate::state_paths::{HELPER_NAME, StatePaths};
 
 /// The link hook lines name, in the folder the socket is in.
@@ -21,9 +22,9 @@ pub(crate) fn point_beside_socket(socket: &Path, helper: &Path) {
     };
     for link in [paths.helper_link(), paths.installed_tool_link()] {
         if let Err(error) = point(&link, helper) {
-            eprintln!(
-                "multishell: pointing {} at the helper: {error}",
-                link.display()
+            log_error(
+                &format!("pointing {} at the helper", link.display()),
+                &error,
             );
         }
     }

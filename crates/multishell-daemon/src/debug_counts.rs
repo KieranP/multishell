@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::protocol::SessionId;
 use crate::sessions::Sessions;
+use crate::work_recording::RecordedWork;
 
 /// Counted whether or not the tools are on, an add a batch, since the daemon
 /// is not told when they are.
@@ -20,10 +21,12 @@ impl DebugCounters {
         self.file_events.fetch_add(count as u64, Ordering::Relaxed);
     }
 
-    pub(crate) async fn read(&self, sessions: &Sessions) -> DebugCounts {
+    /// `work` is taken as the request is read, so one sent after it finds none of it.
+    pub(crate) async fn read(&self, sessions: &Sessions, work: RecordedWork) -> DebugCounts {
         DebugCounts {
             sessions: sessions.usages().await,
             file_events: self.file_events.load(Ordering::Relaxed),
+            work,
         }
     }
 }
@@ -33,6 +36,8 @@ pub struct DebugCounts {
     pub sessions: Vec<SessionUsage>,
     /// The folders the file watcher has reported changed since the daemon started.
     pub file_events: u64,
+    /// Since the last read; the first starts the recording, so it has none.
+    pub work: RecordedWork,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

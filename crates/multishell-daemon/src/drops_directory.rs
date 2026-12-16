@@ -7,6 +7,7 @@ use std::{fs, io};
 
 use uuid::Uuid;
 
+use crate::process_log::log_error;
 use crate::protocol::{ReplyBody, RequestFailure};
 
 const RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -87,7 +88,7 @@ pub(crate) async fn answer_write_note(
     };
     let written = tokio::task::spawn_blocking(move || {
         if let Err(error) = sweep(&drops, SystemTime::now()) {
-            eprintln!("multishell: sweeping the drops directory: {error}");
+            log_error("sweeping the drops directory", &error);
         }
         write_note(&drops, &name, &text)
     })

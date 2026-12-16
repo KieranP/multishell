@@ -416,6 +416,8 @@ pub(crate) enum RequestBody {
     FindShells,
     /// For the app's debug tools, which ask once a second while they are on.
     ReadDebugCounts,
+    /// The tools went off, so what `ReadDebugCounts` started recording stops.
+    EndDebugCounts,
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
     /// `operation` names the run for a `StopOperation`, which removing the

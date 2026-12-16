@@ -5,6 +5,7 @@ mod app;
 mod board;
 mod config;
 mod debug;
+mod debug_log;
 mod files;
 mod panes;
 mod projects;

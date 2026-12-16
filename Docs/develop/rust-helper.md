@@ -55,9 +55,9 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `review` `list`, `add`, `send` and `clear`, `debug tools`, `debug
-samples` with `--last` alone, `debug memory`, `debug report` and `debug
-notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`search`, `review` `list`, `add`, `send` and `clear`, `debug` `tools`, `samples`
+with `--last` alone, `memory`, `git`, `mark`, `log` without `--follow`, `report`
+and `notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
 `remove-agent-hooks`. Any other command or subcommand the Swift helper knew
 exits 2 with "X is not in this build of Multishell yet", a usage error, so a
 script sees the same code as for a typo. A refusal's hint keeps Swift's words

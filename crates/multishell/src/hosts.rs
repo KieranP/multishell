@@ -167,6 +167,15 @@ impl Hosts {
         }
     }
 
+    /// Every other machine connected now.
+    pub(crate) fn connected_remotes(cx: &App) -> Vec<(HostName, Client)> {
+        cx.try_global::<Hosts>()
+            .into_iter()
+            .flat_map(|hosts| hosts.remotes.keys())
+            .filter_map(|host| Some((host.clone(), Hosts::client(Some(host), cx)?)))
+            .collect()
+    }
+
     /// The daemon of the host the project at `project` is on.
     pub(crate) fn of_project(project: &Path, cx: &App) -> Option<Client> {
         Hosts::client(host_of_project(project, cx).as_deref(), cx)

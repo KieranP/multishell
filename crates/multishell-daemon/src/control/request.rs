@@ -312,6 +312,18 @@ pub enum ControlRequest {
     },
     /// What the app's memory is held by, as of the last sample.
     DebugMemory {},
+    /// The newest `last` git, gh and circleci runs, oldest first.
+    DebugGitRuns {
+        last: usize,
+    },
+    /// What the app logged in the last `seconds`.
+    DebugLog {
+        seconds: u64,
+    },
+    /// Put in the next sample, to line an action up with the figures around it.
+    MarkDebugSample {
+        name: String,
+    },
     /// The banners posted this run and the Dock badge.
     DebugNotifications {},
     /// A state for the pane its session names, as a hook reporting it would.
@@ -889,6 +901,20 @@ mod tests {
             (
                 ControlRequest::DebugMemory {},
                 r#"{"request":{"debugMemory":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugGitRuns { last: 20 },
+                r#"{"request":{"debugGitRuns":{"last":20}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugLog { seconds: 300 },
+                r#"{"request":{"debugLog":{"seconds":300}},"v":1}"#,
+            ),
+            (
+                ControlRequest::MarkDebugSample {
+                    name: "click".to_owned(),
+                },
+                r#"{"request":{"markDebugSample":{"name":"click"}},"v":1}"#,
             ),
             (
                 ControlRequest::DebugNotifications {},

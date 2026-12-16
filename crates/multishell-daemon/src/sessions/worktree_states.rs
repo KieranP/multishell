@@ -15,6 +15,7 @@ use crate::connection::ConnectionId;
 use crate::control::{ReportedState, SessionStateReport};
 use crate::process;
 use crate::protocol::{Event, Frame, SessionState, StateDetail};
+use crate::work_recording::timing_state_report;
 
 pub(super) enum WorktreeMessage {
     Report {
@@ -136,7 +137,7 @@ impl WorktreeStates {
                     }
                     self.unplaced.push((report, spellings));
                 } else {
-                    self.take_report(&report, &spellings).await;
+                    timing_state_report(self.take_report(&report, &spellings)).await;
                 }
             }
             WorktreeMessage::Watch {
