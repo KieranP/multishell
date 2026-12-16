@@ -16,6 +16,7 @@ use crate::components::sheet::{
     sheet_field_colors, sheet_frame, sheet_rows, sheet_theme,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -146,7 +147,8 @@ impl Render for RemoteProjectSheet {
             .is_adding
             .then(|| progress_note(t!("sheet-adding-on", host = self.host.trim()), theme));
         let row = |label: String, field: &Entity<TextField>| {
-            labelled_row(label, field_box(field.clone(), theme), theme).into_any_element()
+            let field = field_box(field.clone(), theme).font_family(MONOSPACED_FAMILY);
+            labelled_row(label, field, theme).into_any_element()
         };
         sheet_frame(
             t!("sheet-new-remote-project"),

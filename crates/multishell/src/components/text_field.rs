@@ -180,6 +180,7 @@ pub(crate) struct TextField {
     /// The lines a multi-line field is tall at least and at most; `None` on one line.
     line_limits: Option<RangeInclusive<usize>>,
     breaks_lines_on_return: bool,
+    is_aligned_right: bool,
     /// Across on one line, down on several.
     scroll: Point<Pixels>,
     /// An edit moved the caret, so the next paint scrolls it into sight.
@@ -217,6 +218,7 @@ impl TextField {
             is_selecting_with_pointer: false,
             line_limits: None,
             breaks_lines_on_return: false,
+            is_aligned_right: false,
             scroll: Point::default(),
             reveals_caret: true,
             had_keyboard: false,
@@ -248,6 +250,13 @@ impl TextField {
     pub(crate) fn multi_line(mut self, lines: RangeInclusive<usize>) -> TextField {
         self.line_limits = Some(lines);
         self.edited = self.edited.clone().keeping_line_breaks();
+        self
+    }
+
+    /// For a multi-line field: each line ends at the field's right edge, as a
+    /// grouped form's value does.
+    pub(crate) fn aligned_right(mut self) -> TextField {
+        self.is_aligned_right = true;
         self
     }
 
@@ -813,6 +822,52 @@ mod tests {
 
         assert!(caret.left() >= bounds.left(), "{caret:?} in {bounds:?}");
         assert!(caret.right() <= bounds.right(), "{caret:?} in {bounds:?}");
+    }
+
+    #[test]
+    fn each_line_of_a_tall_field_aligned_right_ends_at_its_right_edge_and_takes_clicks_there() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8).aligned_right());
+        field.update(cx, |field, cx| field.set_text("ab\ncdef", cx));
+        cx.run_until_parked();
+        let line_height = line_height_of(&field, cx);
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
+
+        let first_line = point(bounds.left() + px(1.0), bounds.top() + line_height / 2.0);
+        cx.simulate_click(first_line, gpui::Modifiers::none());
+        assert_eq!(caret_of(&field, cx), 0);
+        let (_, caret) = caret_bounds(&field, cx);
+        assert!(caret.left() > bounds.center().x, "{caret:?} in {bounds:?}");
+
+        let first_line_end = point(bounds.right() - px(1.0), first_line.y);
+        cx.simulate_click(first_line_end, gpui::Modifiers::none());
+        assert_eq!(caret_of(&field, cx), 2);
+        let (_, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
+    }
+
+    #[test]
+    fn a_wrapped_line_aligned_right_is_selected_where_it_is_drawn() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(1..=8).aligned_right());
+        field.update(cx, |field, cx| {
+            field.set_text("several words that wrap to a short end", cx)
+        });
+        cx.run_until_parked();
+
+        let boxes = field.read_with(cx, |field, _| {
+            let layout = field.last_layout.as_ref().expect("laid out");
+            layout.range_boxes(0..field.edited.text().len())
+        });
+
+        assert!(boxes.len() > 1, "{boxes:?}");
+        let right_edge = px(100.0 - CARET_WIDTH);
+        for line in &boxes {
+            let gap = (line.right() - right_edge).abs();
+            assert!(gap < px(0.01), "{line:?} ends at {right_edge:?}");
+        }
     }
 
     fn text_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> String {

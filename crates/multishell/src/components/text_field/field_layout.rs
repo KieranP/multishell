@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use gpui::{
     App, Bounds, Pixels, Point, SharedString, TextAlign, TextRun, Window, WrappedLine, point, px,
+    size,
 };
 
 pub(crate) struct FieldLayout {
@@ -13,6 +14,8 @@ pub(crate) struct FieldLayout {
     line_height: Pixels,
     /// Where a selection running over a line break reaches, `None` on one line.
     wrap_width: Option<Pixels>,
+    /// Each line ends at the wrap width, where there is one.
+    is_aligned_right: bool,
 }
 
 struct Paragraph {
@@ -50,6 +53,10 @@ impl Paragraph {
     fn x_for(&self, local: usize) -> Pixels {
         self.line.unwrapped_layout.x_for_index(local)
     }
+
+    fn width_of(&self, line: &Range<usize>) -> Pixels {
+        self.x_for(line.end) - self.x_for(line.start)
+    }
 }
 
 impl FieldLayout {
@@ -82,7 +89,31 @@ impl FieldLayout {
             paragraphs,
             line_height,
             wrap_width,
+            is_aligned_right: false,
         }
+    }
+
+    pub(crate) fn aligned_right(mut self, is_aligned_right: bool) -> FieldLayout {
+        self.is_aligned_right = is_aligned_right;
+        self
+    }
+
+    /// How far in from the left a visual line is drawn.
+    fn indent_of(&self, paragraph: &Paragraph, line: &Range<usize>) -> Pixels {
+        match self.wrap_width {
+            Some(width) if self.is_aligned_right => (width - paragraph.width_of(line)).max(px(0.0)),
+            _ => px(0.0),
+        }
+    }
+
+    /// The indent of the visual line `y` down from its paragraph's top.
+    fn indent_at(&self, paragraph: &Paragraph, y: Pixels) -> Pixels {
+        if !self.is_aligned_right {
+            return px(0.0);
+        }
+        let lines = paragraph.visual_lines();
+        let line = lines.get((y / self.line_height) as usize);
+        line.map_or(px(0.0), |line| self.indent_of(paragraph, line))
     }
 
     pub(crate) fn line_height(&self) -> Pixels {
@@ -119,7 +150,8 @@ impl FieldLayout {
             .line
             .position_for_index(local, self.line_height)
             .unwrap_or_default();
-        point(within.x, paragraph.top + within.y)
+        let indent = self.indent_at(paragraph, within.y + self.line_height / 2.0);
+        point(indent + within.x, paragraph.top + within.y)
     }
 
     /// The offset nearest `position`; above the text is its start's line,
@@ -135,7 +167,8 @@ impl FieldLayout {
             return 0;
         };
         let last_line_middle = paragraph.height(self.line_height) - self.line_height / 2.0;
-        let within = point(position.x, (y - paragraph.top).min(last_line_middle));
+        let y = (y - paragraph.top).min(last_line_middle);
+        let within = point(position.x - self.indent_at(paragraph, y), y);
         let local = match paragraph
             .line
             .closest_index_for_position(within, self.line_height)
@@ -184,7 +217,7 @@ impl FieldLayout {
                 if from > to || (from == to && !reaches_end) {
                     continue;
                 }
-                let line_left = paragraph.x_for(line.start);
+                let line_left = paragraph.x_for(line.start) - self.indent_of(paragraph, line);
                 let left = paragraph.x_for(from) - line_left;
                 let right = match (reaches_end, self.wrap_width) {
                     (true, Some(width)) => width.max(left),
@@ -203,11 +236,15 @@ impl FieldLayout {
     pub(crate) fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         for paragraph in &self.paragraphs {
             let at = point(origin.x, origin.y + paragraph.top);
-            if let Err(error) =
-                paragraph
-                    .line
-                    .paint(at, self.line_height, TextAlign::Left, None, window, cx)
-            {
+            let (align, within) = match self.wrap_width {
+                Some(width) if self.is_aligned_right => (
+                    TextAlign::Right,
+                    Some(Bounds::new(at, size(width, self.line_height))),
+                ),
+                _ => (TextAlign::Left, None),
+            };
+            let line = &paragraph.line;
+            if let Err(error) = line.paint(at, self.line_height, align, within, window, cx) {
                 crate::app::log_error("drawing a text field", &error);
             }
         }

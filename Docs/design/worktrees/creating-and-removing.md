@@ -241,6 +241,9 @@ the bottom.
   against the wrong project.
 - **The New Worktree sheet asks whether the first tab starts an agent**, and its
   answer stands over the create settings, the switch having asked.
+- **The sheet is laid out as macOS's grouped form**, its sizes and tints read off
+  AppKit's on macOS 27, and on Linux too. Its ground is the base theme's, as every
+  sheet's is, and a pop-up's list opens under its value, not over it.
 - **In a window too short for a sheet its rows scroll between its title and its
   buttons**, which stay put. A sheet is drawn inside the window, whose smallest
   size would cut Create off. The field with the keyboard is scrolled into view,

@@ -4,13 +4,14 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px, svg};
 
 use super::stages::{self, Stage, StageFailure, WorktreeStage};
 use crate::components::block_button::{BlockButtonColors, block_button};
-use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::progress_spinner::progress_spinner;
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
+use crate::icons::Icon;
 use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -20,7 +21,10 @@ use crate::words::t;
 const TITLE_SIZE: f32 = 15.0;
 const DETAIL_SIZE: f32 = 13.0;
 const OUTPUT_SIZE: f32 = 12.0;
-const DOT_SIZE: f32 = 14.0;
+/// AppKit's large spinner.
+const SPINNER_SIZE: f32 = 32.0;
+const WARNING_SIZE: f32 = 34.0;
+const SYMBOL_GAP: f32 = 20.0;
 const PADDING: f32 = 48.0;
 const LINE_GAP: f32 = 10.0;
 const TEXT_MAX_WIDTH: f32 = 520.0;
@@ -103,19 +107,15 @@ pub(crate) fn stage_view(
     cx: &mut App,
 ) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::Detail);
-    let state_color = |key| theme.interface_color(key, InterfaceSection::States);
     let (title, detail) = stage_wording(stage);
-    let dot = match stage.failure {
-        Some(_) => state_dot(
-            StateDotKind::Square,
-            state_color(InterfaceColorKey::Failed),
-            DOT_SIZE,
-        ),
-        None => state_dot(
-            StateDotKind::OrbitingArc,
-            state_color(InterfaceColorKey::Working),
-            DOT_SIZE,
-        ),
+    let symbol = match stage.failure {
+        Some(_) => svg()
+            .flex_none()
+            .path(Icon::Warning.path())
+            .size(px(WARNING_SIZE))
+            .text_color(theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States))
+            .into_any_element(),
+        None => progress_spinner(theme, SPINNER_SIZE),
     };
     let colors = BlockButtonColors {
         background: color(InterfaceColorKey::BlockBackground),
@@ -164,7 +164,7 @@ pub(crate) fn stage_view(
         .gap(px(LINE_GAP))
         .p(px(PADDING))
         .bg(color(InterfaceColorKey::Background))
-        .child(dot)
+        .child(div().mb(px(SYMBOL_GAP - LINE_GAP)).child(symbol))
         .child(
             div()
                 .max_w(px(TEXT_MAX_WIDTH))
