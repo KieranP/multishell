@@ -2,7 +2,6 @@
 //! pane tree, with the dividers between them and the bands a dragged tab
 //! makes a group on. See tabs-and-groups/groups-and-dragging.md.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
@@ -28,6 +27,7 @@ use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::split_divider::{SplitDividerLook, split_divider};
 use crate::icons::Icon;
 use crate::spoken::{new_tab_group_band, tab_group};
+use crate::terminal::FocusMarks;
 use crate::text_width::TextWidth;
 use crate::theme::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
 use crate::words::t;
@@ -320,26 +320,18 @@ impl TabArea {
 
     /// A terminal faded unless the keyboard is in it, and ringed where the
     /// ring tells it apart.
-    fn pane(&self, id: SessionId, look: PaneLook, cx: &Context<TabArea>) -> AnyElement {
+    fn pane(&self, id: SessionId, look: PaneLook, cx: &mut Context<TabArea>) -> AnyElement {
+        let Some(pane) = self.panes.read(cx).pane(id).cloned() else {
+            return div().into_any_element();
+        };
         let is_active = look.active == Some(id);
         let fades = !is_active && look.inactive_opacity < 1.0;
-        let overlay = || div().absolute().top_0().left_0().size_full();
-        div()
-            .id(ElementId::NamedChild(
-                Arc::new(ElementId::Uuid(id.uuid())),
-                "pane".into(),
-            ))
-            .relative()
-            .size_full()
-            .children(self.panes.read(cx).pane(id).cloned())
-            .when(fades, |pane| {
-                pane.child(overlay().bg(look.background.opacity(1.0 - look.inactive_opacity)))
-            })
-            .when_some(
-                look.ring.filter(|_| is_active && look.shows_ring),
-                |pane, ring| pane.child(overlay().border_1().border_color(ring)),
-            )
-            .into_any_element()
+        let marks = FocusMarks {
+            fade: fades.then(|| look.background.opacity(1.0 - look.inactive_opacity)),
+            ring: look.ring.filter(|_| is_active && look.shows_ring),
+        };
+        pane.update(cx, |pane, _| pane.set_focus_marks(marks));
+        pane.into_any_element()
     }
 }
 

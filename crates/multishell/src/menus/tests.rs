@@ -474,9 +474,10 @@ fn the_find_keys_act_on_the_tab_in_view_from_the_sidebar() {
     let bar_is_up = |opened: &mut Opened| {
         opened
             .window
-            .update(&mut opened.cx, |workspace, _, cx| {
+            .update(&mut opened.cx, |workspace, window, cx| {
                 let area = workspace.tab_area_in_view(cx).unwrap();
-                area.read(cx).tab_in_view(cx).unwrap().find.unwrap()
+                let tab = area.read(cx).tab_in_view(window, cx).unwrap();
+                tab.find.unwrap()
             })
             .unwrap()
             .is_bar_up
@@ -697,9 +698,9 @@ fn with_settings_in_front_close_tab_closes_it_and_find_and_the_switcher_stay_shu
 
     let (switcher_is_up, find) = opened
         .window
-        .update(&mut opened.cx, |workspace, _, cx| {
+        .update(&mut opened.cx, |workspace, window, cx| {
             let area = workspace.tab_area_in_view(cx).unwrap();
-            let tab = area.read(cx).tab_in_view(cx).unwrap();
+            let tab = area.read(cx).tab_in_view(window, cx).unwrap();
             (workspace.quick_switcher().is_some(), tab.find)
         })
         .unwrap();

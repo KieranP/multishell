@@ -197,8 +197,8 @@ impl Opened {
     /// The Terminal menu's Actions.
     fn menu_items(&mut self) -> Vec<ListedMenuItem> {
         self.window
-            .read_with(&self.cx, |workspace, cx| {
-                let mut items = listed_items(&MenuFacts::of(workspace, cx));
+            .update(&mut self.cx, |workspace, window, cx| {
+                let mut items = listed_items(&MenuFacts::of(workspace, window, cx));
                 items.retain(|item| item.path.join(" > ").starts_with("Terminal > Actions"));
                 items
             })

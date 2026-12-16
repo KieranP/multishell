@@ -821,7 +821,7 @@ impl FileTab {
         window: &mut Window,
         cx: &mut Context<FileTab>,
     ) {
-        if self.focus_handle.is_focused(window)
+        if !self.is_find_field_focused(window, cx)
             && let Some(text) =
                 taken_once(self.selected_text_to_find(cx), &mut self.taken_find_text)
             && text != self.find.text
@@ -859,19 +859,39 @@ impl FileTab {
         field
     }
 
-    /// The keyboard goes back to the tab only from the field, so a helper's
-    /// close over a hidden tab leaves it where it is.
+    /// The user's own close, which gives the keyboard to the tab, whatever
+    /// had it.
     pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
-        let had_keyboard = self
-            .find_field
-            .take()
-            .is_some_and(|field| field.focus_handle(cx).is_focused(window));
-        self.find = FindState::default();
-        self.go_to = None;
+        if self.find_field.is_some() {
+            self.take_down_find(cx);
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
+    /// The helper's, which may be over a hidden tab: the keyboard moves only
+    /// out of the field that goes.
+    pub(crate) fn close_find_where_it_is(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        let had_keyboard = self.is_find_field_focused(window, cx);
+        self.take_down_find(cx);
         if had_keyboard {
             window.focus(&self.focus_handle, cx);
         }
+    }
+
+    fn take_down_find(&mut self, cx: &mut Context<FileTab>) {
+        self.find_field = None;
+        self.find = FindState::default();
+        self.go_to = None;
         cx.notify();
+    }
+
+    fn is_find_field_focused(&self, window: &Window, cx: &App) -> bool {
+        let field = self.find_field.as_ref();
+        field.is_some_and(|field| field.focus_handle(cx).is_focused(window))
     }
 
     fn search(&mut self, text: &str, is_new_text: bool, cx: &mut Context<FileTab>) {
@@ -1309,7 +1329,7 @@ pub(super) mod tests {
 
         view.update_in(cx, |view, window, cx| {
             window.blur(cx);
-            view.close_find(window, cx);
+            view.close_find_where_it_is(window, cx);
         });
         assert_eq!(report(cx), None);
         assert!(!is_tab_focused(&view, cx));
@@ -1466,6 +1486,28 @@ pub(super) mod tests {
 
         cx.simulate_keystrokes("escape cmd-f");
         assert_eq!(found(cx), (String::new(), None));
+    }
+
+    #[gpui::test]
+    fn find_takes_the_selected_text_with_the_keyboard_elsewhere_and_its_close_gives_it_the_tab(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let on_first = in_gutter(&view, 0, cx);
+        cx.simulate_click(on_first, gpui::Modifiers::none());
+        cx.simulate_keystrokes("shift-right shift-right shift-right");
+
+        view.update_in(cx, |view, window, cx| {
+            window.blur(cx);
+            view.open_find_on_selection(window, cx);
+        });
+        assert_eq!(view.read_with(cx, |view, _| view.find.text.clone()), "poi");
+
+        view.update_in(cx, |view, window, cx| {
+            window.blur(cx);
+            view.close_find(window, cx);
+        });
+        assert!(is_tab_focused(&view, cx));
     }
 
     #[gpui::test]

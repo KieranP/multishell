@@ -4,6 +4,7 @@
 mod dropped_files;
 mod early_exit;
 mod find;
+mod focus_marks;
 mod helper_input;
 mod keybind_actions;
 mod keyboard;
@@ -54,6 +55,7 @@ use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
 use find::PaneFind;
 pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT};
+pub(crate) use focus_marks::FocusMarks;
 use keyboard::{InputSource, KeyboardState};
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
@@ -142,6 +144,7 @@ pub(crate) struct TerminalPane {
     mouse_reporting_toggle: Option<bool>,
     keyboard: KeyboardState,
     find: PaneFind,
+    focus_marks: FocusMarks,
     blink: CursorBlink,
     /// Until an animation on screen shows its next frame.
     image_timer: Option<Task<()>>,
@@ -253,6 +256,7 @@ impl TerminalPane {
             mouse_reporting_toggle: None,
             keyboard: KeyboardState::default(),
             find: PaneFind::default(),
+            focus_marks: FocusMarks::default(),
             blink: CursorBlink::new(Instant::now()),
             image_timer: None,
             blink_timer: None,
@@ -443,6 +447,11 @@ impl TerminalPane {
     ) -> Option<impl Future<Output = Result<(), multishell_daemon::ClientError>> + use<>> {
         self.session?;
         Some(self.client.as_ref()?.report(report))
+    }
+
+    /// The tabs say, as they draw the pane, whether it is the one focused.
+    pub(crate) fn set_focus_marks(&mut self, marks: FocusMarks) {
+        self.focus_marks = marks;
     }
 
     /// The workspace says which pane is looked at, wherever the keyboard is.
@@ -942,6 +951,7 @@ impl Render for TerminalPane {
             .on_action(cx.listener(|pane, _: &CloseFind, window, cx| pane.close_find(window, cx)))
             .child(terminal)
             .children(file_drop_target)
+            .children(self.focus_marks.layers())
             .children(find_bar)
     }
 }

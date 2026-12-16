@@ -18,9 +18,9 @@ use super::files::SwitcherFiles;
 use super::gathering::AppRows;
 use super::layout::{
     EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, GLYPH_OVERHANG, LIST_PADDING, PANEL_BORDER_WIDTH,
-    PANEL_BOTTOM_GAP, PANEL_CORNER_RADIUS, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET,
-    SCOPE_BAR_PADDING, SCOPE_GAP, SCOPE_PADDING, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN,
-    field_height, field_text_size, list_height, top_inset,
+    PANEL_BOTTOM_GAP, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET, SCOPE_BAR_PADDING,
+    SCOPE_GAP, SCOPE_PADDING, SIDE_INSET, WELL_MARGIN, field_height, field_text_size, list_height,
+    top_inset,
 };
 use super::query::SwitcherQuery;
 use super::results::{EmptyReason, ScrollTarget, SwitcherResults, SwitcherState};
@@ -38,8 +38,8 @@ use crate::files_panel::{PanelPage, client_of, listing_key};
 use crate::icons::Icon;
 use crate::menus::{ListedMenuItem, choosable_items};
 use crate::metrics::{
-    GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING,
-    text_line_height,
+    FLOATING_PANEL_CORNER_RADIUS, FLOATING_PANEL_WELL_CORNER_RADIUS, GLYPH_BUTTON_CORNER_RADIUS,
+    HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING, text_line_height,
 };
 use crate::spoken::{self, state_name};
 use crate::tabs::OpenPanes;
@@ -499,7 +499,7 @@ impl Render for QuickSwitcher {
             .flex_row()
             .items_center()
             .gap(px(ROW_GAP))
-            .rounded(px(WELL_CORNER_RADIUS))
+            .rounded(px(FLOATING_PANEL_WELL_CORNER_RADIUS))
             .bg(color(InterfaceColorKey::FieldBackground))
             .border_1()
             .border_color(color(InterfaceColorKey::FieldBorder))
@@ -675,7 +675,7 @@ impl Render for QuickSwitcher {
         let border = div()
             .absolute()
             .inset_0()
-            .rounded(px(PANEL_CORNER_RADIUS))
+            .rounded(px(FLOATING_PANEL_CORNER_RADIUS))
             .border(px(PANEL_BORDER_WIDTH))
             .border_color(color(InterfaceColorKey::Border));
         let panel = div()
@@ -687,7 +687,7 @@ impl Render for QuickSwitcher {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(PANEL_CORNER_RADIUS))
+            .rounded(px(FLOATING_PANEL_CORNER_RADIUS))
             .bg(color(InterfaceColorKey::Background))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(field)

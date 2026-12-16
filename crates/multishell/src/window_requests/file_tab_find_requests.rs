@@ -88,13 +88,13 @@ impl FileTabView {
                 FindBarAction::Open { text } => view.show_find_text(text, window, cx),
                 FindBarAction::Next {} => view.step_find(CycleDirection::Next, cx),
                 FindBarAction::Previous {} => view.step_find(CycleDirection::Previous, cx),
-                FindBarAction::Close {} => view.close_find(window, cx),
+                FindBarAction::Close {} => view.close_find_where_it_is(window, cx),
             }),
             FileTabView::AllChanges(view) => view.update(cx, |view, cx| match action {
                 FindBarAction::Open { text } => view.show_find_text(text, window, cx),
                 FindBarAction::Next {} => view.step_find(CycleDirection::Next, cx),
                 FindBarAction::Previous {} => view.step_find(CycleDirection::Previous, cx),
-                FindBarAction::Close {} => view.close_find(window, cx),
+                FindBarAction::Close {} => view.close_find_where_it_is(window, cx),
             }),
         }
     }

@@ -6,7 +6,7 @@ use crate::panel_widths::{saved_width, set_widths_file_for_test};
 use crate::terminal::daemon_session_for_test::DaemonSession;
 
 impl Keyed {
-    fn pane_bounds(&mut self) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    pub(super) fn pane_bounds(&mut self) -> Vec<gpui::Bounds<gpui::Pixels>> {
         let panes = self.tab().root.session_ids();
         let drawn = self.window.read_with(&self.cx, |workspace, cx| {
             let drawn = panes.iter().map(|id| {

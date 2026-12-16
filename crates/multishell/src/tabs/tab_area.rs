@@ -39,6 +39,7 @@ use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::{AllChangesTab, FileTab, LitFileMoved};
 use crate::menus::{FindState, TabInView};
 use crate::review_comments::ReviewComments;
+use crate::terminal::TerminalPane;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
@@ -383,14 +384,12 @@ impl TabArea {
     }
 
     /// What the menus' items for a tab are greyed by; `None` with no tab.
-    pub(crate) fn tab_in_view(&self, cx: &App) -> Option<TabInView> {
+    pub(crate) fn tab_in_view(&self, window: &Window, cx: &App) -> Option<TabInView> {
         let workspace = saved_workspace(cx)?;
         let tab = self.tab_in_front(cx)?;
         let find = match tab {
             TabRef::Terminal(tab) => self
-                .panes
-                .read(cx)
-                .pane(tab.focused_session_id)
+                .pane_to_find_in(tab, window, cx)
                 .map(|pane| pane.read(cx).find_bar_text().is_some()),
             TabRef::File(tab) => self
                 .file_tabs
@@ -457,6 +456,22 @@ impl TabArea {
         cx.notify();
     }
 
+    /// The pane whose find field has the keyboard, else the focused one: a click
+    /// into a field moves the tab's focus nowhere.
+    fn pane_to_find_in<'a>(
+        &self,
+        tab: &TerminalTab,
+        window: &Window,
+        cx: &'a App,
+    ) -> Option<&'a Entity<TerminalPane>> {
+        let panes = self.panes.read(cx);
+        let in_tab = tab.session_ids().into_iter();
+        let typed_in = in_tab
+            .filter_map(|id| panes.pane(id))
+            .find(|pane| pane.read(cx).is_find_field_focused(window, cx));
+        typed_in.or_else(|| panes.pane(tab.focused_session_id))
+    }
+
     fn find(&self, command: ShortcutCommand, window: &mut Window, cx: &mut Context<TabArea>) {
         let step = match command {
             ShortcutCommand::FindPrevious => CycleDirection::Previous,
@@ -466,7 +481,7 @@ impl TabArea {
         let closes = command == ShortcutCommand::CloseFind;
         match self.tab_in_front(cx) {
             Some(TabRef::Terminal(tab)) => {
-                if let Some(pane) = self.panes.read(cx).pane(tab.focused_session_id).cloned() {
+                if let Some(pane) = self.pane_to_find_in(tab, window, cx).cloned() {
                     pane.update(cx, |pane, cx| match (opens, closes) {
                         (true, _) => pane.open_find(window, cx),
                         (_, true) => pane.close_find(window, cx),

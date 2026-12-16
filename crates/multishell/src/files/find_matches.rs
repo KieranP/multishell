@@ -342,11 +342,11 @@ mod tests {
     }
 
     #[test]
-    fn no_match_counts_as_none_selected() {
+    fn no_match_counts_as_none_of_none() {
         let mut find = FindState::default();
         search(&mut find, "q", &["abc"], true);
 
-        assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("-/0"));
+        assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("0/0"));
         search(&mut find, "", &["abc"], true);
         assert_eq!(find.count(), None);
     }

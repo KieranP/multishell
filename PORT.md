@@ -56,12 +56,12 @@ starting an item, check that none of them holds it:
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | 12h's view and Source or Rendered switch, in progress        |
-| `step-12`        | nothing uncommitted, free                                    |
+| `step-12`        | 23d's rewrite of Docs/develop, in progress                   |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
-| `files-parity`   | 22e's Files panel and git reading differences, in progress   |
+| `files-parity`   | 22e's launch, ports and nested projects, in progress         |
 | `step-2`         | nothing uncommitted, free                                    |
-| `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
+| `step-16`        | 22e's helper texts and refusals, in progress                 |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 
 ## What binds and what does not

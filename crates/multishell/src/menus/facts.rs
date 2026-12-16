@@ -1,6 +1,6 @@
 //! What each menu item's greying and tick are worked out from.
 
-use gpui::App;
+use gpui::{App, Window};
 use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 
 use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
@@ -62,7 +62,7 @@ impl MenuFacts {
         }
     }
 
-    pub(crate) fn of(workspace: &Workspace, cx: &App) -> MenuFacts {
+    pub(crate) fn of(workspace: &Workspace, window: &Window, cx: &App) -> MenuFacts {
         let saved = saved_workspace(cx);
         let selected = saved.and_then(|it| it.selected_worktree_id.as_ref());
         MenuFacts {
@@ -82,7 +82,7 @@ impl MenuFacts {
                 .map(|_| saved_page(cx)),
             tab: workspace
                 .tab_area_in_view(cx)
-                .and_then(|area| area.read(cx).tab_in_view(cx)),
+                .and_then(|area| area.read(cx).tab_in_view(window, cx)),
             theme: cx.try_global::<Appearance>().map(|it| it.theme.id()),
             themes: every_theme(cx).into_iter().map(ListedTheme::of).collect(),
         }
