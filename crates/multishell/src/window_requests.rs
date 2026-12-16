@@ -1077,10 +1077,10 @@ mod tests {
             cx.run_until_parked();
             let (told, ticked) = cx.update(|cx| {
                 let told: Value = serde_json::from_str(&info(cx).output.unwrap()).unwrap();
-                let items = crate::menus::listed_items(&crate::menus::MenuFacts::of(
-                    window.read(cx).unwrap(),
-                    cx,
-                ));
+                let facts = window.update(cx, |workspace, window, cx| {
+                    crate::menus::MenuFacts::of(workspace, window, cx)
+                });
+                let items = crate::menus::listed_items(&facts.unwrap());
                 let path = ["View", "Enable Debug Tools"].map(str::to_owned);
                 let item = crate::menus::menu_item_at(&path, &items).unwrap();
                 (told["areDebugToolsEnabled"].clone(), item.is_checked)

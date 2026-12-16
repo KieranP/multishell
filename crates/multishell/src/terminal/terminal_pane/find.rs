@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, Focusable, IntoElement, Subscription, Task, Window};
+use gpui::{App, Context, Entity, Focusable, IntoElement, Subscription, Task, Window};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::TerminalPane;
@@ -51,18 +51,15 @@ fn findable(selected: &str) -> Option<&str> {
 }
 
 impl TerminalPane {
-    /// Cmd+F: the selected text the first time it is asked from the pane,
-    /// else the text found last.
+    /// Cmd+F: the selected text the first time it is asked from outside the
+    /// field, else the text found last.
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let is_from_pane = self.focus_handle.is_focused(window);
-        let selected = is_from_pane
-            .then(|| self.screen.as_ref()?.selected_text())
-            .flatten()
-            .and_then(|text| findable(&text).map(str::to_owned));
-        let taken = if is_from_pane {
-            taken_once(selected, &mut self.find.taken_text)
-        } else {
+        let taken = if self.is_find_field_focused(window, cx) {
             None
+        } else {
+            let selected = self.screen.as_ref().and_then(|it| it.selected_text());
+            let findable = selected.and_then(|text| findable(&text).map(str::to_owned));
+            taken_once(findable, &mut self.find.taken_text)
         };
         let text = taken.unwrap_or_else(|| self.find.text.clone());
         self.find_by_hand(&text, window, cx);
@@ -223,7 +220,7 @@ impl TerminalPane {
         cx.notify();
     }
 
-    pub(super) fn is_find_field_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
+    pub(crate) fn is_find_field_focused(&self, window: &Window, cx: &App) -> bool {
         let field = self.find.field.as_ref();
         field.is_some_and(|field| field.focus_handle(cx).is_focused(window))
     }

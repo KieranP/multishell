@@ -48,8 +48,8 @@ pub(crate) use terminal_font::EMBEDDED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{
-    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, RunFirst, TerminalPane,
-    TerminalPaneEvent,
+    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, FocusMarks, RunFirst,
+    TerminalPane, TerminalPaneEvent,
 };
 
 /// The user's Ghostty configuration as last read, and where it was read

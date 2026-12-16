@@ -11,10 +11,10 @@ Searching a pane's scrollback. Newest at the bottom.
   pulled a search out from under the first.
 - **The find text is kept per pane across closes**, as the Mac's find field is.
   The bar comes back with it selected, so typing replaces it.
-- **Every find keystroke acts on the bar whose field has the keyboard**, else on
-  the focused pane. Clicking into a field moves the store's focus nowhere, so
-  without the field's case a step typed in one pane's field stepped the other
-  pane's search in a split.
+- **Every find keystroke and menu item acts on the bar whose field has the
+  keyboard**, else on the focused pane. Clicking into a field moves the store's
+  focus nowhere, so without the field's case a step typed in one pane's field
+  stepped the other pane's search in a split.
 - **The bar is drawn beside the terminal, not inside it**, or the keys typed in
   its field would bubble to the pane and reach the shell.
 - **Typing in the bar counts as looking at the pane**, so an agent that finishes
@@ -30,8 +30,8 @@ Searching a pane's scrollback. Newest at the bottom.
   text lands on the match nearest the prompt, the one nearest what is on screen.
   Cost: typing alone scrolls nowhere, and the first Next after the nearest match
   wraps to the top of the scrollback.
-- **Cmd+F over a selection in the pane finds its text.** A Cmd+F from the field
-  keeps what was typed there.
+- **Cmd+F over a selection in the pane finds its text**, the keyboard in the
+  sidebar or not. A Cmd+F from the field keeps what was typed there.
 - **A selection is taken once.** It stays drawn after the bar opens, so a Cmd+F
   after typing over it, or after closing the bar, took it back and lost the
   typed text. Cost: the same text selected again with no Cmd+F between is not

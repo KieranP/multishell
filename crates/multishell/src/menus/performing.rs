@@ -52,10 +52,14 @@ fn keyboard_holders_action(command: &MenuCommand) -> Option<Box<dyn Action>> {
     })
 }
 
-fn facts_now(cx: &App) -> MenuFacts {
+fn facts_now(cx: &mut App) -> MenuFacts {
     workspace_window(cx)
-        .and_then(|handle| handle.read(cx).ok())
-        .map(|workspace| MenuFacts::of(workspace, cx))
+        .and_then(|handle| {
+            let read = handle.update(cx, |workspace, window, cx| {
+                MenuFacts::of(workspace, window, cx)
+            });
+            read.ok()
+        })
         .unwrap_or_else(|| MenuFacts::without_window(cx))
 }
 

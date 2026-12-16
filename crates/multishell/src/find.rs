@@ -12,12 +12,13 @@ use crate::appearance::Appearance;
 use crate::components::find_bar::{
     FindBarButton, FindBarColors, FindBarParts, MatchCount, find_bar,
 };
+use crate::components::glyph_button::GlyphButtonColors;
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::settings::shortcuts::keystroke_text;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
-const FIND_BAR_INSET: f32 = 8.0;
+const FIND_BAR_INSET: f32 = 12.0;
 
 actions!(find, [OpenFind, FindNext, FindPrevious, CloseFind]);
 
@@ -97,9 +98,13 @@ pub(crate) fn find_overlay<V: 'static>(
         background: color(InterfaceColorKey::Background),
         border: color(InterfaceColorKey::Border),
         field_background: color(InterfaceColorKey::FieldBackground),
-        text_secondary: color(InterfaceColorKey::TextSecondary),
-        glyph: color(InterfaceColorKey::TextSecondary),
-        hover_fill: color(InterfaceColorKey::Fill),
+        field_border: color(InterfaceColorKey::FieldBorder),
+        count: color(InterfaceColorKey::FieldTextSecondary),
+        buttons: GlyphButtonColors {
+            glyph: color(InterfaceColorKey::TextSecondary),
+            hovered_glyph: color(InterfaceColorKey::Text),
+            hover_fill: color(InterfaceColorKey::Fill),
+        },
     };
     let stepper = |direction: CycleDirection| {
         let view = view.clone();
@@ -129,8 +134,11 @@ pub(crate) fn find_overlay<V: 'static>(
     // Occluding, or a click on the bar would also press in the rows under it.
     div()
         .absolute()
-        .top(px(FIND_BAR_INSET))
-        .right(px(FIND_BAR_INSET + 12.0))
-        .occlude()
-        .child(find_bar(parts, colors, metrics.secondary()))
+        .top_0()
+        .left_0()
+        .w_full()
+        .p(px(FIND_BAR_INSET))
+        .flex()
+        .justify_end()
+        .child(find_bar(parts, colors, metrics).occlude())
 }

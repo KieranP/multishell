@@ -2,6 +2,7 @@ mod board_cards;
 mod closing_and_quitting;
 mod covered_panes;
 mod early_exits;
+mod find_bars;
 mod no_selection;
 mod notifications;
 mod pane_keyboard;

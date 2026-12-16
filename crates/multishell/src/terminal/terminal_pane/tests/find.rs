@@ -136,6 +136,19 @@ fn find_takes_the_panes_selection_once() {
 }
 
 #[test]
+fn find_takes_the_panes_selection_with_the_keyboard_elsewhere() {
+    let mut pane = FindingPane::printing("needle");
+    pane.select_all();
+
+    pane.update(|pane, window, cx| {
+        window.blur(cx);
+        pane.open_find(window, cx);
+    });
+
+    assert_eq!(pane.bar(), bar_of("needle", 1, None));
+}
+
+#[test]
 fn a_helpers_find_moves_no_keyboard_unless_it_closes_the_field_that_has_it() {
     let mut pane = FindingPane::printing("one one");
 

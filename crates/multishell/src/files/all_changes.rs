@@ -1840,6 +1840,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn find_takes_the_selected_text_with_the_keyboard_elsewhere_and_its_close_gives_it_the_tab(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["alpha"]], cx);
+        cx.simulate_keystrokes("shift-end");
+
+        view.update_in(cx, |view, window, cx| {
+            window.blur(cx);
+            view.open_find(window, cx);
+        });
+        assert_eq!(
+            view.read_with(cx, |view, _| view.find.text.clone()),
+            "alpha"
+        );
+
+        view.update_in(cx, |view, window, cx| {
+            window.blur(cx);
+            view.close_find(window, cx);
+        });
+        assert!(cx.update(|window, cx| view.read(cx).focus_handle.is_focused(window)));
+    }
+
+    #[gpui::test]
     fn copy_with_nothing_selected_leaves_the_clipboard_alone(cx: &mut gpui::TestAppContext) {
         let (_view, cx) = finding_tab(&[&["alpha"]], cx);
         cx.write_to_clipboard(gpui::ClipboardItem::new_string("kept".to_owned()));

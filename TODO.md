@@ -924,6 +924,8 @@ capture.sh does.
         mouse buttons past forward stay lost, GPUI dropping both.
   - [x] Notifications, and which pane is seen while Settings or a field has the
         keyboard.
+  - [x] The find bar's size and place, drawn over a pane's fade and ring, and
+        Cmd+F and the menu's find items with the keyboard elsewhere.
   - [x] The worker list under the pointer, the Mac's Help menu and About panel,
         Copy and Paste greyed, actions beside a terminal's checkout, and Refresh
         asking the login shell again.

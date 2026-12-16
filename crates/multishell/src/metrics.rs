@@ -27,6 +27,10 @@ pub(crate) const PANEL_SIDE_INSET: f32 = 14.0;
 pub(crate) const COLUMN_CORNER_RADIUS: f32 = 8.0;
 /// Round the square a chrome glyph button lights under the pointer.
 pub(crate) const GLYPH_BUTTON_CORNER_RADIUS: f32 = 6.0;
+/// Round the find bar's and the quick switcher's panel, and round the well
+/// their field sits in, a step inside it.
+pub(crate) const FLOATING_PANEL_CORNER_RADIUS: f32 = 10.0;
+pub(crate) const FLOATING_PANEL_WELL_CORNER_RADIUS: f32 = FLOATING_PANEL_CORNER_RADIUS - 3.0;
 
 /// The Projects header, and the quick switcher's section titles.
 pub(crate) const SECTION_HEADER_HEIGHT: f32 = 22.0;
@@ -107,6 +111,17 @@ impl Metrics {
     /// A count's or the sort glyph's size.
     pub(crate) fn badge(self) -> f32 {
         self.body_size - 3.0
+    }
+
+    /// The find bar's well height, and each of its buttons' side.
+    pub(crate) fn find_control_size(self) -> f32 {
+        (self.body_size * 2.2).round()
+    }
+
+    /// The box of a find bar's glyph, whose path fills 12.7 of its 16 units: SF
+    /// Symbols' chevron is 11.2 pt wide at the default 13 pt.
+    pub(crate) fn find_glyph_side(self) -> f32 {
+        self.body_size + 1.0
     }
 
     /// A pull request's or CI run's glyph on a worktree's row.

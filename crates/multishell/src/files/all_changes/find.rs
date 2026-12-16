@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui::{Context, Entity, Focusable, Window};
+use gpui::{App, Context, Entity, Focusable, Window};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::super::change_steps::BarRefusal;
@@ -93,10 +93,10 @@ fn item_matches<'a>(
 impl AllChangesTab {
     /// Cmd+F, which finds the selected text the first time it is asked.
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        let text = if self.focus_handle.is_focused(window) {
-            taken_once(self.selected_text_to_find(), &mut self.taken_find_text)
-        } else {
+        let text = if self.is_find_field_focused(window, cx) {
             None
+        } else {
+            taken_once(self.selected_text_to_find(), &mut self.taken_find_text)
         };
         if let Some(text) = text.filter(|text| *text != self.find.text) {
             self.show_find_text(&text, window, cx);
@@ -143,19 +143,39 @@ impl AllChangesTab {
         self.search(text, cx);
     }
 
-    /// The keyboard goes back to the tab only from the field, so a helper's
-    /// close over a hidden tab leaves it where it is.
+    /// The user's own close, which gives the keyboard to the tab, whatever
+    /// had it.
     pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        let had_keyboard = self
-            .find_field
-            .take()
-            .is_some_and(|field| field.focus_handle(cx).is_focused(window));
-        self.find = FindState::default();
-        self.file_matches.clear();
+        if self.find_field.is_some() {
+            self.take_down_find(cx);
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
+    /// The helper's, which may be over a hidden tab: the keyboard moves only
+    /// out of the field that goes.
+    pub(crate) fn close_find_where_it_is(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let had_keyboard = self.is_find_field_focused(window, cx);
+        self.take_down_find(cx);
         if had_keyboard {
             window.focus(&self.focus_handle, cx);
         }
+    }
+
+    fn take_down_find(&mut self, cx: &mut Context<AllChangesTab>) {
+        self.find_field = None;
+        self.find = FindState::default();
+        self.file_matches.clear();
         cx.notify();
+    }
+
+    fn is_find_field_focused(&self, window: &Window, cx: &App) -> bool {
+        let field = self.find_field.as_ref();
+        field.is_some_and(|field| field.focus_handle(cx).is_focused(window))
     }
 
     /// The find text while the bar is up.

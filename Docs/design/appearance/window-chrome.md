@@ -42,6 +42,8 @@ pointer. Newest at the bottom.
 - **No shadow**: SwiftUI shadows every opaque part of a view, so one meant to
   lift the panel also blurred around the well inside it. The lift is the
   hairline's to give.
+- **The bar is drawn over the pane's fade and focus ring.** It can be up in a
+  pane that has not got the focus, and is read there as anywhere.
 - **Not a strip across the pane.** A strip takes a row from every pane it is up
   in; a bar floating over the corner costs the terminal nothing.
 - **A board card has two fixed lines, read top down as the sidebar is.**

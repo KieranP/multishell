@@ -8,7 +8,7 @@ mod facts;
 mod performing;
 mod table;
 
-use gpui::{Action, App, Global, Menu, MenuItem, OsAction, SystemMenuType};
+use gpui::{Action, App, Global, Menu, MenuItem, OsAction, SystemMenuType, Window};
 use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides, ShortcutPlatform};
 
 use crate::app::{OwnedShortcut, bind_keys};
@@ -65,11 +65,11 @@ pub(crate) fn init(cx: &mut App) {
 
 /// Draws the bar again where what its items say has changed, and binds every
 /// key again where the user changed one or other actions are in force.
-pub(crate) fn follow(workspace: &Workspace, cx: &mut App) {
+pub(crate) fn follow(workspace: &Workspace, window: &Window, cx: &mut App) {
     let Some(DrawnMenuBar(drawn)) = cx.try_global::<DrawnMenuBar>() else {
         return;
     };
-    let facts = MenuFacts::of(workspace, cx);
+    let facts = MenuFacts::of(workspace, window, cx);
     if facts == *drawn {
         return;
     }

@@ -263,8 +263,11 @@ impl Workspace {
             cx.observe_global_in::<SharedSettings>(window, Workspace::settle_trust_question);
         cx.defer_in(window, Workspace::settle);
         // A window covered by another draws nothing, and its menus still change.
-        cx.observe_self(|workspace, cx| menus::follow(workspace, cx))
-            .detach();
+        let itself = cx.entity();
+        cx.observe_in(&itself, window, |workspace, _, window, cx| {
+            menus::follow(workspace, window, cx);
+        })
+        .detach();
         let drag_escapes = Workspace::end_tab_drags_on_escape(window, cx);
         // Left open until the quit, so a Cancel still has its window.
         window.on_window_should_close(cx, |_, cx| {
@@ -690,7 +693,7 @@ impl Workspace {
             return;
         }
         let panes = self.panes.clone();
-        let commands = listed_items(&MenuFacts::of(self, cx));
+        let commands = listed_items(&MenuFacts::of(self, window, cx));
         let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, commands, window, cx));
         let events =
             cx.subscribe_in(
@@ -1306,7 +1309,7 @@ impl Render for Workspace {
         note_window_draw(cx);
         self.update_seen(cx);
         self.settle_edge_drag(cx);
-        menus::follow(self, cx);
+        menus::follow(self, window, cx);
         let in_header = worktree_in_header(cx).map(Worktree::id);
         if self.header_menu.as_ref() != in_header {
             self.header_menu = None;

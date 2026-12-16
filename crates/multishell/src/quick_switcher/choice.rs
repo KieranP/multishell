@@ -112,7 +112,7 @@ fn run_menu_item(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> SwitcherChoice {
-    let items = listed_items(&MenuFacts::of(workspace, cx));
+    let items = listed_items(&MenuFacts::of(workspace, window, cx));
     let Some(item) = menu_item_at(&path, &items) else {
         return SwitcherChoice::NoMenuItem(path);
     };

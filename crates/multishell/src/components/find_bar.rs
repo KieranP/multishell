@@ -1,31 +1,35 @@
 //! The floating find bar over a searched view: its field, the match count,
 //! the steps and the close. See Docs/design/appearance/window-chrome.md.
 
-use gpui::{Entity, Hsla, IntoElement, Role, SharedString, div, prelude::*, px, svg};
+use gpui::{Div, Entity, Hsla, Role, SharedString, div, prelude::*, px};
 
 use super::ClickHandler;
+use super::glyph_button::{GlyphButtonColors, GlyphButtonSize, sized_glyph_button};
 use super::screen_reader::ScreenReaderText;
 use super::text_field::TextField;
 use super::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::GLYPH_BUTTON_CORNER_RADIUS;
+use crate::metrics::{FLOATING_PANEL_CORNER_RADIUS, FLOATING_PANEL_WELL_CORNER_RADIUS, Metrics};
 use crate::spoken;
+use crate::text_width::tabular_digits;
 
-const FIELD_WIDTH: f32 = 180.0;
-const BAR_HEIGHT: f32 = 28.0;
-const BUTTON_SIDE: f32 = 20.0;
-const GLYPH_SIDE: f32 = 12.0;
-const INSET: f32 = 8.0;
-const CORNER_RADIUS: f32 = 6.0;
+/// A narrower view shrinks the field rather than drawing the bar past its edge.
+const MAX_WIDTH: f32 = 340.0;
+/// Part of the insets below, where GPUI adds it to them.
+const BORDER_WIDTH: f32 = 1.0;
+const PANEL_INSET: f32 = 7.0 - BORDER_WIDTH;
+const WELL_SIDE_INSET: f32 = 10.0 - BORDER_WIDTH;
+const ITEM_GAP: f32 = 4.0;
+const WELL_ITEM_GAP: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FindBarColors {
     pub(crate) background: Hsla,
     pub(crate) border: Hsla,
     pub(crate) field_background: Hsla,
-    pub(crate) text_secondary: Hsla,
-    pub(crate) glyph: Hsla,
-    pub(crate) hover_fill: Hsla,
+    pub(crate) field_border: Hsla,
+    pub(crate) count: Hsla,
+    pub(crate) buttons: GlyphButtonColors,
 }
 
 /// What a step or close button says and does.
@@ -42,11 +46,12 @@ pub(crate) struct MatchCount {
 }
 
 impl MatchCount {
-    /// `2/7`, or `-/7` with none selected.
+    /// `2/7`, `-/7` with none selected, or `0/0`.
     pub(crate) fn label(self) -> String {
-        match self.selected {
-            Some(index) => format!("{}/{}", index + 1, self.total),
-            None => format!("-/{}", self.total),
+        match (self.selected, self.total) {
+            (Some(index), total) => format!("{}/{total}", index + 1),
+            (None, 0) => "0/0".to_owned(),
+            (None, total) => format!("-/{total}"),
         }
     }
 }
@@ -60,66 +65,58 @@ pub(crate) struct FindBarParts {
     pub(crate) close: FindBarButton,
 }
 
-pub(crate) fn find_bar(
-    parts: FindBarParts,
-    colors: FindBarColors,
-    text_size: f32,
-) -> impl IntoElement {
+pub(crate) fn find_bar(parts: FindBarParts, colors: FindBarColors, metrics: Metrics) -> Div {
+    let size = GlyphButtonSize {
+        side: metrics.find_control_size(),
+        glyph_side: metrics.find_glyph_side(),
+    };
     let button = |id: &'static str, icon: Icon, button: FindBarButton| {
         let on_click = button.on_click;
-        div()
-            .id(id)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(BUTTON_SIDE))
-            .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-            .hover(move |square| square.bg(colors.hover_fill))
-            .child(
-                svg()
-                    .path(icon.path())
-                    .size(px(GLYPH_SIDE))
-                    .text_color(colors.glyph),
-            )
+        sized_glyph_button(id, icon, size, colors.buttons)
             .role(Role::Button)
             .aria_label(SharedString::from(button.label.clone()))
             .with_tooltip(button.label)
             .on_click(move |event, window, cx| on_click(event, window, cx))
     };
-    div()
+    let count = parts.count.map(|count| {
+        div()
+            .id("find-count")
+            .flex_none()
+            .text_size(px(metrics.secondary()))
+            .font_features(tabular_digits())
+            .text_color(colors.count)
+            .reads_as(spoken::match_count(count))
+            .child(count.label())
+    });
+    let well = div()
+        .flex_1()
+        .min_w_0()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(4.0))
-        .h(px(BAR_HEIGHT))
-        .px(px(INSET))
-        .rounded(px(CORNER_RADIUS))
-        .border_1()
+        .gap(px(WELL_ITEM_GAP))
+        .h(px(metrics.find_control_size()))
+        .px(px(WELL_SIDE_INSET))
+        .rounded(px(FLOATING_PANEL_WELL_CORNER_RADIUS))
+        .border(px(BORDER_WIDTH))
+        .border_color(colors.field_border)
+        .bg(colors.field_background)
+        .text_size(px(metrics.body_size()))
+        .child(div().flex_1().min_w_0().child(parts.field))
+        .children(count);
+    div()
+        .w_full()
+        .max_w(px(MAX_WIDTH))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(ITEM_GAP))
+        .p(px(PANEL_INSET))
+        .rounded(px(FLOATING_PANEL_CORNER_RADIUS))
+        .border(px(BORDER_WIDTH))
         .border_color(colors.border)
         .bg(colors.background)
-        .text_size(px(text_size))
-        .shadow_md()
-        .child(
-            div()
-                .w(px(FIELD_WIDTH))
-                .px(px(4.0))
-                .rounded(px(4.0))
-                .bg(colors.field_background)
-                .child(parts.field),
-        )
-        .child(
-            div()
-                .flex_none()
-                .min_w(px(36.0))
-                .text_color(colors.text_secondary)
-                .children(parts.count.map(|count| {
-                    div()
-                        .id("find-count")
-                        .reads_as(spoken::match_count(count))
-                        .child(count.label())
-                })),
-        )
+        .child(well)
         .child(button("find-previous", Icon::ChevronUp, parts.previous))
         .child(button("find-next", Icon::ChevronDown, parts.next))
         .child(button("find-close", Icon::Close, parts.close))

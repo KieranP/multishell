@@ -9,8 +9,6 @@ pub(super) const PANEL_SIDE_GAP: f32 = 24.0;
 /// Below the panel, which a short window shrinks the list to keep.
 pub(super) const PANEL_BOTTOM_GAP: f32 = 24.0;
 pub(super) const PANEL_BORDER_WIDTH: f32 = 1.0;
-pub(super) const PANEL_CORNER_RADIUS: f32 = 10.0;
-pub(super) const WELL_CORNER_RADIUS: f32 = PANEL_CORNER_RADIUS - 3.0;
 /// Around the field's well inside the panel.
 pub(super) const WELL_MARGIN: f32 = 8.0;
 /// A row's text from its edge, which the section titles line up with.
