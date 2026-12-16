@@ -164,21 +164,13 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
   Noto Sans, Ubuntu and DejaVu Sans.
 - **A window opens a point taller than asked on macOS 27**, so the app resizes
   it once after opening and a screenshot waits for that.
-- **Blitz draws rendered pages on both platforms**, Markdown through comrak with
-  our own tag filter. GPUI has no child view on Linux, so WebKit would mean two
-  renderers. A spike (2026-12-10, Blitz 0.3.0-beta.7) drew four READMEs
-  recognisably as GitHub does, built a long README's layout in 12 to 20 ms and
-  rastered a window in 3 to 5 ms; links, text order and find geometry all come
-  from public API. What it gets wrong is handled host-side: our own stylesheet
-  (GitHub's `display: block` tables break it), `align` floats, a pre-pass for
-  `<picture>` and `srcset`, alt text for failed images. Percentage cell widths
-  and several find ranges behind text need a Blitz patch. Cost: a beta with API
-  churn and 70 more crates in the lockfile, stylo's under MPL-2.0. A second
-  probe (2026-12-11) built it beside gpui 0.3.0 with `anyrender_vello_cpu`,
-  which pulls no wgpu (vello's GPU path wants wgpu 30 against gpui's 31), and
-  handed its pixels to GPUI as a `RenderImage` with no unsafe of ours. A page
-  taller than the GPU's largest texture draws nothing, so a long page paints in
-  bands. Linux builds need python3, which stylo's build script runs.
+- **The system draws rendered pages** (owner's pick, 2026-12-17): WKWebView on
+  macOS, the default browser on Linux. GPUI has no child view on Linux and
+  WebKitGTK sits inside another toolkit's window under X11 alone, not Wayland.
+  Blitz, a Rust HTML engine, was built as far as a drawn page and dropped: it
+  lays out and paints only, so links, `<details>`, find, selection, zoom and
+  screen reader text were ours to write and keep, and every style it gets wrong
+  would be our bug.
 - **Highlighting offsets are UTF-8 bytes**, as GPUI's are.
 - **Every grammar is a Cargo dependency**, a crates.io release or a git rev, so
   the unsafe that loads its C is that crate's. Its binding must take
