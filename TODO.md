@@ -852,7 +852,7 @@ capture.sh does.
   - [ ] Tabs, panes, the header, the board, the switcher and notifications.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
-  - [ ] The Files panel's and file tabs' look.
+  - [x] The Files panel's and file tabs' look.
   - [x] A deleted or unreadable file's tab keeping its last text, a match past
         the right edge, and an image whose name is not its format.
   - [ ] The helper's help texts and refusals, and `ui menu` on a missing folder

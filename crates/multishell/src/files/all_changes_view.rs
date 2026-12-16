@@ -20,17 +20,20 @@ use super::diff_rows::LineCounts;
 use super::diff_view::{Column, RowColors, RowsLook, row, row_height, step_announcement};
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
-    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    layout_switch, line_counts, offers_change_scope, scope_switch, step_button,
+    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_line_counts, change_scope_segments,
+    file_name, layout_segments, layout_switch, offers_change_scope, scope_switch, step_buttons,
 };
-use super::notice::page_button;
+use super::notice::all_changes_button;
 use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
+use crate::components::empty_page::empty_page;
+use crate::components::line_counts::line_counts;
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{MeasuredList, ScrollExtent, Scrollable, scroll_bar};
+use crate::components::spinner::spinner;
 use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
@@ -55,15 +58,22 @@ const BOX_MARGIN: f32 = 12.0;
 /// Between one file's box and the next.
 const BOX_GAP: f32 = 10.0;
 const BOX_CORNER_RADIUS: f32 = 6.0;
-pub(super) const HEADER_HEIGHT: f32 = 28.0;
+pub(super) const HEADER_HEIGHT: f32 = BAR_HEIGHT;
 const HEADER_SPACING: f32 = 8.0;
 const HEADER_LEADING_INSET: f32 = 2.0;
 const HEADER_TRAILING_INSET: f32 = 6.0;
 const HEADER_BUTTON_SIDE: f32 = 24.0;
 const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
-const OPEN_GLYPH_SIDE: f32 = 14.0;
-const FOLD_HEIGHT_EXTRA: f32 = 6.0;
+const OPEN_GLYPH_OVER_BODY: f32 = 2.0;
+const FOLD_BAND_OPACITY: f32 = 0.1;
+const FOLD_LINES_GAP: f32 = 10.0;
+const FOLD_TRAILING_INSET: f32 = 10.0;
+const NOTICE_BUTTON_GAP: f32 = 12.0;
+const NOTICE_SIDE_INSET: f32 = 14.0;
+const SHOW_BRANCH_TOP_GAP: f32 = 4.0;
+/// As AppKit's small spinner, which Swift's tab showed.
+const READING_SPINNER_SIDE: f32 = 16.0;
 const BOX_BORDER_WIDTH: f32 = 1.0;
 
 /// Where a file's rows lie across the list: their left edge and width.
@@ -76,15 +86,22 @@ const ROWS_IN_A_CARDS_ESTIMATE: f32 = 6.0;
 pub(super) const SHOW_BRANCH_SELECTOR: &str = "all-changes-show-branch";
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
-/// How tall an item is drawn, a notice about two rows: its text's font is not
-/// the rows'. Cards are estimated, their text's length deciding.
-pub(super) fn item_height(item: &Item, row_height: f32) -> f32 {
+fn fold_height(metrics: Metrics) -> f32 {
+    (metrics.body_size() * 2.0).round()
+}
+
+fn notice_height(metrics: Metrics) -> f32 {
+    (metrics.body_size() * 3.0).round()
+}
+
+/// How tall an item is drawn. Cards are estimated, their text's length deciding.
+pub(super) fn item_height(item: &Item, row_height: f32, metrics: Metrics) -> f32 {
     match item {
         Item::Header { .. } => HEADER_HEIGHT,
         Item::Row { .. } => row_height,
         Item::Cards { .. } => ROWS_IN_A_CARDS_ESTIMATE * row_height,
-        Item::Fold { .. } => row_height + FOLD_HEIGHT_EXTRA,
-        Item::Notice { .. } => 2.0 * row_height,
+        Item::Fold { .. } => fold_height(metrics),
+        Item::Notice { .. } => notice_height(metrics),
         Item::Bottom { .. } => BOX_CORNER_RADIUS + BOX_GAP,
     }
 }
@@ -110,32 +127,21 @@ impl ItemColors {
     fn of(theme: &Theme) -> ItemColors {
         let file_tab = |key| theme.interface_color(key, InterfaceSection::FileTab);
         let git = |key| theme.interface_color(key, InterfaceSection::Git);
-        let accent = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        let waiting = theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States);
         ItemColors {
             border: file_tab(InterfaceColorKey::Border),
             header: file_tab(InterfaceColorKey::Fill),
             text: file_tab(InterfaceColorKey::Text),
             text_secondary: file_tab(InterfaceColorKey::TextSecondary),
             text_tertiary: file_tab(InterfaceColorKey::TextTertiary),
-            chip: file_tab(chip_on_fill(theme, InterfaceSection::FileTab)),
-            fold: accent(InterfaceColorKey::SelectionBackground),
-            fold_text: accent(InterfaceColorKey::Selection),
+            chip: theme.chip_on_fill(InterfaceSection::FileTab),
+            fold: waiting.opacity(FOLD_BAND_OPACITY),
+            fold_text: waiting,
             added: git(InterfaceColorKey::Added),
             removed: git(InterfaceColorKey::Removed),
             changed: git(InterfaceColorKey::Changed),
             background: file_tab(InterfaceColorKey::Background),
         }
-    }
-}
-
-/// What sits a shade off an area's fill: the fill again where translucent, else
-/// the selection, as an opaque fill drawn twice reads as none.
-fn chip_on_fill(theme: &Theme, section: InterfaceSection) -> InterfaceColorKey {
-    let fill = theme.interface_color(InterfaceColorKey::Fill, section);
-    if fill.a < 1.0 {
-        InterfaceColorKey::Fill
-    } else {
-        InterfaceColorKey::SelectionBackground
     }
 }
 
@@ -235,15 +241,9 @@ impl AllChangesTab {
     ) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
         let (added, removed) = self.counts();
-        let switch_colors = bar_switch_colors(theme);
-        let (can_go_up, can_go_down) = self.step_ends();
+        let counts = LineCounts { added, removed };
+        let step_ends = self.step_ends();
         let entity = cx.entity();
-        let stepper = |direction: CycleDirection| {
-            let entity = entity.clone();
-            move |_: &mut Window, cx: &mut App| {
-                entity.update(cx, |view, cx| view.step_change(direction, cx));
-            }
-        };
         div()
             .flex()
             .flex_row()
@@ -280,34 +280,19 @@ impl AllChangesTab {
                         .child(count),
                 )
             })
-            .child(line_counts(LineCounts { added, removed }, theme, metrics))
+            .when(!counts.is_empty(), |bar| {
+                bar.child(bar_line_counts(counts, theme, metrics))
+            })
             .child(div().flex_1().min_w(px(8.0)))
             .when(!self.files.is_empty(), |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_row()
-                        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                        .bg(switch_colors.background)
-                        .child(step_button(
-                            CycleDirection::Previous,
-                            can_go_up,
-                            theme,
-                            stepper(CycleDirection::Previous),
-                        ))
-                        .child(step_button(
-                            CycleDirection::Next,
-                            can_go_down,
-                            theme,
-                            stepper(CycleDirection::Next),
-                        )),
-                )
+                bar.child(step_buttons(step_ends, theme, move |direction, cx| {
+                    entity.update(cx, |view, cx| view.step_change(direction, cx));
+                }))
             })
             .when(offers_change_scope(&self.worktree, cx), |bar| {
-                bar.child(scope_switch(switch_colors, metrics, cx))
+                bar.child(scope_switch(change_scope_segments(cx), theme, metrics))
             })
-            .child(layout_switch(switch_colors, metrics, cx))
+            .child(layout_switch(layout_segments(cx), theme, metrics))
             .child(menu_button(
                 "all-changes-actions",
                 Icon::EllipsisCircle,
@@ -339,9 +324,9 @@ impl AllChangesTab {
         Some(open_menu(vec![toggle], 0, theme, metrics, dismiss))
     }
 
-    /// Reading while the first list is out, then why there is nothing to show.
+    /// A spinner while the first list is out, then why there is nothing to show.
     fn empty_body(&self, theme: &Theme, metrics: Metrics, cx: &App) -> AnyElement {
-        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let section = InterfaceSection::FileTab;
         let base = saved_workspace(cx)
             .and_then(|workspace| workspace.worktree(&self.worktree))
             .and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
@@ -366,43 +351,30 @@ impl AllChangesTab {
         } else if self.has_listed {
             empty_text(&self.worktree, cx)
         } else {
-            (t!("all-changes-reading"), None)
+            let spinner = spinner(
+                "all-changes-spinner",
+                t!("all-changes-reading"),
+                theme.interface_color(InterfaceColorKey::TextSecondary, section),
+                READING_SPINNER_SIDE,
+            );
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(spinner)
+                .into_any_element();
         };
-        div()
+        let glyph = Icon::ChangedDocument;
+        empty_page(glyph, title, detail, section, theme, metrics)
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .id("empty-changes-title")
-                    .reads_as(title.clone())
-                    .text_size(px(metrics.body_size()))
-                    .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(title),
-            )
-            .children(detail.map(|detail| {
-                div()
-                    .id("empty-changes-detail")
-                    .reads_as(detail.clone())
-                    .text_size(px(metrics.secondary()))
-                    .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(detail)
-            }))
             .when(offers_branch, |page| {
-                page.child(
-                    page_button(
-                        "all-changes-show-branch",
-                        t!("all-changes-show-branch"),
-                        theme,
-                    )
-                    .debug_selector(|| SHOW_BRANCH_SELECTOR.to_owned())
+                let label = t!("all-changes-show-branch");
+                let button = all_changes_button(SHOW_BRANCH_SELECTOR, label, theme, metrics)
                     .on_click(|_, _, cx| {
                         change(cx, |store| store.set_change_scope(ChangeScope::Branch));
-                    }),
-                )
+                    });
+                page.child(div().pt(px(SHOW_BRANCH_TOP_GAP)).child(button))
             })
             .into_any_element()
     }
@@ -780,7 +752,8 @@ fn item_element(
                 .filter(|action| action.is_offered(look.is_on_this_machine))
                 .map(|action| {
                     let id = format!("all-changes-notice-{index}");
-                    action.button(id, &look.worktree, &file.change.path, look.theme)
+                    let button = all_changes_button(id, action.label(), look.theme, look.metrics);
+                    action.opened_by(button, &look.worktree, &file.change.path)
                 });
             boxed(
                 colors,
@@ -789,12 +762,12 @@ fn item_element(
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(HEADER_SPACING))
-                    .px(px(12.0))
-                    .py(px(10.0))
+                    .gap(px(NOTICE_BUTTON_GAP))
+                    .h(px(notice_height(look.metrics)))
+                    .px(px(NOTICE_SIDE_INSET))
                     .bg(colors.background)
                     .text_size(px(look.metrics.secondary()))
-                    .text_color(colors.text_tertiary)
+                    .text_color(colors.text_secondary)
                     .child(
                         div()
                             .id(("all-changes-notice-text", *index))
@@ -877,10 +850,11 @@ fn header(
         ChangeKind::Deleted => colors.removed,
         ChangeKind::Modified => colors.changed,
     };
-    let (added, removed) = change
-        .lines
-        .map(|(added, removed)| count_parts(LineCounts { added, removed }))
-        .unwrap_or_default();
+    let counts = change.lines.filter(|(added, removed)| added + removed > 0);
+    let counts = counts.map(|(added, removed)| {
+        line_counts(added, removed, false, look.theme, metrics.caption())
+            .debug_selector(|| format!("all-changes-counts {index}"))
+    });
     let pending_comments = look.pending_comments.get(&change.path);
     let pending_comments = pending_comments.copied().unwrap_or(0);
     let collapsing = entity.clone();
@@ -1003,22 +977,14 @@ fn header(
                                 .child(name),
                         ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(4.0))
-                        .text_size(px(metrics.caption()))
-                        .children(added.map(|text| div().text_color(colors.added).child(text)))
-                        .children(removed.map(|text| div().text_color(colors.removed).child(text))),
-                )
+                .children(counts)
                 .children(review_count_badge(pending_comments, look.theme, metrics))
                 .child(div().flex_1())
                 .child(
                     header_button(
                         format!("all-changes-open {index}"),
-                        Icon::Document,
-                        OPEN_GLYPH_SIDE,
+                        Icon::ExternalLink,
+                        metrics.body_size() + OPEN_GLYPH_OVER_BODY,
                         takes_clicks,
                         colors,
                     )
@@ -1052,6 +1018,10 @@ fn fold(
     let lines = file
         .line_number(rows.start, shows_split)
         .zip(file.line_number(rows.end.saturating_sub(1), shows_split));
+    let columns = look.columns.get(index);
+    let gutter_width = columns
+        .and_then(|columns| columns.first())
+        .map_or(0.0, |column| column.gutter_width);
     let opening = entity.clone();
     let shown = t!("all-changes-show-unchanged", count = rows.len());
     let lines = lines.map(|(first, last)| t!("all-changes-fold-lines", first = first, last = last));
@@ -1075,18 +1045,32 @@ fn fold(
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(HEADER_SPACING))
-            .h(px(look.rows.row_height + FOLD_HEIGHT_EXTRA))
-            .pl(px(look
-                .columns
-                .get(index)
-                .and_then(|columns| columns.first())
-                .map_or(0.0, |column| column.gutter_width)))
+            .h(px(fold_height(look.metrics)))
+            .pr(px(FOLD_TRAILING_INSET))
             .bg(colors.fold)
             .text_size(px(look.metrics.secondary()))
+            .whitespace_nowrap()
             .cursor_pointer()
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .w(px(gutter_width))
+                    .child(
+                        svg()
+                            .path(Icon::UpDownChevron.path())
+                            .size(px(HEADER_GLYPH_SIDE))
+                            .text_color(colors.fold_text),
+                    ),
+            )
             .child(div().text_color(colors.fold_text).child(shown))
-            .children(lines.map(|lines| div().text_color(colors.text_tertiary).child(lines)))
+            .children(lines.map(|lines| {
+                div()
+                    .pl(px(FOLD_LINES_GAP))
+                    .text_color(colors.text_tertiary)
+                    .child(lines)
+            }))
             .on_click(move |_, _, cx| {
                 opening.update(cx, |view, cx| view.open_fold(index, &rows, cx));
             })
@@ -1106,15 +1090,6 @@ mod tests {
             (Some("docs/".to_owned()), "format.md".to_owned())
         );
         assert_eq!(path_parts("README.md"), (None, "README.md".to_owned()));
-    }
-
-    #[test]
-    fn the_change_letters_square_shows_on_the_header_in_every_built_in_theme() {
-        for theme in gpui::TestAppContext::single().read(crate::theme::every_theme) {
-            let colors = ItemColors::of(theme);
-            let is_lost = colors.header.a >= 1.0 && colors.chip == colors.header;
-            assert!(!is_lost, "{}", theme.id());
-        }
     }
 
     #[test]

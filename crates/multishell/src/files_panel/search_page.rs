@@ -8,7 +8,6 @@ use gpui::{
     SharedString, Stateful, StyledText, Toggled, Window, div, list, prelude::*, px,
 };
 
-use super::empty_page::empty_page;
 use super::file_rows::{
     CHEVRON_COLUMN_WIDTH, FOOTER_SELECTOR, ROW_ITEM_GAP, row_glyph, with_scroll_bar,
 };
@@ -22,11 +21,12 @@ use super::{
     SelectPreviousHit, field_area,
 };
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
+use crate::components::empty_page::empty_page;
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
-use crate::components::panel_footer::panel_footer;
+use crate::components::panel_footer::{panel_footer, truncated_footer_text};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::MeasuredList;
-use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::spinner::spinner;
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -116,6 +116,7 @@ pub(super) fn search_page(
         field: panel.search_field.clone(),
         leading_glyph: Some(Icon::MagnifyingGlass),
         clear_label: (!query.text.is_empty()).then(|| t!("search-page-clear").into()),
+        clear_takes_keyboard: false,
         accessories: toggles,
         text_size: metrics.secondary(),
     };
@@ -123,6 +124,7 @@ pub(super) fn search_page(
         field: panel.paths_field.clone(),
         leading_glyph: None,
         clear_label: None,
+        clear_takes_keyboard: false,
         accessories: Vec::new(),
         text_size: metrics.caption(),
     };
@@ -211,22 +213,20 @@ pub(super) fn search_page(
     .debug_selector(|| FOOTER_SELECTOR.to_owned())
     .with_tooltip(summary.clone().unwrap_or_default())
     .children(summary.map(|summary| {
-        div()
+        truncated_footer_text(summary.clone())
             .id("search-summary")
-            .reads_as(summary.clone())
-            .child(summary)
+            .debug_selector(|| "search-summary".to_owned())
+            .reads_as(summary)
     }))
     .when(is_searching, |footer| {
         footer.child(
-            div()
-                .id("search-spinner")
-                .role(Role::ProgressIndicator)
-                .aria_label(t!("search-page-searching"))
-                .child(state_dot(
-                    StateDotKind::OrbitingArc,
-                    color(InterfaceColorKey::TextSecondary),
-                    SPINNER_SIDE,
-                )),
+            spinner(
+                "search-spinner",
+                t!("search-page-searching"),
+                color(InterfaceColorKey::TextSecondary),
+                SPINNER_SIDE,
+            )
+            .flex_none(),
         )
     });
     div()
@@ -281,6 +281,7 @@ fn search_toggle(
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
     div()
         .id(label)
+        .debug_selector(move || format!("search-toggle {label}"))
         .flex_none()
         .flex()
         .items_center()
@@ -328,7 +329,9 @@ fn placeholder_view(
         SearchPlaceholder::Searching => (t!("search-page-searching"), None),
         SearchPlaceholder::NoMatches => (t!("search-page-no-matches"), None),
     };
-    empty_page(Icon::MagnifyingGlass, title, detail, theme, metrics).into_any_element()
+    let section = InterfaceSection::FilesPanel;
+    let glyph = Icon::MagnifyingGlass;
+    empty_page(glyph, title, detail, section, theme, metrics).into_any_element()
 }
 
 fn search_row(

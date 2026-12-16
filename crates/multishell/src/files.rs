@@ -19,6 +19,8 @@ mod file_tab_selection;
 mod file_tab_view;
 mod find_matches;
 mod image_copies;
+#[cfg(test)]
+mod layout_tests;
 mod notice;
 mod review;
 mod row_gaps;

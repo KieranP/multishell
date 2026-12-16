@@ -1142,7 +1142,7 @@ mod tests {
     use crate::find::FindBarReport;
     use multishell_daemon::ChangeKind;
 
-    use super::super::all_changes_view::{SCROLL_BAR, rows_across};
+    use super::super::all_changes_view::{HEADER_HEIGHT, SCROLL_BAR, rows_across};
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
     use super::super::diff_view::row_height;
     use super::super::file_tab_view::BAR_HEIGHT;
@@ -1322,7 +1322,7 @@ mod tests {
             cx.notify();
         });
         cx.run_until_parked();
-        view.read_with(cx, |view, _| view.sticky_header(28.0))
+        view.read_with(cx, |view, _| view.sticky_header(HEADER_HEIGHT))
     }
 
     #[gpui::test]

@@ -1,21 +1,37 @@
-//! A row of joined buttons, one of them chosen, as a two-way mode switch.
+//! A row of joined buttons, one of them chosen, as a two-way mode switch, and
+//! the well they stand in, which a bar's step arrows share.
 
-use gpui::{Div, Hsla, Role, SharedString, Toggled, div, prelude::*, px};
+use gpui::{Div, FontWeight, Hsla, Role, SharedString, Toggled, div, prelude::*, px};
 
 use super::ClickHandler;
-use crate::metrics::HAIRLINE_THICKNESS;
+use crate::text_width::{TextFace, TextWidth};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
-const HEIGHT: f32 = 24.0;
-const CORNER_RADIUS: f32 = 5.0;
-const INSET: f32 = 2.0;
+pub(crate) const SEGMENT_HEIGHT: f32 = 18.0;
+pub(crate) const SEGMENT_CORNER_RADIUS: f32 = 4.0;
+const SEGMENT_SIDE_PADDING: f32 = 8.0;
+const WELL_CORNER_RADIUS: f32 = 6.0;
+const WELL_INSET: f32 = 2.0;
+const SEGMENT_GAP: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SegmentedControlColors {
-    pub(crate) background: Hsla,
-    pub(crate) border: Hsla,
+    pub(crate) fill: Hsla,
     pub(crate) chosen_background: Hsla,
     pub(crate) text: Hsla,
     pub(crate) chosen_text: Hsla,
+}
+
+impl SegmentedControlColors {
+    pub(crate) fn of(theme: &Theme, section: InterfaceSection) -> SegmentedControlColors {
+        let color = |key| theme.interface_color(key, section);
+        SegmentedControlColors {
+            fill: color(InterfaceColorKey::Fill),
+            chosen_background: color(InterfaceColorKey::SelectionBackground),
+            text: color(InterfaceColorKey::TextSecondary),
+            chosen_text: color(InterfaceColorKey::Text),
+        }
+    }
 }
 
 pub(crate) struct Segment {
@@ -24,18 +40,59 @@ pub(crate) struct Segment {
     pub(crate) on_click: ClickHandler,
 }
 
-/// Each segment takes an equal share of the row.
+impl Segment {
+    fn font_weight(&self) -> FontWeight {
+        if self.is_chosen {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        }
+    }
+}
+
+/// Empty; the caller adds its segments.
+pub(crate) fn segment_well(fill: Hsla) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .p(px(WELL_INSET))
+        .gap(px(SEGMENT_GAP))
+        .rounded(px(WELL_CORNER_RADIUS))
+        .bg(fill)
+}
+
+pub(crate) fn segment_well_width(segment_widths: &[f32]) -> f32 {
+    let gaps = SEGMENT_GAP * segment_widths.len().saturating_sub(1) as f32;
+    segment_widths.iter().sum::<f32>() + gaps + 2.0 * WELL_INSET
+}
+
+/// What `segmented_control` draws `segments` across where they hug their words.
+pub(crate) fn segmented_control_width(
+    segments: &[Segment],
+    text_size: f32,
+    width_of: TextWidth,
+) -> f32 {
+    let widths: Vec<f32> = segments
+        .iter()
+        .map(|segment| {
+            let face = TextFace::Interface(segment.font_weight());
+            width_of(&segment.label, face, text_size).ceil() + 2.0 * SEGMENT_SIDE_PADDING
+        })
+        .collect();
+    segment_well_width(&widths)
+}
+
+/// Each segment as wide as its words, or an equal share of the row where the
+/// control `fills_width`.
 pub(crate) fn segmented_control(
     id: &'static str,
     segments: Vec<Segment>,
     text_size: f32,
     colors: SegmentedControlColors,
+    fills_width: bool,
 ) -> Div {
     let buttons = segments.into_iter().enumerate().map(|(index, segment)| {
-        let (background, text) = match segment.is_chosen {
-            true => (colors.chosen_background, colors.chosen_text),
-            false => (colors.background, colors.text),
-        };
+        let weight = segment.font_weight();
         let on_click = segment.on_click;
         let selector = format!("segment {}", segment.label);
         div()
@@ -44,27 +101,28 @@ pub(crate) fn segmented_control(
             .role(Role::RadioButton)
             .aria_label(segment.label.clone())
             .aria_toggled(Toggled::from(segment.is_chosen))
-            .flex_1()
+            .map(|button| match fills_width {
+                true => button.flex_1(),
+                false => button.flex_none(),
+            })
             .flex()
             .items_center()
             .justify_center()
-            .h_full()
-            .rounded(px(CORNER_RADIUS - INSET))
-            .bg(background)
-            .text_color(text)
+            .h(px(SEGMENT_HEIGHT))
+            .px(px(SEGMENT_SIDE_PADDING))
+            .rounded(px(SEGMENT_CORNER_RADIUS))
+            .font_weight(weight)
+            .map(|button| match segment.is_chosen {
+                true => button
+                    .bg(colors.chosen_background)
+                    .text_color(colors.chosen_text),
+                false => button.text_color(colors.text),
+            })
             .child(segment.label)
             .on_click(move |event, window, cx| on_click(event, window, cx))
     });
-    div()
-        .flex()
-        .flex_row()
-        .h(px(HEIGHT))
-        .p(px(INSET))
-        .gap(px(INSET))
-        .rounded(px(CORNER_RADIUS))
-        .bg(colors.background)
-        .border(px(HAIRLINE_THICKNESS))
-        .border_color(colors.border)
+    segment_well(colors.fill)
+        .whitespace_nowrap()
         .text_size(px(text_size))
         .children(buttons)
 }

@@ -118,22 +118,22 @@ where it falls short of the Swift build, Costs says so.
   tab where the card will not be drawn, and the card returns with the file's
   rows. Off the list, the draft does not stop a + on another file, which
   replaces it: the reader cannot reach it to finish it.
-- **With nothing to show, the tab says why**: Reading before the first list, no
-  uncommitted changes with a hint to try Branch under Modified, no changes since
-  the base under Branch, and only nested repositories changed. Under Modified a
-  Show Branch button makes the switch where the project has a base.
-- **A failed Branch read says so in place of Reading**, in the Changes footer's
-  words, while that base is still the one asked for. Files another scope or base
-  listed go, not being the changes since it; a failed read again of the same
-  base keeps the files it listed.
+- **With nothing to show, the tab says why**: a spinner before the first list,
+  no uncommitted changes with a hint to try Branch under Modified, no changes
+  since the base under Branch, and only nested repositories changed. Under
+  Modified a Show Branch button makes the switch where the project has a base.
+- **A failed Branch read says so in place of the spinner**, in the Changes
+  footer's words, while that base is still the one asked for. Files another
+  scope or base listed go, not being the changes since it; a failed read again
+  of the same base keeps the files it listed.
 - **An image, an empty, binary, too large, missing or unreadable file shows its
   notice** in its box, as its file tab would. An image's and one past the row
   cap carry Open File, as the file's own tab shows them. An image is never read:
   its notice needs only its name, and its copies can be 32 MiB each.
 - **A deleted file keeps its last text, and a read git could not answer the rows
   before it**, by the file tab's rules (files/file-tabs.md).
-- **Fold rows wear the Projects panel's selection colours**, the theme having no
-  fold key of its own.
+- **Fold rows wear the waiting blue**, over a faint band of it, the theme having
+  no fold key of its own.
 
 ## Costs
 
@@ -143,10 +143,7 @@ Left out of the Rust build for now, each drawn or kept by the Swift build:
   [screen-reader.md](../appearance/screen-reader.md);
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
-- the fold row's chevron;
 - a saved scroll;
-- the header's open glyph is the document one, the icon set having no
-  open-externally glyph;
 - Debug Info leaves the tab out, and the helper has no `tabs find` yet, for this
   tab or a file tab.
 

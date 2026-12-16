@@ -4,21 +4,22 @@
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, Window, div, prelude::*, px};
-use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::bar_menu::{MENU_BUTTON_SIDE, menu_button};
 use super::diff_rows::{FileRows, LineCounts};
 use super::file_tab::{FileTab, Shown};
 use super::file_tab_menus::{FileTabMenu, OfferedSwitches};
 use super::file_tab_view::{
-    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, COUNTS_GAP, LAYOUT_SWITCH_WIDTH,
-    SCOPE_SWITCH_WIDTH, STEP_BUTTON_WIDTH, bar_switch_colors, count_parts, file_name, folder_crumb,
-    layout_switch, line_counts, offers_change_scope, scope_switch, step_button,
+    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_line_counts, change_scope_segments,
+    file_name, folder_crumb, layout_segments, layout_switch, offers_change_scope, scope_switch,
+    step_buttons, step_buttons_width, switch_text_size,
 };
 use crate::appearance::Appearance;
+use crate::components::line_counts::line_counts_width;
 use crate::components::screen_reader::ScreenReaderText;
+use crate::components::segmented_control::{Segment, segmented_control_width};
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
+use crate::metrics::{HAIRLINE_THICKNESS, Metrics};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
 use crate::text_width::{TextFace, TextWidth, line_width_in};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -33,7 +34,9 @@ pub(super) struct BarContent {
     name: String,
     counts: LineCounts,
     has_mode_change: bool,
-    pub(super) offered: OfferedSwitches,
+    /// Each switch's segments where the tab offers it.
+    change_scope: Option<Vec<Segment>>,
+    layout: Option<Vec<Segment>>,
 }
 
 impl BarContent {
@@ -41,20 +44,22 @@ impl BarContent {
         !self.counts.is_empty()
     }
 
+    pub(super) fn offered(&self) -> OfferedSwitches {
+        OfferedSwitches {
+            change_scope: self.change_scope.is_some(),
+            layout: self.layout.is_some(),
+        }
+    }
+
     fn widths(&self, metrics: Metrics, width_of: TextWidth) -> BarWidths {
         let text = |text: &str, weight: FontWeight, size: f32| {
             width_of(text, TextFace::Interface(weight), size).ceil()
         };
-        let (added, removed) = count_parts(self.counts);
-        let counts: Vec<f32> = [added, removed]
-            .into_iter()
-            .flatten()
-            .map(|count| text(&count, FontWeight::NORMAL, metrics.caption()))
-            .collect();
         let mut kept = vec![text(&self.name, FontWeight::SEMIBOLD, metrics.secondary())];
         if self.has_counts() {
-            kept.push(counts.iter().sum::<f32>() + COUNTS_GAP * (counts.len() - 1) as f32);
-            kept.push(2.0 * STEP_BUTTON_WIDTH);
+            let LineCounts { added, removed } = self.counts;
+            kept.push(line_counts_width(added, removed, metrics.caption(), width_of).ceil());
+            kept.push(step_buttons_width());
         }
         if self.has_mode_change {
             kept.push(text(
@@ -64,15 +69,13 @@ impl BarContent {
             ));
         }
         kept.extend([SPACER_WIDTH, MENU_BUTTON_SIDE]);
-        let switches = [
-            (self.offered.change_scope, SCOPE_SWITCH_WIDTH),
-            (self.offered.layout, LAYOUT_SWITCH_WIDTH),
-        ];
+        let switches = [&self.change_scope, &self.layout].into_iter().flatten();
         BarWidths {
             kept,
             switches: switches
-                .into_iter()
-                .filter_map(|(is_offered, width)| is_offered.then_some(width))
+                .map(|segments| {
+                    segmented_control_width(segments, switch_text_size(metrics), width_of)
+                })
                 .collect(),
             folder: self
                 .folder
@@ -145,10 +148,11 @@ impl FileTab {
             name: file_name(&self.path).to_owned(),
             counts: rows.map(|rows| rows.counts).unwrap_or_default(),
             has_mode_change: rows.is_some_and(|rows| rows.has_mode_change),
-            offered: OfferedSwitches {
-                change_scope: offers_change_scope(&self.worktree, cx),
-                layout: rows.is_some_and(|rows| rows.offers_split()),
-            },
+            change_scope: offers_change_scope(&self.worktree, cx)
+                .then(|| change_scope_segments(cx)),
+            layout: rows
+                .is_some_and(|rows| rows.offers_split())
+                .then(|| layout_segments(cx)),
         }
     }
 
@@ -172,8 +176,8 @@ impl FileTab {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let (can_go_up, can_go_down) = self.step_ends(cx);
-        let switch_colors = bar_switch_colors(theme);
+        let step_ends = self.step_ends(cx);
+        let entity = cx.entity();
         let has_counts = content.has_counts();
         let folder = content.folder.zip(fit.folder.path_box());
         let location = div()
@@ -217,7 +221,7 @@ impl FileTab {
             .border_color(color(InterfaceColorKey::Border))
             .child(location)
             .when(has_counts, |bar| {
-                bar.child(line_counts(content.counts, theme, metrics))
+                bar.child(bar_line_counts(content.counts, theme, metrics))
             })
             .when(content.has_mode_change, |bar| {
                 bar.child(
@@ -232,26 +236,23 @@ impl FileTab {
             })
             .child(div().flex_1().min_w(px(SPACER_WIDTH)))
             .when(has_counts, |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_row()
-                        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                        .bg(switch_colors.background)
-                        .child(self.step_button(CycleDirection::Previous, can_go_up, theme, cx))
-                        .child(self.step_button(CycleDirection::Next, can_go_down, theme, cx)),
-                )
+                bar.child(step_buttons(step_ends, theme, move |direction, cx| {
+                    entity.update(cx, |view, cx| view.step_change(direction, cx));
+                }))
             })
             .map(|bar| match fit.moves_switches_to_menu {
                 true => bar.child(self.menu_button(FileTabMenu::ViewOptions, theme, cx)),
                 false => bar
-                    .when(content.offered.change_scope, |bar| {
-                        bar.child(scope_switch(switch_colors, metrics, cx))
-                    })
-                    .when(content.offered.layout, |bar| {
-                        bar.child(layout_switch(switch_colors, metrics, cx))
-                    }),
+                    .children(
+                        content
+                            .change_scope
+                            .map(|segments| scope_switch(segments, theme, metrics)),
+                    )
+                    .children(
+                        content
+                            .layout
+                            .map(|segments| layout_switch(segments, theme, metrics)),
+                    ),
             })
             .child(self.menu_button(FileTabMenu::Actions, theme, cx))
     }
@@ -266,19 +267,6 @@ impl FileTab {
         let is_open = self.bar_menu == Some(menu);
         let toggle = cx.listener(move |view, _: &(), _, cx| view.toggle_bar_menu(menu, cx));
         menu_button(id, icon, label, is_open, theme, toggle)
-    }
-
-    fn step_button(
-        &self,
-        direction: CycleDirection,
-        is_enabled: bool,
-        theme: &Theme,
-        cx: &mut Context<FileTab>,
-    ) -> impl IntoElement + use<> {
-        let entity = cx.entity();
-        step_button(direction, is_enabled, theme, move |_, cx| {
-            entity.update(cx, |view, cx| view.step_change(direction, cx));
-        })
     }
 }
 
