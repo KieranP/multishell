@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use self::submenu::{PanelBounds, SubmenuRow};
-use super::screen_reader::ScreenReaderText;
+use super::screen_reader::{DisabledControl, ScreenReaderText};
 use crate::icons::Icon;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
@@ -447,7 +447,7 @@ fn menu_rows(
                         .into_any_element(),
                     None => row
                         .opacity(DISABLED_TEXT_OPACITY)
-                        .a11y_synthetic_children(|row| row.parent_node().set_disabled())
+                        .reads_as_disabled()
                         .into_any_element(),
                 }
             }

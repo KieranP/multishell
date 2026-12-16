@@ -31,6 +31,15 @@ fn disclosure(is_expanded: bool) -> String {
     }
 }
 
+/// One of a set to pick from, such as a tint or a page of settings.
+pub(crate) fn selectable(name: &str, is_selected: bool) -> String {
+    if !is_selected {
+        return name.to_owned();
+    }
+    let selected = t!("spoken-selected");
+    t!("spoken-named", first = name, second = selected)
+}
+
 /// The agent a mark names, said only where the title does not already.
 fn spoken_agent(agent_name: Option<&str>, title: &str) -> Option<String> {
     agent_name.filter(|name| *name != title).map(|name| {
@@ -398,6 +407,12 @@ mod tests {
             said,
             "build, tab, Claude Code, agent, selected, split, Waiting on you"
         );
+    }
+
+    #[test]
+    fn one_of_a_set_says_its_name_and_whether_it_is_the_one_chosen() {
+        assert_eq!(selectable("Red", false), "Red");
+        assert_eq!(selectable("Red", true), "Red, selected");
     }
 
     #[test]

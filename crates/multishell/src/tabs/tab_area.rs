@@ -325,12 +325,12 @@ impl TabArea {
         }
     }
 
-    fn active_tab(&self, cx: &App) -> Option<TerminalTab> {
+    pub(super) fn active_tab(&self, cx: &App) -> Option<TerminalTab> {
         saved_workspace(cx)?.active_tab(&self.worktree).cloned()
     }
 
     /// The focused group's shown tab, of any kind.
-    fn tab_in_front<'a>(&self, cx: &'a App) -> Option<TabRef<'a>> {
+    pub(super) fn tab_in_front<'a>(&self, cx: &'a App) -> Option<TabRef<'a>> {
         let workspace = saved_workspace(cx)?;
         workspace.tab_ref(workspace.focused_group(&self.worktree)?.shown_tab_id?)
     }
@@ -570,8 +570,8 @@ impl TabArea {
         cx.notify();
     }
 
-    /// From the command line: this tab's open name field goes, another tab's stays.
-    pub(crate) fn rename_from_helper(
+    /// From the command line or a keybind: this tab's open name field goes, another tab's stays.
+    pub(crate) fn rename_from_outside(
         &mut self,
         id: TabId,
         title: Option<&str>,
@@ -1006,7 +1006,7 @@ mod tests {
                     let area = workspace.tab_areas().next().unwrap().1.clone();
                     area.update(cx, |area, cx| {
                         area.begin_renaming(edited, true, window, cx);
-                        area.rename_from_helper(id, Some(title), window, cx);
+                        area.rename_from_outside(id, Some(title), window, cx);
                         area.rename.as_ref().map(|rename| rename.tab)
                     })
                 })

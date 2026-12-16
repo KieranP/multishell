@@ -197,7 +197,7 @@ capture.sh does.
         a selection.
   - [x] Keybind sequences, chains and key tables, and the actions that act in
         a pane, such as `adjust_selection` and `write_screen_file`.
-  - [ ] Keybind actions for the app's tabs, splits and window, such as
+  - [x] Keybind actions for the app's tabs, splits and window, such as
         `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
@@ -703,11 +703,12 @@ capture.sh does.
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
-  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
-        icons and tints.
+  - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
-  - [ ] Move Up and Down on an action, and the play button and its badge.
+  - [x] Move Up and Down on an action.
+  - [ ] The play button, its menu and its badge.
 
 </details>
 

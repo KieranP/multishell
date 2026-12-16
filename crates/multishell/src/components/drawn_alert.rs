@@ -2,12 +2,13 @@
 //! stand-in takes no keys and cannot be taken down from outside.
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Global, PromptButton, PromptResponse,
-    SharedString, WeakEntity, Window, actions, div, hsla, prelude::*, px,
+    App, Context, EventEmitter, FocusHandle, Focusable, Global, PromptButton, PromptResponse, Role,
+    WeakEntity, Window, actions, div, hsla, prelude::*, px,
 };
 
 use crate::app::Shortcut;
 use crate::components::block_button::{BlockButtonColors, block_button};
+use crate::components::screen_reader::read_text;
 use crate::components::sheet::{NOTE_SIZE, button_row, sheet_frame, sheet_theme};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 
@@ -118,13 +119,11 @@ impl Render for DrawnAlert {
                 )
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(PromptResponse(index))))
             });
-        let message = div()
-            .id("drawn-alert-message")
+        let message = read_text("drawn-alert-message", self.message.clone())
             .min_h_0()
             .overflow_y_scroll()
             .text_size(px(NOTE_SIZE))
-            .text_color(color(InterfaceColorKey::TextSecondary))
-            .child(SharedString::from(self.message.clone()));
+            .text_color(color(InterfaceColorKey::TextSecondary));
         div()
             .size_full()
             .p(px(WINDOW_MARGIN))
@@ -134,17 +133,21 @@ impl Render for DrawnAlert {
             .justify_center()
             .bg(hsla(0.0, 0.0, 0.0, BACKDROP_OPACITY))
             .occlude()
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, _: &ChooseFirst, _, cx| cx.emit(PromptResponse(0))))
-            .on_action(cx.listener(|alert, _: &Cancel, _, cx| alert.cancel(cx)))
-            .child(sheet_frame(
-                self.title.clone(),
-                String::new(),
-                message,
-                button_row(None).children(buttons),
-                theme,
-            ))
+            .child(
+                sheet_frame(
+                    self.title.clone(),
+                    String::new(),
+                    message,
+                    button_row(None).children(buttons),
+                    theme,
+                )
+                .role(Role::AlertDialog)
+                .aria_description(self.message.clone())
+                .key_context(KEY_CONTEXT)
+                .track_focus(&self.focus_handle)
+                .on_action(cx.listener(|_, _: &ChooseFirst, _, cx| cx.emit(PromptResponse(0))))
+                .on_action(cx.listener(|alert, _: &Cancel, _, cx| alert.cancel(cx))),
+            )
     }
 }
 
@@ -154,6 +157,7 @@ mod tests {
 
     use super::*;
     use crate::app::bind_keys_in;
+    use crate::spoken::nodes_for_test::SpokenNodes;
 
     /// What answering with `act` gives, of Go Ahead and a Cancel, or of an OK alone.
     fn answered(has_cancel: bool, act: impl FnOnce(&mut VisualTestContext)) -> Option<usize> {
@@ -199,6 +203,17 @@ mod tests {
             Some(0)
         );
         assert_eq!(answered(true, |_| ()), None);
+    }
+
+    #[test]
+    fn a_screen_reader_is_given_its_question_and_why_as_it_takes_the_keyboard() {
+        let mut read = None;
+        answered(true, |cx| read = Some(SpokenNodes::of(cx)));
+
+        let nodes = read.unwrap();
+        assert_eq!(nodes.labels("AlertDialog"), ["Sure?"]);
+        assert_eq!(nodes.labelled("Sure?")[0].description, "Why.");
+        assert_eq!(nodes.labels("Button"), ["Cancel", "Go Ahead"]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, SharedString, Window, prelude::*, px};
 use multishell_core::integrations::shells::{
     CUSTOM_SHELL_ID, LOGIN_SHELL_ID, login_shell_path, trimmed_custom_path,
 };
@@ -28,6 +28,7 @@ use super::window::{ChoiceWrite, FieldSpec, SettingsView, write_store};
 use crate::agent_launch::{find_agents, known_agents};
 use crate::appearance::Appearance;
 use crate::components::context_menu::ContextMenuItem;
+use crate::components::screen_reader::read_text;
 use crate::components::slider::{SliderColors, slider};
 use crate::editor_detection::{EditorDetection, find_editors, known_editors};
 use crate::hosts::Hosts;
@@ -260,7 +261,16 @@ fn number_row(
     window: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> FormRow {
-    let field = view.field(id, spec.text, None, false, spec.write, window, cx);
+    let field = view.field(
+        id,
+        label.clone(),
+        spec.text,
+        None,
+        false,
+        spec.write,
+        window,
+        cx,
+    );
     labeled(
         id,
         label,
@@ -1245,13 +1255,15 @@ fn font_rows(
     )
     .flex_1()
     .into_any_element();
-    let points = div()
-        .flex_none()
-        .w(px(POINTS_WIDTH))
-        .text_size(px(super::form::CONTROL_TEXT_SIZE))
-        .text_color(colors.text)
-        .child(t!("appearance-points", size = size.round() as i64))
-        .into_any_element();
+    let points = read_text(
+        "points",
+        t!("appearance-points", size = size.round() as i64),
+    )
+    .flex_none()
+    .w(px(POINTS_WIDTH))
+    .text_size(px(super::form::CONTROL_TEXT_SIZE))
+    .text_color(colors.text)
+    .into_any_element();
     vec![
         labeled(
             font_id,

@@ -35,11 +35,12 @@ pub(crate) fn pop_up_button(
     icon: Option<AnyElement>,
     colors: PopUpButtonColors,
 ) -> Stateful<Div> {
-    let label = label.into();
+    let (label, chosen) = (label.into(), chosen.into());
     div()
         .id(id)
         .role(Role::ComboBox)
         .aria_label(label)
+        .aria_value(chosen.clone())
         .relative()
         .flex_1()
         .min_w_0()
@@ -55,7 +56,7 @@ pub(crate) fn pop_up_button(
         .border_color(colors.border)
         .text_color(colors.text)
         .children(icon)
-        .child(div().flex_1().min_w_0().truncate().child(chosen.into()))
+        .child(div().flex_1().min_w_0().truncate().child(chosen))
         .child(
             svg()
                 .flex_none()

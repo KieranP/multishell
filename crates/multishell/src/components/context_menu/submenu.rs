@@ -13,6 +13,7 @@ use super::{
     ContextMenuColors, ContextMenuItem, DISABLED_TEXT_OPACITY, KEYS_GAP, MENU_PADDING, MenuButton,
     WINDOW_MARGIN, menu_card, menu_rows,
 };
+use crate::components::screen_reader::DisabledControl;
 use crate::icons::Icon;
 
 /// For the pointer to cross to the panel by way of another row.
@@ -117,9 +118,7 @@ impl RenderOnce for SubmenuRow {
             .child(label)
             .child(div().ml_auto().pl(px(KEYS_GAP)).child(chevron));
         if is_disabled {
-            return row
-                .opacity(DISABLED_TEXT_OPACITY)
-                .a11y_synthetic_children(|row| row.parent_node().set_disabled());
+            return row.opacity(DISABLED_TEXT_OPACITY).reads_as_disabled();
         }
         let (is_open, measured_row) = {
             let state = state.read(cx);
