@@ -1459,3 +1459,19 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The daemon's protocol is now 36
 
 </details>
+
+<details>
+<summary>5138eca3 The GitHub workflow (19h)</summary>
+
+- A push to main and a pull request run `make test`, `make lint` and a release build on macOS and Linux, with no secrets and nothing uploaded
+- Linux runs in the image `Scripts/linux-run.sh` uses
+- Written and not yet run, as nothing is pushed
+
+</details>
+
+<details>
+<summary>4a79da71 An action's play mark (21a)</summary>
+
+- Tabs, sidebar pane rows, board cards and switcher rows show the play symbol for an action's pane, and an agent's own mark once one is at its prompt
+
+</details>
