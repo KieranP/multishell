@@ -1209,6 +1209,13 @@ fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
         .find_map(|window| window.downcast::<Workspace>())
 }
 
+/// Another question raised over it would fight it for the window.
+pub(crate) fn is_trust_question_up(cx: &App) -> bool {
+    workspace_window(cx)
+        .and_then(|window| window.read(cx).ok())
+        .is_some_and(|workspace| workspace.trust_question_up(cx).is_some())
+}
+
 /// An alert over the workspace window, for what has no window of its own to
 /// say it in; nothing before that window opens.
 pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {

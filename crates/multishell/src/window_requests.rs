@@ -696,6 +696,7 @@ fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
         RemovalFailure::NoWorktree => ControlRefusal::NoWorktree { id },
         RemovalFailure::NotRemovable => ControlRefusal::WorktreeNotRemovable { id },
         RemovalFailure::NotReady => ControlRefusal::WorktreeNotReady { id },
+        RemovalFailure::UpdateUnderWay => ControlRefusal::UpdateUnderWay { id },
         RemovalFailure::CommitsOnNoBranch(count) => ControlRefusal::CommitsOnNoBranch {
             id,
             count: count.and_then(|count| i64::try_from(count).ok()),

@@ -14,9 +14,10 @@ use multishell_core::model::tabs::{GroupId, TerminalTab};
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::SplitAxis;
-use multishell_daemon::HostAgents;
 use multishell_daemon::control::ControlRefusal;
+use multishell_daemon::{HostAgents, SessionSummary};
 
+use crate::agents::agent_at_prompt;
 use crate::window_requests::MainWindow;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -247,18 +248,27 @@ pub(crate) fn alert_missing_agent(name: &str, window: &mut Window, cx: &mut App)
 
 /// Whether an agent in any of the sessions reported it is still working.
 pub(crate) fn is_agent_working_in(sessions: &[SessionId], cx: &App) -> bool {
-    let Some(workspace) = cx
-        .try_global::<MainWindow>()
-        .and_then(|main| main.0.read(cx).ok())
-    else {
-        return false;
-    };
-    let panes = workspace.panes().read(cx);
-    sessions.iter().any(|session| {
-        panes
-            .summary(*session, cx)
-            .is_some_and(|summary| summary.is_agent_working)
-    })
+    sessions
+        .iter()
+        .any(|session| working_summary(*session, cx).is_some())
+}
+
+/// The first agent still working in the worktree, by name.
+pub(crate) fn working_agent_in(worktree: &Path, cx: &App) -> Option<String> {
+    saved_workspace(cx)?
+        .sessions_in(worktree)
+        .find_map(|session| {
+            let summary = working_summary(session.id, cx)?;
+            let agent = agent_at_prompt(Some(summary), Some(session));
+            Some(agent.map_or_else(|| t!("base-update-an-agent"), agent_display_name))
+        })
+}
+
+/// `None` inside an update of the main window, which is then not there to read.
+fn working_summary(session: SessionId, cx: &App) -> Option<&SessionSummary> {
+    let workspace = cx.try_global::<MainWindow>()?.0.read(cx).ok()?;
+    let summary = workspace.panes().read(cx).summary(session, cx)?;
+    summary.is_agent_working.then_some(summary)
 }
 
 #[cfg(test)]

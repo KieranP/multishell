@@ -765,14 +765,15 @@ capture.sh does.
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
-- [ ] 20b. Merge from Base and Rebase onto Base:
+- [x] 20b. Merge from Base and Rebase onto Base:
   - [x] The daemon's side: the checks behind each refusal but a working agent,
         the base's remote fetched, and the merge or rebase itself.
-  - [ ] From the row, header and card menus, the base's remote fetched first.
-  - [ ] The row's spinner, its tooltip naming the step.
-  - [ ] A question when an agent works, or a rebase would rewrite a pushed
+  - [x] From the row's menu, the base's remote fetched first. The header's and
+        card's menus take both items with 17e.
+  - [x] The row's spinner, its tooltip naming the step.
+  - [x] A question when an agent works, or a rebase would rewrite a pushed
         branch.
-  - [ ] Refusals by name: uncommitted changes listed, a merge, rebase,
+  - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:

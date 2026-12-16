@@ -26,6 +26,16 @@ impl UpdateMethod {
             UpdateMethod::Rebase => "rebase",
         }
     }
+
+    /// As a person would type it.
+    pub fn command(self) -> String {
+        format!("git {}", self.subcommand())
+    }
+
+    /// Finishes one stopped on conflicts.
+    pub fn continue_command(self) -> String {
+        format!("{} --continue", self.command())
+    }
 }
 
 /// An update as its menu item named it, to hold against what git says now.

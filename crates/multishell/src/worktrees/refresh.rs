@@ -4,7 +4,7 @@
 use gpui::{App, Task};
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::worktree::Worktree;
-use multishell_daemon::{ClientError, FolderKind, ListedWorktree, RequestFailure};
+use multishell_daemon::{Client, ClientError, FolderKind, ListedWorktree, RequestFailure};
 
 use super::list_reads::WorktreeListReads;
 use super::{select_main_worktree, stages};
@@ -37,6 +37,10 @@ pub(crate) enum Refreshed {
 /// of a project git cannot read: each event and minute asks again.
 pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
     let listing = list_again(project.clone(), cx);
+    tell_news(project, listing, cx)
+}
+
+fn tell_news(project: ProjectId, listing: Task<Refreshed>, cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx| {
         if let Refreshed::Unreadable {
             said,
@@ -49,16 +53,32 @@ pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
     })
 }
 
-/// A refresh the user asked for, so a failure told before is told again.
+/// A refresh the user asked for: a failure told before is told again, and
+/// its branches are read too.
 pub(crate) fn refresh_project_on_request(project: ProjectId, cx: &mut App) -> Task<()> {
-    projects::clear_unreadable(&project, cx);
-    refresh_project(project, cx)
+    let listing = list_again_on_request(project.clone(), cx);
+    tell_news(project, listing, cx)
 }
 
 /// As `refresh_project_on_request`, for a caller that tells the user itself.
 pub(crate) fn list_again_on_request(project: ProjectId, cx: &mut App) -> Task<Refreshed> {
     projects::clear_unreadable(&project, cx);
-    list_again(project, cx)
+    let client = Hosts::of_project(&project, cx);
+    let listing = list_again(project.clone(), cx);
+    cx.spawn(async move |_| {
+        let refreshed = listing.await;
+        if let (Refreshed::Listed, Some(client)) = (&refreshed, client) {
+            read_branches_again(project, &client).await;
+        }
+        refreshed
+    })
+}
+
+/// Its default branch and merged badges, past the pace the watch keeps.
+pub(crate) async fn read_branches_again(project: ProjectId, client: &Client) {
+    if let Err(error) = client.read_branches(project).await {
+        log_error("reading a project's branches", &error);
+    }
 }
 
 pub(crate) fn unreadable_title(project: &ProjectId) -> String {
@@ -161,6 +181,7 @@ mod tests {
     use multishell_core::store::{StateFile, WorkspaceStore};
 
     use super::*;
+    use crate::git_state;
     use crate::workspace_state::set_store_for_test;
 
     const WIDGETS: &str = "/repos/widgets";
@@ -235,6 +256,26 @@ mod tests {
                 Refreshed::Unreadable { is_news: true, .. }
             ));
         });
+    }
+
+    #[test]
+    fn a_refresh_the_user_asks_for_reads_the_branches_though_the_window_is_behind_another() {
+        let mut scratch = crate::scratch_project::scratch();
+        let project = scratch.repository.clone();
+        let found = |cx: &mut TestAppContext| {
+            cx.update(|cx| git_state::default_branch_of(&project, cx).is_some())
+        };
+        scratch.cx.update(|cx| git_state::start(false, cx));
+        let listing = scratch.cx.update(|cx| refresh_project(project.clone(), cx));
+        scratch.finish(listing);
+        assert!(!found(&mut scratch.cx));
+
+        let listing = scratch
+            .cx
+            .update(|cx| list_again_on_request(project.clone(), cx));
+
+        assert_eq!(scratch.finish(listing), Refreshed::Listed);
+        scratch.until(found);
     }
 
     #[test]
