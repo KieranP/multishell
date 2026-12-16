@@ -205,7 +205,6 @@ fn comment_row(
     let chip = ReviewChip::of(comment);
     let lines = line_label(comment.side, comment.lines());
     let card = t!("review-card", lines = lines.as_str(), state = chip.title());
-    let text: Vec<&str> = comment.text().lines().take(COMMENT_TEXT_LINES).collect();
     let text_height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
     let selector = format!("review-row {id}");
     let worktree = worktree.clone();
@@ -260,7 +259,7 @@ fn comment_row(
                 .line_height(relative(COMMENT_LINE_HEIGHT))
                 .text_size(px(metrics.secondary()))
                 .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(text.join("\n"))),
+                .child(SharedString::from(row_text(comment.text()))),
         )
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(FilesPanelEvent::ShowComment {
@@ -274,6 +273,18 @@ fn comment_row(
                 panel.open_row_menu(RowMenuTarget::Comment(id), event.position, cx);
             }),
         )
+}
+
+/// The comment's first lines: a long one would be laid out whole to be cut.
+fn row_text(text: &str) -> String {
+    let mut lines = text.lines();
+    let shown: Vec<&str> = lines.by_ref().take(COMMENT_TEXT_LINES).collect();
+    let ending = if lines.next().is_some() {
+        "\u{2026}"
+    } else {
+        ""
+    };
+    shown.join("\n") + ending
 }
 
 #[cfg(test)]
@@ -430,5 +441,12 @@ mod tests {
 
             assert_eq!(selected_comment(&worktree, cx), None);
         });
+    }
+
+    #[test]
+    fn a_comment_of_more_lines_than_its_row_shows_ends_in_an_ellipsis() {
+        assert_eq!(row_text("one\ntwo\nthree"), "one\ntwo\u{2026}");
+        assert_eq!(row_text("one\ntwo"), "one\ntwo");
+        assert_eq!(row_text("one"), "one");
     }
 }

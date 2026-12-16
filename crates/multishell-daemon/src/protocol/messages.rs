@@ -399,6 +399,11 @@ pub(crate) enum RequestBody {
         project: PathBuf,
         text: String,
     },
+    /// A file in the host's drops directory for an agent there to read.
+    WriteNote {
+        name: String,
+        text: String,
+    },
     /// Which catalogue agents are on the host's login shell PATH.
     FindAgents,
     /// Which catalogue editors have their command on the host's login shell
@@ -515,6 +520,10 @@ pub(crate) enum ReplyBody {
         skipped: Vec<String>,
     },
     SharedSettings(SharedSettingsReading),
+    NoteWritten {
+        #[serde(with = "crate::protocol::wire_path")]
+        file: PathBuf,
+    },
     Files(Box<FileListing>),
     FolderEntries(Vec<FolderEntry>),
     TextFound(Result<TextSearchResults, TextSearchFailure>),

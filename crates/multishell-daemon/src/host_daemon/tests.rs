@@ -41,6 +41,7 @@ fn setup_for(folder: &BuildFolder, executable: &Path) -> DaemonSetup {
         socket: None,
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
+        drops_directory: Some(folder.0.join("drops")),
         finds_git_through_login_shell: false,
     }
 }
@@ -227,4 +228,19 @@ fn the_relay_passes_on_what_arrives_after_it_started_waiting_and_what_the_daemon
     let mut said = vec![0; STDIO_MARKER.len() + 6];
     std::io::Read::read_exact(&mut output, &mut said).unwrap();
     assert!(said.ends_with(b"answer"));
+}
+
+#[tokio::test]
+async fn a_note_for_an_agent_is_written_in_the_hosts_own_drops_directory() {
+    let serving = Serving::start(LONG_IDLE).await;
+    let client = serving.client().await;
+
+    let file = client
+        .write_note("review-main.md".to_owned(), "# One\n".to_owned())
+        .await
+        .unwrap();
+
+    assert!(file.starts_with(serving.folder.0.join("drops")));
+    assert!(file.ends_with("review-main.md"));
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "# One\n");
 }

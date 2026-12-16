@@ -16,15 +16,15 @@ use gpui::{
     VisualTestContext, WindowHandle, point, px,
 };
 use multishell_core::store::{StateFile, WorkspaceStore};
-use multishell_daemon::{DaemonSetup, LaunchCommand, LinkOpening, connect_in_process};
+use multishell_daemon::LinkOpening;
 use tempfile::TempDir;
-use tokio::runtime::Runtime;
 
 use super::keyboard::InputSource;
 use super::*;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::{beeps_for_test, default_application_opens_for_test, opened_urls_for_test};
 use crate::terminal::config::KeybindAction;
+use crate::terminal::daemon_session_for_test::DaemonSession;
 use crate::terminal::link_clicks::{AskedLink, take_asked_links_for_test};
 use crate::terminal::unsafe_paste_sheet::{self, UnsafePasteSheet};
 use crate::theme::default_theme;
@@ -172,97 +172,15 @@ impl DrawnPane {
     }
 }
 
-struct DaemonSession {
-    runtime: Runtime,
-    client: Client,
-    id: SessionId,
-    _home: TempDir,
-}
-
 impl DaemonSession {
     fn opened_in(drawn: &mut DrawnPane) -> DaemonSession {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let size = TerminalSize {
-            columns: 80,
-            rows: 24,
-            cell_width: 1,
-            cell_height: 1,
-        };
-        let launch = SessionLaunch {
-            pane: Uuid::new_v4(),
-            command: Some(LaunchCommand {
-                program: PathBuf::from("/bin/cat"),
-                arguments: Vec::new(),
-            }),
-            tab_command: None,
-            action_script: None,
-            shell: None,
-            directory: home.path().to_path_buf(),
-            size,
-            environment: vec![("HOME".to_owned(), home.path().display().to_string())],
-            agent: None,
-            colors: None,
-        };
-        let (client, id) = runtime.block_on(async {
-            let client = connect_in_process(DaemonSetup::default()).await.unwrap();
-            let id = client.open_session(launch).await.unwrap();
-            (client, id)
-        });
+        let session = DaemonSession::open();
         drawn
             .window
-            .update(&mut drawn.cx, |pane, _, cx| {
-                pane.client = Some(client.clone());
-                pane.session = Some(id);
-                pane.open_screen(size, cx);
-            })
+            .update(&mut drawn.cx, |pane, _, cx| session.show_in(pane, cx))
             .unwrap();
         drawn.cx.run_until_parked();
-        DaemonSession {
-            runtime,
-            client,
-            id,
-            _home: home,
-        }
-    }
-
-    fn size(&self) -> TerminalSize {
-        self.runtime
-            .block_on(self.client.attach(self.id))
-            .unwrap()
-            .size
-    }
-}
-
-impl DaemonSession {
-    /// What `cat`'s pty has echoed, up to `end`.
-    fn echoed_through(&self, end: &str) -> String {
-        let read = async {
-            let mut attachment = self.client.attach(self.id).await.unwrap();
-            let mut echoed = String::new();
-            while !echoed.contains(end) {
-                if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) =
-                    attachment.updates.recv().await.unwrap()
-                {
-                    echoed.push_str(&String::from_utf8_lossy(&bytes));
-                }
-            }
-            echoed
-        };
-        let limit = std::time::Duration::from_secs(10);
-        self.runtime
-            .block_on(async { tokio::time::timeout(limit, read).await })
-            .unwrap()
-    }
-}
-
-impl Drop for DaemonSession {
-    fn drop(&mut self) {
-        let _already_closed = self.runtime.block_on(self.client.shut_down());
+        session
     }
 }
 

@@ -3,6 +3,8 @@
 
 mod config;
 mod cursor_blink;
+#[cfg(test)]
+pub(crate) mod daemon_session_for_test;
 mod file_path_text;
 mod frame;
 mod grid_geometry;
@@ -30,6 +32,7 @@ use multishell_core::model::project::HostName;
 use crate::app::log_error;
 use config::TerminalSettings;
 
+pub(crate) use file_path_text::{FileMentions, file_path_text};
 #[cfg(test)]
 pub(crate) use link_clicks::take_asked_links_for_test;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;

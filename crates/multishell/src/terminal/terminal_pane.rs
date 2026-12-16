@@ -536,6 +536,19 @@ impl TerminalPane {
         self.pointer.is_holding_a_button()
     }
 
+    #[cfg(test)]
+    pub(crate) fn show_session_for_test(
+        &mut self,
+        client: Client,
+        session: SessionId,
+        size: TerminalSize,
+        cx: &mut Context<Self>,
+    ) {
+        self.client = Some(client);
+        self.session = Some(session);
+        self.open_screen(size, cx);
+    }
+
     /// Opens a screen of its own for `output`, no daemon running in the test.
     #[cfg(test)]
     pub(crate) fn print_for_test(&mut self, output: &str, cx: &mut Context<Self>) {
@@ -588,15 +601,26 @@ impl TerminalPane {
         self.search_on(cx);
     }
 
-    fn send(&self, bytes: Vec<u8>) {
+    /// Whether a paste would reach the session now, its host there to take it.
+    pub(crate) fn takes_input(&self) -> bool {
+        self.screen.is_some()
+            && self.session.is_some()
+            && self.client.as_ref().is_some_and(|it| !it.is_closed())
+    }
+
+    /// Whether the session's connection took them.
+    fn send(&self, bytes: Vec<u8>) -> bool {
         if bytes.is_empty() {
-            return;
+            return true;
         }
-        if let (Some(client), Some(session)) = (&self.client, self.session)
-            && let Err(error) = client.send_input(session, bytes)
-        {
-            log_error("sending input to a terminal session", &error);
+        let (Some(client), Some(session)) = (&self.client, self.session) else {
+            return false;
+        };
+        let sent = client.send_input(session, bytes);
+        if let Err(error) = &sent {
+            log_error("sending input to a terminal session", error);
         }
+        sent.is_ok()
     }
 
     fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {

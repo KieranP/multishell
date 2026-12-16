@@ -7,14 +7,14 @@ use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_core::shared::file_url::normalized;
 
 /// How an agent's prompt names files.
-pub(super) struct FileMentions {
-    pub(super) prefix: &'static str,
+pub(crate) struct FileMentions {
+    pub(crate) prefix: &'static str,
     /// A file inside it is named from there, one outside by its whole path.
-    pub(super) relative_to: Option<PathBuf>,
+    pub(crate) relative_to: Option<PathBuf>,
 }
 
 /// Quoted paths, or `mentions`; `None` where every file is left out.
-pub(super) fn file_path_text(files: &[PathBuf], mentions: Option<&FileMentions>) -> Option<String> {
+pub(crate) fn file_path_text(files: &[PathBuf], mentions: Option<&FileMentions>) -> Option<String> {
     let words: Vec<String> = files
         .iter()
         .filter_map(|file| {

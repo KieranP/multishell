@@ -1447,3 +1447,15 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The daemon's protocol is now 35
 
 </details>
+
+<details>
+<summary>f6ceeb32 A review handed to an agent as a note (13d, part 1)</summary>
+
+- A worktree's waiting comments go in one Markdown file, and its mention is pasted at the chosen agent's prompt with Return left to the user; the picker and Send button come in part 2
+- An agent on another host gets its file there, written by the host's daemon
+- Comments are marked sent only once the pane's connection takes the paste, and one edited meanwhile stays waiting
+- `multishell panes paste` answers false when the pane's host is away
+- Fixed: a comment of three or more lines showed two on its Review row with no ellipsis
+- The daemon's protocol is now 36
+
+</details>

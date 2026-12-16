@@ -77,7 +77,8 @@ Under `~/Library/Application Support/Multishell`.
   removed: a second copy of the build emptied the folder under the first's
   shells, and an older build's `.zlogin` would still be read.
 - **The drops directory holds images pasted from the clipboard and the notes
-  sent to an agent**, swept at launch once a week old.
+  sent to an agent**, swept at launch once a week old. A note for an agent on
+  another host is in that host's own, swept before each note is written.
 - **The reviews directory holds a file per worktree of its review comments**,
   named by a digest of the worktree's path, removed with the worktree. Not in
   `state.json` (design/files/review-comments.md).
