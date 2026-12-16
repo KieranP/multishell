@@ -3,16 +3,20 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, Focusable, IntoElement, OperatingSystem, Subscription, Task, Window};
+use gpui::{
+    Action, Context, Entity, Focusable, IntoElement, OperatingSystem, Subscription, Task, Window,
+};
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::TerminalPane;
-use crate::app::{Shortcut, log_error, window_keys};
+use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{
     CloseFind, FindBarReport, FindNext, FindPrevious, OpenFind, find_field_colors, find_overlay,
     match_count_label, new_find_field, taken_once,
 };
+use crate::menus::command_keys;
 
 /// Around the pane and its find bar, so a find key acts on the pane that
 /// holds the keyboard either way.
@@ -46,22 +50,19 @@ impl Default for PaneFind {
     }
 }
 
-/// Off macOS Shift is added, as Ctrl+F is the shell's; Previous is Ctrl+Shift+H
-/// there, as in GNOME Terminal.
-pub(crate) fn find_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
-    let mut shortcuts: Vec<Shortcut> = vec![
-        (window_keys(os, "cmd-f", "ctrl-shift-f"), Box::new(OpenFind)),
-        (window_keys(os, "cmd-g", "ctrl-shift-g"), Box::new(FindNext)),
-        (
-            window_keys(os, "cmd-shift-g", "ctrl-shift-h"),
-            Box::new(FindPrevious),
-        ),
+/// The menus' own keys for them. Off macOS Close Find has none: Escape in the
+/// field closes it.
+pub(crate) fn find_shortcuts(os: OperatingSystem) -> Vec<(String, Box<dyn Action>)> {
+    let finds: [(ShortcutCommand, Box<dyn Action>); 4] = [
+        (ShortcutCommand::Find, Box::new(OpenFind)),
+        (ShortcutCommand::FindNext, Box::new(FindNext)),
+        (ShortcutCommand::FindPrevious, Box::new(FindPrevious)),
+        (ShortcutCommand::CloseFind, Box::new(CloseFind)),
     ];
-    // Escape in the field closes it everywhere; only macOS has a key of its own.
-    if os == OperatingSystem::Mac {
-        shortcuts.push(("alt-cmd-f", Box::new(CloseFind)));
-    }
-    shortcuts
+    finds
+        .into_iter()
+        .filter_map(|(command, action)| Some((command_keys(command, os)?, action)))
+        .collect()
 }
 
 /// The engine matches within a line, so only a selection on one can be found.
@@ -73,7 +74,7 @@ fn findable(selected: &str) -> Option<&str> {
 impl TerminalPane {
     /// Cmd+F: the selected text the first time it is asked from the pane,
     /// else the text found last.
-    pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_from_pane = self.focus_handle.is_focused(window);
         let selected = is_from_pane
             .then(|| self.screen.as_ref()?.selected_text())
@@ -209,7 +210,7 @@ impl TerminalPane {
 
     /// The user's own close, which gives the keyboard to this pane, whichever
     /// has the focus.
-    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.field.is_some() {
             self.take_down_find(cx);
             window.focus(&self.focus_handle, cx);

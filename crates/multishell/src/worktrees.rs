@@ -48,7 +48,8 @@ pub(crate) use auto_rename::{
     forget_auto_renames_but, set_name_field_open,
 };
 pub(crate) use base_update::{
-    BaseUpdateStep, ask_to_update, base_update_step, can_update, step_words, updatable_base,
+    BaseUpdateStep, UpdateStop, abort_label, ask_to_abort, ask_to_update, base_update_step,
+    can_update, step_words, stop_help, stop_text, updatable_base, update_stop,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
 pub(crate) use folder_check::require_folder;
@@ -383,6 +384,8 @@ fn status_record(status: &WorktreeStatus) -> Value {
 
 #[cfg(test)]
 pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test;
+#[cfg(test)]
+pub(crate) use base_update::set_base_update_step_for_test;
 #[cfg(test)]
 pub(crate) use stages::{
     Stage, StageFailure, begin as begin_stage_for_test, fail as fail_stage_for_test,

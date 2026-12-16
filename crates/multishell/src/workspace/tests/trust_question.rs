@@ -362,7 +362,7 @@ fn the_question_never_takes_down_another_sheet() {
     app.hear(confined_by_nothing(INSTALLS));
     app.window
         .update(&mut app.cx, |workspace, window, cx| {
-            workspace.open_new_worktree_sheet(PathBuf::from(REPOSITORY), window, cx);
+            workspace.open_new_worktree_sheet(Some(PathBuf::from(REPOSITORY)), window, cx);
         })
         .unwrap();
 

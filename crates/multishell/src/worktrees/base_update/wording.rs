@@ -4,13 +4,13 @@
 use multishell_daemon::worktrees::{BaseUpdateRefusal, UpdateMethod};
 use multishell_daemon::{ClientError, RequestFailure};
 
-use super::{BaseUpdateStep, Question};
+use super::{BaseUpdateStep, Question, UpdateStop};
 use crate::words::t;
 
 /// The most uncommitted changes an alert lists before it counts the rest.
 const LISTED_CHANGES: usize = 12;
 
-type Alert = (String, String);
+pub(super) type Alert = (String, String);
 
 /// The row's spinner's tooltip.
 pub(crate) fn step_words(step: BaseUpdateStep) -> String {
@@ -19,7 +19,60 @@ pub(crate) fn step_words(step: BaseUpdateStep) -> String {
         BaseUpdateStep::Fetching => t!("base-update-fetching"),
         BaseUpdateStep::Updating(UpdateMethod::Merge) => t!("base-update-merging-from-base"),
         BaseUpdateStep::Updating(UpdateMethod::Rebase) => t!("base-update-rebasing-onto-base"),
+        BaseUpdateStep::Aborting(_) => t!("base-update-aborting"),
     }
+}
+
+/// "Rebasing · 2 conflicts", in place of the row's counts.
+pub(crate) fn stop_text(stop: UpdateStop) -> String {
+    let doing = match stop.method {
+        UpdateMethod::Merge => t!("base-update-merging"),
+        UpdateMethod::Rebase => t!("base-update-rebasing"),
+    };
+    if stop.conflicts == 0 {
+        return doing;
+    }
+    t!(
+        "base-update-doing-with-conflicts",
+        doing = doing,
+        conflicts = t!("base-update-conflicts", count = stop.conflicts)
+    )
+}
+
+/// That text's tooltip.
+pub(crate) fn stop_help(stop: UpdateStop) -> String {
+    let command = stop.method.continue_command();
+    if stop.conflicts == 0 {
+        t!("base-update-unfinished-help", command = command)
+    } else {
+        t!("base-update-unfinished-conflicts-help", command = command)
+    }
+}
+
+/// The stop's menu item, and the button that confirms it.
+pub(crate) fn abort_label(method: UpdateMethod) -> String {
+    match method {
+        UpdateMethod::Merge => t!("base-update-abort-merge"),
+        UpdateMethod::Rebase => t!("base-update-abort-rebase"),
+    }
+}
+
+pub(super) fn abort_question(method: UpdateMethod, name: &str, agent: &str) -> Alert {
+    (
+        t!(
+            "base-update-abort-title",
+            update = in_a_sentence(method),
+            name = name
+        ),
+        t!("base-update-abort-agent-working-message", agent = agent),
+    )
+}
+
+pub(super) fn abort_skipped_alert(name: &str) -> Alert {
+    (
+        t!("base-update-abort-skipped-title", name = name),
+        t!("base-update-abort-skipped-message"),
+    )
 }
 
 pub(super) fn question_title(method: UpdateMethod, branch: &str, base: &str) -> String {
@@ -137,7 +190,7 @@ fn failure_title(during: BaseUpdateStep) -> String {
     match during {
         BaseUpdateStep::Checking => t!("error-something-went-wrong"),
         BaseUpdateStep::Fetching => t!("error-fetch-failed-title"),
-        BaseUpdateStep::Updating(method) => {
+        BaseUpdateStep::Updating(method) | BaseUpdateStep::Aborting(method) => {
             t!("error-command-failed-title", command = method.command())
         }
     }
@@ -175,6 +228,51 @@ mod tests {
         assert_eq!(
             question_title(UpdateMethod::Merge, "feat", "origin/main"),
             "Merge origin/main into feat?"
+        );
+    }
+
+    #[test]
+    fn a_stop_reads_as_what_is_stopped_with_its_conflicts_counted_and_how_it_ends() {
+        let stop = |method, conflicts| UpdateStop { method, conflicts };
+
+        assert_eq!(
+            stop_text(stop(UpdateMethod::Rebase, 2)),
+            "Rebasing · 2 conflicts"
+        );
+        assert_eq!(
+            stop_text(stop(UpdateMethod::Merge, 1)),
+            "Merging · 1 conflict"
+        );
+        assert_eq!(stop_text(stop(UpdateMethod::Merge, 0)), "Merging");
+        assert_eq!(
+            stop_help(stop(UpdateMethod::Rebase, 2)),
+            "Stopped on conflicts. Resolve them and finish it with git rebase --continue, or \
+             abort it from the worktree's menu."
+        );
+        assert_eq!(
+            stop_help(stop(UpdateMethod::Merge, 0)),
+            "Stopped with nothing unmerged. Finish it with git merge --continue, or abort it \
+             from the worktree's menu."
+        );
+    }
+
+    #[test]
+    fn an_abort_asks_by_the_branch_and_the_agent_and_says_when_it_left_another_stop() {
+        assert_eq!(abort_label(UpdateMethod::Merge), "Abort Merge");
+        assert_eq!(abort_label(UpdateMethod::Rebase), "Abort Rebase");
+        assert_eq!(
+            abort_question(UpdateMethod::Rebase, "fix/limit", "Claude Code"),
+            (
+                "Abort the rebase of fix/limit?".to_owned(),
+                "Claude Code is working in this worktree and may be resolving its conflicts. \
+                 Aborting puts the branch back where it was and throws that work away."
+                    .to_owned()
+            )
+        );
+        assert_eq!(abort_skipped_alert("feat").0, "Nothing was aborted in feat");
+        assert_eq!(
+            step_words(BaseUpdateStep::Aborting(UpdateMethod::Merge)),
+            "Putting the branch back where it was"
         );
     }
 

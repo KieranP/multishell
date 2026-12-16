@@ -2,6 +2,7 @@
 //! every edit is reported. One line scrolls across; `multi_line` wraps and
 //! grows between its limits, then scrolls down. GPUI has no field of its own.
 
+mod edit_history;
 mod edited_text;
 mod field_layout;
 mod field_text;
@@ -17,6 +18,7 @@ use gpui::{
 };
 
 use crate::app::Shortcut;
+use edit_history::EditHistory;
 use edited_text::EditedText;
 use field_layout::{FieldLayout, scroll_within};
 use field_text::FieldText;
@@ -44,6 +46,8 @@ actions!(
         Copy,
         Cut,
         Paste,
+        Undo,
+        Redo,
         FocusNextField,
         FocusPreviousField,
         InsertLineBreak,
@@ -97,6 +101,8 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
         ("secondary-c", Box::new(Copy)),
         ("secondary-x", Box::new(Cut)),
         ("secondary-v", Box::new(Paste)),
+        ("secondary-z", Box::new(Undo)),
+        ("secondary-shift-z", Box::new(Redo)),
         ("tab", Box::new(FocusNextField)),
         ("shift-tab", Box::new(FocusPreviousField)),
     ];
@@ -161,6 +167,7 @@ pub(crate) struct TextFieldColors {
 pub(crate) struct TextField {
     focus_handle: FocusHandle,
     edited: EditedText,
+    history: EditHistory,
     placeholder: SharedString,
     colors: TextFieldColors,
     commits_when_left: bool,
@@ -198,6 +205,7 @@ impl TextField {
         TextField {
             focus_handle,
             edited: EditedText::new(""),
+            history: EditHistory::default(),
             placeholder: SharedString::default(),
             colors,
             commits_when_left: false,
@@ -299,8 +307,17 @@ impl TextField {
         self.set_text("", cx);
     }
 
-    /// Replaces the text, caret at its end, reporting the change as an edit would.
+    /// Replaces the text as an edit would, caret at its end and nothing to undo.
+    /// Text already held is left alone: an owner writes back what was typed.
     pub(crate) fn set_text(&mut self, text: &str, cx: &mut Context<TextField>) {
+        if text != self.edited.text() {
+            self.start_over_with(text, cx);
+        }
+    }
+
+    /// As `set_text`, where the field now stands for something else, so that no
+    /// undo brings back what was typed for the last.
+    pub(crate) fn start_over_with(&mut self, text: &str, cx: &mut Context<TextField>) {
         self.edit(
             |edited| {
                 edited.reset(text);
@@ -308,6 +325,7 @@ impl TextField {
             },
             cx,
         );
+        self.history = EditHistory::default();
     }
 
     fn leave(&mut self, cx: &mut Context<TextField>) {
@@ -326,6 +344,22 @@ impl TextField {
             self.edited = before;
             return;
         }
+        self.history.record(&before, &self.edited);
+        self.edited_from(&before, cx);
+    }
+
+    /// Round `rewrite`, which the text it brings back has been through.
+    fn step_history(
+        &mut self,
+        step: impl FnOnce(&mut EditHistory, &mut EditedText),
+        cx: &mut Context<TextField>,
+    ) {
+        let before = self.edited.clone();
+        step(&mut self.history, &mut self.edited);
+        self.edited_from(&before, cx);
+    }
+
+    fn edited_from(&mut self, before: &EditedText, cx: &mut Context<TextField>) {
         self.reveals_caret = true;
         self.goal_x = None;
         if self.edited.text() != before.text() {
@@ -534,6 +568,17 @@ impl Render for TextField {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
+            // Only with a step to take: the Edit menu greys what nothing listens for.
+            .when(self.history.can_undo(), |field| {
+                field.on_action(
+                    cx.listener(|field, _: &Undo, _, cx| field.step_history(EditHistory::undo, cx)),
+                )
+            })
+            .when(self.history.can_redo(), |field| {
+                field.on_action(
+                    cx.listener(|field, _: &Redo, _, cx| field.step_history(EditHistory::redo, cx)),
+                )
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::pointer_down))
             // A click on chrome that takes no focus would not blur the field.
             .on_mouse_down_out(cx.listener(|field, _, _, cx| field.leave(cx)))
@@ -922,6 +967,80 @@ mod tests {
 
         let scroll = field.read_with(cx, |field, _| field.scroll.y);
         assert_eq!(scroll, line * 2.0);
+    }
+
+    #[test]
+    fn undo_and_redo_step_through_the_field_telling_its_owner_each_text() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| {
+            field.rewriting_text(|text| text.replace(' ', "-"))
+        });
+        let changes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = changes.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&field, move |_, event: &TextFieldEvent, _| {
+                if let TextFieldEvent::Changed(text) = event {
+                    heard.borrow_mut().push(text.clone());
+                }
+            })
+            .detach();
+            cx.write_to_clipboard(ClipboardItem::new_string("fix the menu".to_owned()));
+        });
+
+        cx.simulate_input("my ");
+        cx.simulate_keystrokes("secondary-v");
+        assert_eq!(text_of(&field, cx), "my-fix-the-menu");
+        changes.borrow_mut().clear();
+        cx.simulate_keystrokes("secondary-z secondary-z secondary-shift-z");
+
+        assert_eq!(*changes.borrow(), ["my-", "", "my-"]);
+        assert_eq!(text_of(&field, cx), "my-");
+    }
+
+    #[test]
+    fn each_field_undoes_its_own_edits_alone() {
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(), cx));
+        let (fields, cx) = cx.add_window_view(|window, cx| TwoFields {
+            first: cx.new(|cx| TextField::new(colors(), window, cx)),
+            second: cx.new(|cx| TextField::new(colors(), window, cx)),
+        });
+        let texts = |cx: &mut gpui::VisualTestContext| {
+            fields.read_with(cx, |fields, cx| {
+                [&fields.first, &fields.second].map(|it| it.read(cx).text().to_owned())
+            })
+        };
+        cx.update(|window, cx| window.focus(&fields.read(cx).first.focus_handle(cx), cx));
+        cx.run_until_parked();
+        cx.simulate_input("one");
+        cx.simulate_keystrokes("tab");
+
+        cx.simulate_keystrokes("secondary-z");
+        assert_eq!(texts(cx), ["one", ""]);
+
+        cx.simulate_input("two");
+        cx.simulate_keystrokes("secondary-z secondary-z");
+        assert_eq!(texts(cx), ["one", ""]);
+
+        cx.simulate_keystrokes("shift-tab secondary-z secondary-shift-z secondary-z");
+        assert_eq!(texts(cx), ["", ""]);
+    }
+
+    #[test]
+    fn text_the_owner_sets_cannot_be_undone_but_writing_back_what_was_typed_can() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field);
+        cx.simulate_input("ac");
+        cx.simulate_keystrokes("left");
+        cx.simulate_input("b");
+        field.update(cx, |field, cx| field.set_text("abc", cx));
+        assert_eq!(caret_of(&field, cx), 2);
+        cx.simulate_keystrokes("secondary-z");
+        assert_eq!(text_of(&field, cx), "ac");
+
+        field.update(cx, |field, cx| field.set_text("other", cx));
+        cx.simulate_keystrokes("secondary-z secondary-shift-z");
+        assert_eq!(text_of(&field, cx), "other");
     }
 
     #[test]

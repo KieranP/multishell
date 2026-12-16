@@ -36,8 +36,10 @@ use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::components::text_field;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
+use crate::terminal::config::KeybindAction;
 use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
 use find::PaneFind;
@@ -460,7 +462,7 @@ impl TerminalPane {
     #[cfg(test)]
     pub(crate) fn toggle_mouse_reporting_for_test(&mut self, cx: &mut Context<Self>) {
         self.run_keybind(
-            super::config::KeybindAction::ToggleMouseReporting,
+            KeybindAction::ToggleMouseReporting,
             keyboard::InputSource::User,
             cx,
         );
@@ -680,6 +682,23 @@ impl Render for TerminalPane {
             )
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
+            .on_action(cx.listener(|pane, _: &text_field::Copy, _, cx| {
+                pane.run_keybind(
+                    KeybindAction::CopyToClipboard,
+                    keyboard::InputSource::User,
+                    cx,
+                );
+            }))
+            .on_action(cx.listener(|pane, _: &text_field::Paste, _, cx| {
+                pane.run_keybind(
+                    KeybindAction::PasteFromClipboard,
+                    keyboard::InputSource::User,
+                    cx,
+                );
+            }))
+            .on_action(cx.listener(|pane, _: &text_field::SelectAll, _, cx| {
+                pane.run_keybind(KeybindAction::SelectAll, keyboard::InputSource::User, cx);
+            }))
             .child(pane_element::grid(cx.entity()));
         // Beside the terminal, not in it, or the keys typed in the bar reach the shell.
         div()

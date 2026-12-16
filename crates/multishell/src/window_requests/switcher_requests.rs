@@ -123,6 +123,9 @@ fn answer_to(choice: SwitcherChoice, cx: &mut App) -> Answer {
         SwitcherChoice::NoMenuItem(path) => ControlRefusal::NoMenuItem {
             path: path.join(" > "),
         },
+        SwitcherChoice::MenuItemDisabled(path) => ControlRefusal::MenuItemDisabled {
+            path: path.join(" > "),
+        },
         SwitcherChoice::ProjectWithNoWorktree(id) => ControlRefusal::ProjectWithNoWorktree {
             id: control_id::project(&id.display().to_string()),
         },

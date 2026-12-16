@@ -1,0 +1,108 @@
+//! What each menu item's greying and tick are worked out from.
+
+use gpui::App;
+use multishell_core::model::settings::ShortcutCommand;
+
+use super::command::{ListedTheme, MenuCommand};
+use crate::appearance::Appearance;
+use crate::files_panel::PanelPage;
+use crate::theme::every_theme;
+use crate::workspace::{Workspace, worktree_in_view};
+use crate::workspace_state::saved_workspace;
+
+/// The default is the window not open yet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct MenuFacts {
+    pub(crate) has_project: bool,
+    pub(crate) has_worktree_in_view: bool,
+    /// A sheet holds the window, so nothing under it acts.
+    pub(crate) is_sheet_up: bool,
+    pub(crate) shows_hidden_files: bool,
+    pub(crate) shown_page: Option<PanelPage>,
+    pub(crate) tab: Option<TabInView>,
+    /// The id of the one drawn in.
+    pub(crate) theme: Option<&'static str>,
+    /// The user's among them.
+    pub(crate) themes: Vec<ListedTheme>,
+}
+
+/// The focused group's shown tab, and what stands beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TabInView {
+    pub(crate) is_terminal: bool,
+    pub(crate) is_split: bool,
+    pub(crate) has_neighbour: bool,
+    pub(crate) has_other_group: bool,
+    /// Whether Find has something to search, and whether its bar is up.
+    pub(crate) find: Option<FindState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FindState {
+    pub(crate) is_bar_up: bool,
+}
+
+impl MenuFacts {
+    pub(crate) fn of(workspace: &Workspace, cx: &App) -> MenuFacts {
+        let saved = saved_workspace(cx);
+        MenuFacts {
+            has_project: saved.is_some_and(|it| !it.projects.is_empty()),
+            has_worktree_in_view: worktree_in_view(cx).is_some(),
+            is_sheet_up: workspace.is_sheet_up(),
+            shows_hidden_files: saved.is_some_and(|it| it.shows_ignored_files),
+            shown_page: saved
+                .filter(|it| it.shows_files_panel)
+                .map(|it| PanelPage::of(it.files_panel_mode)),
+            tab: workspace
+                .tab_area_in_view(cx)
+                .and_then(|area| area.read(cx).tab_in_view(cx)),
+            theme: cx.try_global::<Appearance>().map(|it| it.theme.id()),
+            themes: every_theme(cx).into_iter().map(ListedTheme::of).collect(),
+        }
+    }
+}
+
+pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
+    use ShortcutCommand::*;
+    let MenuCommand::Shortcut(shortcut) = command else {
+        return true;
+    };
+    if command.is_for_keyboard_holder() {
+        return true;
+    }
+    if facts.is_sheet_up {
+        return false;
+    }
+    let tab = facts.tab.unwrap_or_default();
+    match shortcut {
+        Copy | Cut | Paste | Redo | SelectAll | Undo => true,
+        FilterProjects | NewProject | QuickSwitcher | QuickSwitcherCommands | ToggleAgentBoard => {
+            true
+        }
+        NewWorktree => facts.has_project,
+        NewAgentTab | NewShellTab | NewTab | OpenInEditor => facts.has_worktree_in_view,
+        ChangesPane | FilesPane | SearchPane => {
+            facts.shown_page.is_some() || facts.has_worktree_in_view
+        }
+        ClosePane | CloseTab => facts.tab.is_some(),
+        SplitDown | SplitRight => tab.is_terminal,
+        FocusNextPane | FocusPreviousPane => tab.is_split,
+        NextTab | PreviousTab | MoveTabToNewGroup => tab.has_neighbour,
+        FocusNextGroup | FocusPreviousGroup => tab.has_other_group,
+        Find => tab.find.is_some(),
+        FindNext | FindPrevious | CloseFind => tab.find.is_some_and(|find| find.is_bar_up),
+        ReviewPane => false,
+    }
+}
+
+pub(super) fn is_checked(command: MenuCommand, facts: &MenuFacts) -> bool {
+    let page = match command {
+        MenuCommand::ChooseTheme(theme) => return facts.theme == Some(theme.id),
+        MenuCommand::HiddenFiles => return facts.shows_hidden_files,
+        MenuCommand::Shortcut(ShortcutCommand::FilesPane) => PanelPage::Files,
+        MenuCommand::Shortcut(ShortcutCommand::ChangesPane) => PanelPage::Changes,
+        MenuCommand::Shortcut(ShortcutCommand::SearchPane) => PanelPage::Search,
+        _ => return false,
+    };
+    facts.shown_page == Some(page)
+}

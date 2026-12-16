@@ -6,9 +6,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use gpui::{
-    Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem,
-    Pixels, Render, ScrollHandle, Subscription, Task, Window, actions, div, prelude::*,
+    Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
+    ScrollHandle, Subscription, Task, Window, div, prelude::*,
 };
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::tabs::{FileTabScroll, GroupId, TabId, TabRef, TerminalTab};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
@@ -27,81 +28,28 @@ use super::split_drag::{SplitDrag, SplitOwner};
 use super::tab_drag::{Band, TabDragState, TabHome};
 use super::tab_menus::OpenTabMenu;
 use super::tab_title::pane_title;
+use crate::agent_launch::{open_default_tab, open_preferred_agent_tab};
 use crate::agents;
-use crate::app::{Shortcut, window_keys};
+use crate::app::Shortcut;
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::{AllChangesTab, FileTab, LitFileMoved};
+use crate::menus::{FindState, TabInView};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
 use crate::worktrees::require_folder;
 
-actions!(
-    tabs,
-    [
-        NewTab,
-        CloseTab,
-        ClosePane,
-        ShowNextTab,
-        ShowPreviousTab,
-        SplitRight,
-        SplitDown,
-        FocusNextPane,
-        FocusPreviousPane,
-        FocusNextGroup,
-        FocusPreviousGroup,
-        MoveTabToNewGroup,
-    ]
-);
-
-pub(crate) const KEY_CONTEXT: &str = "TabArea";
-
 /// Cmd+1 to Cmd+8 show that tab of the focused group, Cmd+9 its last.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = tabs, no_json)]
-struct ShowTab {
-    position: TabPosition,
+pub(crate) struct ShowTab {
+    pub(crate) position: TabPosition,
 }
 
-/// Off macOS each takes Ctrl with Shift, or Alt where Shift is the macOS
-/// key's own; see Docs/design/shortcuts.md for the Linux keys and their cost.
-pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
+pub(crate) fn show_tab_shortcuts() -> Vec<Shortcut> {
     let show = |position| Box::new(ShowTab { position });
     vec![
-        (window_keys(os, "cmd-t", "ctrl-shift-t"), Box::new(NewTab)),
-        (
-            window_keys(os, "cmd-w", "ctrl-shift-w"),
-            Box::new(ClosePane),
-        ),
-        (
-            window_keys(os, "cmd-shift-w", "ctrl-alt-w"),
-            Box::new(CloseTab),
-        ),
-        (split_keys(SplitAxis::Horizontal, os), Box::new(SplitRight)),
-        (split_keys(SplitAxis::Vertical, os), Box::new(SplitDown)),
-        (
-            window_keys(os, "cmd-]", "ctrl-super-]"),
-            Box::new(FocusNextPane),
-        ),
-        (
-            window_keys(os, "cmd-[", "ctrl-super-["),
-            Box::new(FocusPreviousPane),
-        ),
-        (
-            window_keys(os, "cmd-alt-right", "ctrl-alt-right"),
-            Box::new(FocusNextGroup),
-        ),
-        (
-            window_keys(os, "cmd-alt-left", "ctrl-alt-left"),
-            Box::new(FocusPreviousGroup),
-        ),
-        (
-            window_keys(os, "cmd-alt-g", "ctrl-alt-g"),
-            Box::new(MoveTabToNewGroup),
-        ),
-        ("ctrl-tab", Box::new(ShowNextTab)),
-        ("ctrl-shift-tab", Box::new(ShowPreviousTab)),
         ("secondary-1", show(TabPosition::Number(1))),
         ("secondary-2", show(TabPosition::Number(2))),
         ("secondary-3", show(TabPosition::Number(3))),
@@ -112,14 +60,6 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
         ("secondary-8", show(TabPosition::Number(8))),
         ("secondary-9", show(TabPosition::Last)),
     ]
-}
-
-/// Bound here and named by the strip's split buttons.
-pub(super) fn split_keys(axis: SplitAxis, os: OperatingSystem) -> &'static str {
-    match axis {
-        SplitAxis::Horizontal => window_keys(os, "cmd-d", "ctrl-shift-d"),
-        SplitAxis::Vertical => window_keys(os, "cmd-shift-d", "ctrl-alt-d"),
-    }
 }
 
 pub(crate) struct TabArea {
@@ -395,6 +335,119 @@ impl TabArea {
         workspace.tab_ref(workspace.focused_group(&self.worktree)?.shown_tab_id?)
     }
 
+    /// What the menus' items for a tab are greyed by; `None` with no tab.
+    pub(crate) fn tab_in_view(&self, cx: &App) -> Option<TabInView> {
+        let workspace = saved_workspace(cx)?;
+        let tab = self.tab_in_front(cx)?;
+        let find = match tab {
+            TabRef::Terminal(tab) => self
+                .panes
+                .read(cx)
+                .pane(tab.focused_session_id)
+                .map(|pane| pane.read(cx).find_bar_text().is_some()),
+            TabRef::File(tab) => self
+                .file_tabs
+                .get(&tab.id)
+                .map(|view| view.read(cx))
+                .filter(|view| view.takes_find())
+                .map(|view| view.find_bar_text().is_some()),
+            TabRef::AllChanges(tab) => self
+                .all_changes_tabs
+                .get(&tab.id)
+                .map(|view| view.read(cx).find_bar_text().is_some()),
+        };
+        Some(TabInView {
+            is_terminal: matches!(tab, TabRef::Terminal(_)),
+            is_split: matches!(tab, TabRef::Terminal(tab) if tab.session_ids().len() > 1),
+            has_neighbour: workspace.tabs_in_group(tab.group_id()).len() > 1,
+            has_other_group: workspace.groups_in(&self.worktree).count() > 1,
+            find: find.map(|is_bar_up| FindState { is_bar_up }),
+        })
+    }
+
+    /// A menu's command for the tab in front, wherever the keyboard is. What
+    /// opens or moves hands the keyboard to the pane or tab it ends on.
+    pub(crate) fn run_menu_command(
+        &mut self,
+        command: ShortcutCommand,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
+        use ShortcutCommand::*;
+        match command {
+            ClosePane => return self.close_active_pane(window, cx),
+            CloseTab => return self.close_active_tab(window, cx),
+            CloseFind | Find | FindNext | FindPrevious => return self.find(command, window, cx),
+            NewAgentTab if require_folder(&self.worktree, cx) => {
+                open_preferred_agent_tab(&self.worktree, cx);
+            }
+            NewShellTab => self.open_tab(None, cx),
+            NewTab if require_folder(&self.worktree, cx) => {
+                open_default_tab(&self.worktree, None, cx);
+            }
+            SplitDown => self.split_active(SplitAxis::Vertical, cx),
+            SplitRight => self.split_active(SplitAxis::Horizontal, cx),
+            FocusNextPane => self.focus_neighbouring_pane(CycleDirection::Next, cx),
+            FocusPreviousPane => self.focus_neighbouring_pane(CycleDirection::Previous, cx),
+            FocusNextGroup => self.focus_neighbouring_group(CycleDirection::Next, cx),
+            FocusPreviousGroup => self.focus_neighbouring_group(CycleDirection::Previous, cx),
+            MoveTabToNewGroup => self.move_active_tab_to_new_group(cx),
+            NextTab => self.show_neighbouring_tab(CycleDirection::Next, cx),
+            PreviousTab => self.show_neighbouring_tab(CycleDirection::Previous, cx),
+            _ => return,
+        }
+        self.take_keyboard(window, cx);
+    }
+
+    /// From the sidebar, say. The next draw passes it on to the pane or tab,
+    /// which a command just run may not have made yet.
+    pub(crate) fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        if !self.focus_handle.contains_focused(window, cx) {
+            self.keyboard_holder = None;
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
+    fn find(&self, command: ShortcutCommand, window: &mut Window, cx: &mut Context<TabArea>) {
+        let step = match command {
+            ShortcutCommand::FindPrevious => CycleDirection::Previous,
+            _ => CycleDirection::Next,
+        };
+        let opens = command == ShortcutCommand::Find;
+        let closes = command == ShortcutCommand::CloseFind;
+        match self.tab_in_front(cx) {
+            Some(TabRef::Terminal(tab)) => {
+                if let Some(pane) = self.panes.read(cx).pane(tab.focused_session_id).cloned() {
+                    pane.update(cx, |pane, cx| match (opens, closes) {
+                        (true, _) => pane.open_find(window, cx),
+                        (_, true) => pane.close_find(window, cx),
+                        _ => pane.step_find(step, cx),
+                    });
+                }
+            }
+            Some(TabRef::File(tab)) => {
+                if let Some(view) = self.file_tabs.get(&tab.id).cloned() {
+                    view.update(cx, |view, cx| match (opens, closes) {
+                        (true, _) => view.open_find_on_selection(window, cx),
+                        (_, true) => view.close_find(window, cx),
+                        _ => view.step_find(step, cx),
+                    });
+                }
+            }
+            Some(TabRef::AllChanges(tab)) => {
+                if let Some(view) = self.all_changes_tabs.get(&tab.id).cloned() {
+                    view.update(cx, |view, cx| match (opens, closes) {
+                        (true, _) => view.open_find(window, cx),
+                        (_, true) => view.close_find(window, cx),
+                        _ => view.step_find(step, cx),
+                    });
+                }
+            }
+            None => {}
+        }
+    }
+
     /// A file or All changes tab has no panes, so it closes whole.
     fn close_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
         match self.tab_in_front(cx) {
@@ -452,7 +505,7 @@ impl TabArea {
         }
     }
 
-    fn show_tab_at(&mut self, position: TabPosition, cx: &mut Context<TabArea>) {
+    pub(crate) fn show_tab_at(&mut self, position: TabPosition, cx: &mut Context<TabArea>) {
         let picked = saved_workspace(cx).and_then(|workspace| {
             let group = workspace.focused_group(&self.worktree)?;
             let strip: Vec<TabId> = workspace
@@ -846,49 +899,7 @@ impl Render for TabArea {
             .retain(|id, _| groups.iter().any(|group| group.id == *id));
         let has_tabs = groups.iter().any(|group| !group.tabs.is_empty());
         div()
-            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|area, _: &NewTab, _, cx| {
-                if require_folder(&area.worktree, cx) {
-                    crate::agent_launch::open_default_tab(&area.worktree.clone(), None, cx);
-                }
-            }))
-            .on_action(
-                cx.listener(|area, _: &CloseTab, window, cx| area.close_active_tab(window, cx)),
-            )
-            .on_action(
-                cx.listener(|area, _: &ClosePane, window, cx| area.close_active_pane(window, cx)),
-            )
-            .on_action(cx.listener(|area, _: &SplitRight, _, cx| {
-                area.split_active(SplitAxis::Horizontal, cx);
-            }))
-            .on_action(cx.listener(|area, _: &SplitDown, _, cx| {
-                area.split_active(SplitAxis::Vertical, cx);
-            }))
-            .on_action(cx.listener(|area, _: &FocusNextPane, _, cx| {
-                area.focus_neighbouring_pane(CycleDirection::Next, cx);
-            }))
-            .on_action(cx.listener(|area, _: &FocusPreviousPane, _, cx| {
-                area.focus_neighbouring_pane(CycleDirection::Previous, cx);
-            }))
-            .on_action(cx.listener(|area, _: &FocusNextGroup, _, cx| {
-                area.focus_neighbouring_group(CycleDirection::Next, cx);
-            }))
-            .on_action(cx.listener(|area, _: &FocusPreviousGroup, _, cx| {
-                area.focus_neighbouring_group(CycleDirection::Previous, cx);
-            }))
-            .on_action(cx.listener(|area, _: &MoveTabToNewGroup, _, cx| {
-                area.move_active_tab_to_new_group(cx);
-            }))
-            .on_action(cx.listener(|area, action: &ShowTab, _, cx| {
-                area.show_tab_at(action.position, cx);
-            }))
-            .on_action(cx.listener(|area, _: &ShowNextTab, _, cx| {
-                area.show_neighbouring_tab(CycleDirection::Next, cx);
-            }))
-            .on_action(cx.listener(|area, _: &ShowPreviousTab, _, cx| {
-                area.show_neighbouring_tab(CycleDirection::Previous, cx);
-            }))
             .flex()
             .flex_row()
             .size_full()
@@ -1015,7 +1026,7 @@ mod tests {
         store.select_worktree(Some(repository));
         let (mut cx, window) = window_over(store);
         cx.update(|cx| {
-            crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(OperatingSystem::Mac), cx);
+            crate::menus::init(gpui::OperatingSystem::Mac, cx);
         });
         window
             .update(&mut cx, |_, window, _| window.activate_window())

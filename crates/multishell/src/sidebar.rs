@@ -23,6 +23,7 @@ use gpui::{
     Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::layout::ProjectPlacement;
@@ -31,7 +32,7 @@ use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
 use crate::alerts::{confirm, show_alert};
-use crate::app::{filter_projects_keys, log_error, shortcut_label};
+use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
@@ -44,9 +45,10 @@ use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::show_modified_files;
-use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
+use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
+use crate::menus::command_keys_label;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_GAP, HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET,
     SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
@@ -467,7 +469,10 @@ impl Sidebar {
     fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let os = cx.platform_info().os;
-        let keys = format!(" ({})", shortcut_label(filter_projects_keys(os), os));
+        let keys = format!(
+            " ({})",
+            command_keys_label(ShortcutCommand::FilterProjects, os)
+        );
         let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
         let button = |id: &'static str, icon: Icon, is_lit: bool| {
             let glyph = if is_lit {
@@ -949,22 +954,23 @@ impl Sidebar {
             let git = row_git_state(worktree, cx);
             let auto_rename = worktrees::auto_rename_state(&id, cx);
             let stage = worktrees::stage_of(&id, cx).map(stage_title);
-            let activities = row_activities(
-                stage.clone(),
-                worktrees::base_update_step(&id, cx),
-                auto_rename,
-            );
+            let activities = |crowded_stop| {
+                let step = worktrees::base_update_step(&id, cx);
+                row_activities(stage.clone(), step, crowded_stop, auto_rename)
+            };
+            let activity_count = activities(None).len();
             let badges = |fit| {
                 badges_width(
                     &git,
                     tabs.terminal_count,
-                    activities.len(),
+                    activity_count,
                     fit,
                     metrics,
                     width_of,
                 )
             };
             let (fit, badges_width) = row_badge_fit(room, badges);
+            let activities = activities(git.crowded_stop(fit));
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
             let name = name_form(&branch, badges_width);
@@ -988,11 +994,7 @@ impl Sidebar {
                 ),
                 is_locked: worktree.is_locked,
                 merged: merged_tooltip.clone(),
-                git_summary: git
-                    .status
-                    .as_ref()
-                    .filter(|status| !status.is_clean_and_in_sync())
-                    .map(status_summary),
+                git_summary: git.summary(),
                 terminal_count: tabs.terminal_count,
             });
             let name_field = self
@@ -1092,7 +1094,7 @@ impl Sidebar {
         };
         for (folder, stage) in creations {
             let (title, has_failed) = stage_title(&stage);
-            let activities = row_activities(Some((title.clone(), has_failed)), None, None);
+            let activities = row_activities(Some((title.clone(), has_failed)), None, None, None);
             let activity_width = badges_width(
                 &RowGitState::default(),
                 0,
@@ -1286,6 +1288,7 @@ fn row_git_state(worktree: &Worktree, cx: &App) -> RowGitState {
     RowGitState {
         is_locked: worktree.is_locked,
         shows_merged: shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
+        stop: worktrees::update_stop(worktree.id(), cx),
         status: status.cloned(),
     }
 }

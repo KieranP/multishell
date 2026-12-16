@@ -40,6 +40,7 @@ mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
 mod main_window_requests;
+mod menu_requests;
 mod pane_description;
 mod pane_find_requests;
 mod pane_requests;
@@ -81,6 +82,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
     let asked_withdrawn = asked.withdrawn();
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
+        ControlRequest::BringForward {} => main_window_requests::bring_forward(cx),
         ControlRequest::Quit { force } => quit(force, cx),
         ControlRequest::ResizeWindow { width, height } => {
             main_window_requests::resize_window(width, height, cx)
@@ -225,7 +227,8 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::SearchFiles { query } => {
             return files_requests::search_files(query, ask, client, cx);
         }
-        ControlRequest::PerformMenuItem { path } => files_requests::perform_menu_item(&path, cx),
+        ControlRequest::ListMenuItems {} => menu_requests::list_menu_items(cx),
+        ControlRequest::PerformMenuItem { path } => menu_requests::perform_menu_item(&path, cx),
         ControlRequest::QuickSwitcher { order } => {
             return switcher_requests::quick_switcher(order, ask, client, cx);
         }

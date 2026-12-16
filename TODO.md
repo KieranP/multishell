@@ -176,13 +176,13 @@ capture.sh does.
   - [x] A beep for a refused link.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
-- [ ] 3i. Files and images dropped or pasted on a pane:
+- [x] 3i. Files and images dropped or pasted on a pane:
   - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
   - [x] A border on the pane under the drag. Promised files are left out: GPUI
         0.3.0 registers its window only for file names, so a drag of promises
         never reaches the app.
-  - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
+  - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
   - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
@@ -639,24 +639,28 @@ capture.sh does.
 - [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
-  - [ ] Multishell: About with the version and commit, Services, Hide, Hide
-        Others and Show All.
-  - [ ] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
+  - [x] Multishell: Services, Hide, Hide Others and Show All.
+  - [ ] Multishell: About with the version and commit, which the build does not
+        know yet.
+  - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
-  - [ ] Edit: Undo, Redo, Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] View: the Review pane, Show Hidden Files, the theme picker, Enable Debug
-        Tools and full screen.
-  - [ ] Terminal: splits, pane and group focus, next and previous tab, Move Tab
-        to New Group, and Actions.
-  - [ ] Window: Minimize, Zoom and the open windows.
-  - [ ] Items greyed while they cannot act, and ticks on the pane and hidden
-        files items.
-  - [ ] Tab and pane commands acting on the tab in view wherever the keyboard is
-        in the window, where they need it in the tab area.
-  - [ ] The default keys not yet bound: New Worktree, New Project, New Shell
-        Tab, New Agent Tab, Open in Editor and Review pane.
+  - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
+  - [x] Edit: Undo and Redo, with 17g.
+  - [x] View: Show Hidden Files, the theme picker and full screen.
+  - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
+        Tools, with 18a.
+  - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
+        to New Group.
+  - [ ] Terminal: Actions, with 17e.
+  - [x] Window: Minimize, Zoom and the open windows.
+  - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
+        and theme items.
+  - [x] Tab and pane commands acting on the tab in view wherever the keyboard
+        is.
+  - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
+        and Open in Editor.
   - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
-  - [ ] `ui menu` with no path listing every item, and refusing a greyed one.
+  - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
   - [ ] One question at a time, a click for a second beeping; a question raised
@@ -666,8 +670,7 @@ capture.sh does.
         link whose target is away at launch or goes later, and saves failing.
   - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] A second copy bringing the running one forward and quitting, where it
-        now alerts and saves nothing.
+  - [x] A second copy bringing the running one forward and quitting.
   - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
   - [x] Worktree alerts: no port block left, and a repository with no commits.
@@ -686,7 +689,7 @@ capture.sh does.
   - [x] Files, from panel rows, tabs and the notices of files a tab cannot
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
-- [ ] 17g. Undo and redo in text fields.
+- [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the
         find bar's match count.
@@ -756,7 +759,7 @@ capture.sh does.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
-- [ ] 19f. Launch: a second launch brings the running app forward; the app hands
+- [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
 - [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
@@ -785,14 +788,16 @@ capture.sh does.
 - [ ] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
-  - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
+  - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
-  - [ ] Abort, asking where an agent is working.
+  - [x] Abort, asking where an agent is working.
   - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
         pane then shown, and an alert where the paste fails.
   - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
         a new tab by itself, global and per project, which saves but does nothing
         today.
+        With both, the row's tooltip takes Swift's words for a stop on conflicts:
+        "The worktree's menu sends them to an agent or aborts."
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

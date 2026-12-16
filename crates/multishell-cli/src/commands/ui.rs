@@ -51,7 +51,10 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
         ("hide", _) => {
             return Err(UsageError::new("ui hide takes one VIEW", UI).into());
         }
-        ("menu", []) => return Err(not_in_this_build(&format!("{UI} menu")).into()),
+        ("menu", []) => {
+            no_options(&option_words, UI)?;
+            ControlRequest::ListMenuItems {}
+        }
         ("menu", titles) => {
             no_options(&option_words, UI)?;
             ControlRequest::PerformMenuItem {

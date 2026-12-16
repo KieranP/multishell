@@ -868,6 +868,38 @@ fn clicking_a_rows_git_badge_selects_it_and_opens_the_panel_on_its_modified_file
 }
 
 #[test]
+fn a_stop_is_drawn_on_its_row_with_nothing_changed_there_but_not_while_the_app_rebases_it() {
+    use multishell_daemon::worktrees::UpdateMethod;
+
+    let (_folder, store) = store_with_one_project();
+    let (cx, window) = window_over(store);
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    let mut is_drawn_during = |step| {
+        visual.update(|_, cx| {
+            crate::git_state::hear_status_for_test(
+                PathBuf::from(FEATURE),
+                WorktreeStatus {
+                    unfinished_update: Some(UpdateMethod::Rebase),
+                    ..WorktreeStatus::default()
+                },
+                cx,
+            );
+            crate::worktrees::set_base_update_step_for_test(Path::new(FEATURE), step, cx);
+        });
+        visual.run_until_parked();
+        visual
+            .debug_bounds("git-badge worktree-/repos/feature")
+            .is_some()
+    };
+
+    assert!(is_drawn_during(None));
+    assert!(!is_drawn_during(Some(
+        crate::worktrees::BaseUpdateStep::Updating(UpdateMethod::Rebase)
+    )));
+    assert!(is_drawn_during(None));
+}
+
+#[test]
 fn the_header_carries_the_panels_toggle_only_where_the_panel_could_show() {
     let (_folder, mut store) = store_with_one_project();
     store.select_worktree(Some(Path::new(REPOSITORY)));
@@ -1634,7 +1666,7 @@ fn new_worktree_sheet_shrunk_to_the_smallest_window(
     cx.update(|cx| hear_agents(&["claude", "codex"], cx));
     window
         .update(&mut cx, |workspace, window, cx| {
-            workspace.open_new_worktree_sheet(ProjectId::from(REPOSITORY), window, cx);
+            workspace.open_new_worktree_sheet(Some(ProjectId::from(REPOSITORY)), window, cx);
         })
         .unwrap();
     let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
