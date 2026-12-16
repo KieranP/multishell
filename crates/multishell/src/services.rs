@@ -8,6 +8,7 @@ mod marks;
 mod merge_path;
 pub(crate) mod merging;
 mod new_pull_request;
+mod opened_ci_runs;
 mod page_readings;
 mod pages;
 mod pending_merge;
@@ -32,7 +33,9 @@ use serde_json::{Value, json};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
-pub(crate) use ci_page::{CiPage, ci_page, offers_ci_page, run_details_problem, run_list_problem};
+pub(crate) use ci_page::{
+    CiPage, ci_page, earlier_ci_runs, offers_ci_page, run_details_problem, run_history_problem,
+};
 pub(crate) use glyphs::{ci_run_glyph, merge_step_glyph, pull_request_glyph};
 pub(crate) use landed_pull_request::landed_pull_request;
 pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
@@ -42,6 +45,9 @@ pub(crate) use merge_path::{
 };
 pub(crate) use merging::{is_cancelling_auto_merge, pending_merge, perform_merge_action};
 pub(crate) use new_pull_request::create_pull_request;
+pub(crate) use opened_ci_runs::{
+    OpenedCiRuns, close_ci_runs, is_ci_run_opened, opened_ci_runs, toggle_opened_ci_run,
+};
 pub(crate) use page_readings::{
     failure_report_of, forget_pages_but, hear_ci_page, hear_page, workflows_of,
 };
@@ -56,7 +62,7 @@ pub(crate) use pull_request_page::{
     PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
 };
 pub(crate) use wording::{
-    ServiceWords, ci_status_text, run_start_text, spoken_ci_status, state_text,
+    ServiceWords, ci_status_text, run_headline, run_start_text, spoken_ci_status, state_text,
 };
 
 #[derive(Default)]

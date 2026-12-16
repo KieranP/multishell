@@ -31,6 +31,7 @@ impl Project {
         project.order.panel = Some(WatchedPanel {
             worktree: project.top.clone(),
             page: Some(ServicePage::PullRequest),
+            opened_runs: Vec::new(),
         });
         project
     }

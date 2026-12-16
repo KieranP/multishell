@@ -82,7 +82,7 @@ pub(super) fn pull_request_page(
     let notes = services::pull_request_notes(&path, &worktree, cx)
         .into_iter()
         .enumerate()
-        .map(|(index, note)| page_note(index, note, theme, metrics));
+        .map(|(index, note)| page_note(format!("page-note {index}"), note, theme, metrics));
     let list = div()
         .id("pull-request-page")
         .flex_1()

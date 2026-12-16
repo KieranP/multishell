@@ -87,7 +87,7 @@ pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
     BranchServices, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun, CiRunDetails,
-    CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
+    CiRunHistory, CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
     ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
     PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
     PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,

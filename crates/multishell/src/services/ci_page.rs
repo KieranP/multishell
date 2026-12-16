@@ -2,16 +2,15 @@
 //! no run to show. See Docs/design/services/marks-and-pages.md.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use gpui::App;
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{CiRun, ServiceReadSource, ServiceStanding};
 
-use super::page_readings::details_of;
-use super::wording::{failure_text, read_problem_text};
-use super::{heard_at, heard_of_project, is_turned_on, of_worktree, service_name};
+use super::page_readings::{ci_history_of, details_of};
+use super::wording::failure_text;
+use super::{heard_of_project, is_turned_on, of_worktree, service_name};
 use crate::words::t;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +55,7 @@ pub(crate) fn ci_page<'a>(worktree: &Worktree, cx: &'a App) -> CiPage<'a> {
     if services.upstream.is_none() {
         return CiPage::NotPushed;
     }
-    if let Some(run) = &services.ci_run {
+    if let Some(run) = services.newest_run(ci_history_of(worktree, cx)) {
         return CiPage::Run(run);
     }
     if reading.is_some_and(|it| it.has_answered) {
@@ -69,6 +68,13 @@ pub(crate) fn ci_page<'a>(worktree: &Worktree, cx: &'a App) -> CiPage<'a> {
     CiPage::NotRead {
         problem: problem.map(|it| failure_text(&it.failure, it.integration)),
     }
+}
+
+/// The branch's runs before the one the page shows, newest first.
+pub(crate) fn earlier_ci_runs<'a>(worktree: &Worktree, cx: &'a App) -> Vec<&'a CiRun> {
+    of_worktree(worktree, cx)
+        .map(|it| it.earlier_runs(ci_history_of(worktree, cx)))
+        .unwrap_or_default()
 }
 
 impl CiPage<'_> {
@@ -102,13 +108,12 @@ pub(crate) fn run_details_problem(run: &CiRun, worktree: &Worktree, cx: &App) ->
     Some(failure_text(failure, ServiceIntegration::CircleCi))
 }
 
-/// Why the run shown may not be the newest. A failed read of the pull requests
-/// is their own page's to say.
-pub(crate) fn run_list_problem(worktree: &Worktree, cx: &App) -> Option<String> {
-    let problem = of_worktree(worktree, cx)?.read_problem.as_ref();
-    let problem = problem.filter(|it| it.source == ServiceReadSource::CiRuns)?;
-    let heard_at = heard_at(&worktree.project_id, cx)?;
-    Some(read_problem_text(problem, heard_at, SystemTime::now()))
+/// Why the page's runs may not be the branch's last.
+pub(crate) fn run_history_problem(worktree: &Worktree, cx: &App) -> Option<String> {
+    let services = of_worktree(worktree, cx)?;
+    let history = ci_history_of(worktree, cx).filter(|it| it.is_of(services))?;
+    let failure = history.failure.as_ref()?;
+    Some(failure_text(failure, ServiceIntegration::CircleCi))
 }
 
 #[cfg(test)]
@@ -120,8 +125,8 @@ mod tests {
     use multishell_core::model::settings::ProjectSettings;
     use multishell_core::store::{StateFile, WorkspaceStore};
     use multishell_daemon::{
-        BranchServices, BranchUpstream, CiFailureReport, CiPageReading, CiRunDetails, CiRunStatus,
-        ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReading,
+        BranchServices, BranchUpstream, CiFailureReport, CiPageReading, CiRunDetails, CiRunHistory,
+        CiRunStatus, ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReading,
     };
 
     use super::super::samples::{ci_job, ci_run, ci_run_details};
@@ -308,7 +313,8 @@ mod tests {
                 ..ci_run_details(vec![ci_job("test", CiRunStatus::Failed)])
             };
             let reading = CiPageReading {
-                newest_run: Some(details),
+                details: vec![details],
+                ..CiPageReading::default()
             };
             let shown = ci_run("abc1234", CiRunStatus::Failed);
             project.cx.update(|cx| {
@@ -333,7 +339,8 @@ mod tests {
             ..ci_run_details(Vec::new())
         };
         let reading = CiPageReading {
-            newest_run: Some(details),
+            details: vec![details],
+            ..CiPageReading::default()
         };
         let shown = |status, is_finished| {
             let run = CiRun {
@@ -353,24 +360,85 @@ mod tests {
         assert_eq!(shown(CiRunStatus::Passed, true), (false, false));
     }
 
-    #[test]
-    fn a_failed_list_read_is_noted_only_of_the_runs() {
-        let project = project(Some("feat"));
-        let note = |source| {
-            let services = BranchServices {
-                read_problem: logged_out(source),
-                ..with_a_run()
+    fn history(runs: &[&str], failure: Option<ServiceReadFailure>) -> CiRunHistory {
+        let run = |id: &&str| CiRun {
+            id: (*id).to_owned(),
+            ..ci_run("abc1234", CiRunStatus::Passed)
+        };
+        CiRunHistory {
+            branch: "feat".to_owned(),
+            runs: runs.iter().map(run).collect(),
+            failure,
+            asked_for_run: Some("r1".to_owned()),
+        }
+    }
+
+    /// The run the card shows, the earlier ones and the note under them.
+    fn shown_with(project: &Project, history: CiRunHistory) -> (String, Vec<String>, String) {
+        let reading = CiPageReading {
+            history: Some(history),
+            ..CiPageReading::default()
+        };
+        project.cx.update(|cx| {
+            hear_ci_page(project.worktree.id().clone(), reading, cx);
+            let CiPage::Run(newest) = ci_page(&project.worktree, cx) else {
+                panic!("a run is shown");
             };
-            project.hear(ANSWERED, services);
-            project
-                .cx
-                .update(|cx| run_list_problem(&project.worktree, cx))
+            let earlier = earlier_ci_runs(&project.worktree, cx);
+            (
+                newest.id.clone(),
+                earlier.into_iter().map(|it| it.id.clone()).collect(),
+                run_history_problem(&project.worktree, cx).unwrap_or_default(),
+            )
+        })
+    }
+
+    #[test]
+    fn the_card_shows_the_lists_newest_where_the_row_has_none_newer() {
+        let project = project(Some("feat"));
+        project.hear(ANSWERED, with_a_run());
+
+        let (newest, earlier, note) = shown_with(&project, history(&["r2", "r1", "r0"], None));
+
+        assert_eq!((newest.as_str(), note.as_str()), ("r2", ""));
+        assert_eq!(earlier, ["r1", "r0"]);
+    }
+
+    #[test]
+    fn the_card_keeps_the_rows_run_over_a_list_that_failed_to_read_and_says_why() {
+        let project = project(Some("feat"));
+        project.hear(ANSWERED, with_a_run());
+
+        let failed = history(&["r9", "r0"], Some(ServiceReadFailure::LoggedOut));
+        let (newest, earlier, note) = shown_with(&project, failed);
+
+        assert_eq!(newest, "r1");
+        assert_eq!(earlier, ["r9", "r0"]);
+        assert_eq!(note, "CircleCI is not logged in");
+    }
+
+    #[test]
+    fn a_listed_run_is_shown_before_the_projects_own_read_has_answered() {
+        let project = project(Some("feat"));
+        project.hear(UNANSWERED, pushed());
+
+        let (newest, earlier, _) = shown_with(&project, history(&["r2"], None));
+
+        assert_eq!((newest.as_str(), earlier.len()), ("r2", 0));
+    }
+
+    #[test]
+    fn a_failed_list_of_the_branch_followed_before_is_not_noted() {
+        let project = project(Some("feat"));
+        project.hear(ANSWERED, with_a_run());
+        let of_another = CiRunHistory {
+            branch: "other".to_owned(),
+            ..history(&["r9"], Some(ServiceReadFailure::LoggedOut))
         };
 
         assert_eq!(
-            note(ServiceReadSource::CiRuns).as_deref(),
-            Some("Not read yet: CircleCI is not logged in")
+            shown_with(&project, of_another),
+            ("r1".to_owned(), Vec::new(), String::new())
         );
-        assert_eq!(note(ServiceReadSource::PullRequests), None);
     }
 }

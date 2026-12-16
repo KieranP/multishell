@@ -8,6 +8,7 @@ use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 
 use super::ci_run::{CiRun, CiRunDetails};
+use super::ci_run_history::CiRunHistory;
 use super::pull_request::PullRequest;
 use super::pull_request_checks::PullRequestChecks;
 use super::pull_request_merge::WriteNumber;
@@ -107,9 +108,17 @@ pub struct PullRequestPageReading {
     pub threads: Option<ReviewThreads>,
 }
 
-/// What the panel's CI page read past the list, of its own worktree alone.
+/// What the panel's CI page read past the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiPageReading {
-    /// `None` until asked, and where the branch has no run.
-    pub newest_run: Option<CiRunDetails>,
+    /// `None` until read, and where the branch has no runs to ask for.
+    pub history: Option<CiRunHistory>,
+    /// One for each run read, of the panel's own worktree alone.
+    pub details: Vec<CiRunDetails>,
+}
+
+impl CiPageReading {
+    pub fn details_of(&self, run: &str) -> Option<&CiRunDetails> {
+        self.details.iter().find(|it| it.run == run)
+    }
 }

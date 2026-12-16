@@ -90,9 +90,22 @@ pub(super) async fn newest_run_on(
     project: &Path,
     branch: &str,
 ) -> Result<Option<CiRun>, ServiceReadFailure> {
-    let arguments = ["run", "list", "--json", "--limit", "1", "--branch", branch];
-    let runs = runs_in(&circleci.read(&arguments, project).await?)?;
+    let runs = runs_on(circleci, project, branch, 1).await?;
     Ok(runs.into_iter().next())
+}
+
+/// The newest `limit` of the branch's runs, newest first.
+pub(super) async fn runs_on(
+    circleci: &InstalledTool,
+    project: &Path,
+    branch: &str,
+    limit: usize,
+) -> Result<Vec<CiRun>, ServiceReadFailure> {
+    let limit = limit.to_string();
+    let arguments = [
+        "run", "list", "--json", "--limit", &limit, "--branch", branch,
+    ];
+    runs_in(&circleci.read(&arguments, project).await?)
 }
 
 pub(super) async fn workflows_of(

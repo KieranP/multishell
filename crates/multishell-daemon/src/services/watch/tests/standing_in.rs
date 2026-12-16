@@ -26,6 +26,13 @@ fn stand_in_naming(number: u64) -> Arc<ServiceStandIn> {
                 "jobs": [{"id": "j", "name": "test", "status": "failed"}],
             }],
             "failures": [{"workflow": "ci", "job": "test", "text": "broke"}],
+        }, {
+            "id": "elsewhere", "branch": "feat", "commit": "abc123", "status": "passed",
+            "repository": "stranger/app",
+        }, {
+            "id": "before", "branch": "feat", "commit": "aaa1111", "status": "passed",
+            "repository": "octocat/app",
+            "workflows": [{"name": "earlier", "status": "passed"}],
         }],
     });
     Arc::new(ServiceStandIn::parse(&json.to_string()).unwrap())
@@ -87,6 +94,7 @@ impl Project {
         self.order.panel = Some(WatchedPanel {
             worktree: self.top.clone(),
             page: Some(page),
+            opened_runs: Vec::new(),
         });
     }
 }
@@ -275,15 +283,39 @@ async fn the_page_shown_is_read_before_it_answers() {
                 assert_eq!(page.threads.unwrap().threads.unwrap()[0].text, "Why?");
             }
             ServicePage::CiRuns => {
-                let run = heard.ci_page.unwrap().newest_run.unwrap();
-                assert_eq!(run.run, "stood-in");
-                assert_eq!(run.workflows.unwrap()[0].jobs[0].id.as_deref(), Some("j"));
-                let excerpt = run.report.unwrap().excerpt_of("ci", "test").unwrap();
-                assert_eq!(excerpt.text, "broke");
+                let page = heard.ci_page.unwrap();
+                let listed = page.history.as_ref().unwrap().runs.iter();
+                assert_eq!(
+                    listed.map(|it| it.id.as_str()).collect::<Vec<_>>(),
+                    ["stood-in", "before"]
+                );
+                assert_eq!(page.details_of("before"), None);
+                let run = page.details_of("stood-in").unwrap();
+                let jobs = &run.workflows.as_ref().unwrap()[0].jobs;
+                assert_eq!(jobs[0].id.as_deref(), Some("j"));
+                let report = run.report.as_ref().unwrap();
+                assert_eq!(report.excerpt_of("ci", "test").unwrap().text, "broke");
             }
         }
         assert_eq!(project.calls("gh") + project.calls("circleci run"), 0);
     }
+}
+
+#[tokio::test]
+async fn an_earlier_run_opened_is_answered_by_it_too() {
+    let mut project = Project::new();
+    project.shows_page(ServicePage::CiRuns);
+    if let Some(panel) = &mut project.order.panel {
+        panel.opened_runs = vec!["before".to_owned()];
+    }
+    project.send_order();
+
+    let heard = project.heard_standing_in(Some(stand_in())).await;
+
+    let page = heard.ci_page.unwrap();
+    let workflows = page.details_of("before").unwrap().workflows.as_ref();
+    assert_eq!(workflows.unwrap()[0].name, "earlier");
+    assert_eq!(project.calls("circleci run"), 0);
 }
 
 #[tokio::test]

@@ -106,7 +106,7 @@ impl PageRead {
 
 impl ServiceWatch {
     /// Only the row the selection rests on is read, and only its threads and its
-    /// run's details are kept.
+    /// runs' details are kept.
     pub(super) fn take_panel(&mut self, panel: Option<WatchedPanel>) {
         let worktree = |panel: &Option<WatchedPanel>| panel.as_ref().map(|it| it.worktree.clone());
         let (from, to) = (worktree(&self.panel), worktree(&panel));
@@ -115,7 +115,7 @@ impl ServiceWatch {
             self.panel_settles_at = Some(Instant::now() + self.pace.settle);
             if let Some(left) = from {
                 self.change_page(&left, |reading| reading.threads = None);
-                self.forget_ci_page(&left);
+                self.forget_ci_run_details(&left);
             }
         }
         self.read_shown_page_if_due();
@@ -185,7 +185,7 @@ impl ServiceWatch {
         });
     }
 
-    pub(super) fn is_panels(&self, worktree: &Path) -> bool {
+    fn is_panels(&self, worktree: &Path) -> bool {
         let panel = self.panel.as_ref();
         panel.is_some_and(|it| it.worktree == worktree)
     }

@@ -163,6 +163,12 @@ pub(crate) fn spoken_ci_status(status: CiRunStatus) -> String {
     }
 }
 
+/// An earlier run's line.
+pub(crate) fn run_headline(run: &CiRun) -> String {
+    let subject = run.subject.clone();
+    subject.unwrap_or_else(|| short_commit(&run.commit))
+}
+
 /// `Started 4 minutes ago · the local tip`, saying nothing of a tip unknown.
 pub(crate) fn run_start_text(run: &CiRun, local_tip: Option<&str>, now: SystemTime) -> String {
     let created_at = run
@@ -321,6 +327,18 @@ mod tests {
         assert_eq!(said(started, None), "Started 4 minutes ago");
         assert_eq!(said(None, Some("other0000")), "not the local tip");
         assert_eq!(said(None, None), "");
+    }
+
+    #[test]
+    fn an_earlier_run_is_named_by_its_commits_subject_else_by_the_commit() {
+        let run = ci_run("9f2bcef611", CiRunStatus::Passed);
+        let described = CiRun {
+            subject: Some("Guard the read".to_owned()),
+            ..run.clone()
+        };
+
+        assert_eq!(run_headline(&described), "Guard the read");
+        assert_eq!(run_headline(&run), "9f2bcef");
     }
 
     #[test]

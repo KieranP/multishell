@@ -1,5 +1,5 @@
 //! What the panel's pull request and CI pages last heard of each worktree: its
-//! checks and review threads, and its newest run's workflows and report. See
+//! checks and review threads, its branch's last runs and what each one read did. See
 //! Docs/design/services/marks-and-pages.md.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use gpui::{App, Global};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
-    CiFailureReport, CiPageReading, CiRun, CiRunDetails, CiWorkflow, PullRequest,
+    CiFailureReport, CiPageReading, CiRun, CiRunDetails, CiRunHistory, CiWorkflow, PullRequest,
     PullRequestChecks, PullRequestPageReading, ReviewThreads,
 };
 
@@ -70,15 +70,22 @@ pub(super) fn threads_of<'a>(
     threads.filter(|it| !pull_request.state.is_settled() && it.pull_request == pull_request.number)
 }
 
-/// `None` for another run's, as the page can hear of a new run before its jobs.
+fn ci_page_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a CiPageReading> {
+    cx.try_global::<PageReadings>()?.ci_runs.get(worktree.id())
+}
+
+/// Perhaps of the branch the worktree followed before.
+pub(super) fn ci_history_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a CiRunHistory> {
+    ci_page_of(worktree, cx)?.history.as_ref()
+}
+
+/// `None` until read, as the page can hear of a run before its jobs.
 pub(super) fn details_of<'a>(
     run: &CiRun,
     worktree: &Worktree,
     cx: &'a App,
 ) -> Option<&'a CiRunDetails> {
-    let readings = cx.try_global::<PageReadings>()?;
-    let details = readings.ci_runs.get(worktree.id())?.newest_run.as_ref();
-    details.filter(|it| it.run == run.id)
+    ci_page_of(worktree, cx)?.details_of(&run.id)
 }
 
 /// Those last read of the run, none before it is read.

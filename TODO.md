@@ -548,7 +548,7 @@ capture.sh does.
 - [x] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal. One outgrown by later commits, and `isOutgrown` in
       `worktrees show`, came with 14d.
-- [ ] 14f. The CI page, through CircleCI:
+- [x] 14f. The CI page, through CircleCI:
   - [x] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
   - [x] The latest run: status, commit, subject, age, whether it ran on the
@@ -557,7 +557,7 @@ capture.sh does.
         each job opening in the browser.
   - [x] A failed job's report text, selectable, and Run output for text naming
         no job.
-  - [ ] Earlier runs, opening to their workflows, the newest of them on the card
+  - [x] Earlier runs, opening to their workflows, the newest of them on the card
         where the row has none newer.
   - [x] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
         branch, turned off, not read yet.

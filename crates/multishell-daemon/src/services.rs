@@ -4,6 +4,7 @@
 mod branch_matching;
 mod ci_failure_report;
 mod ci_run;
+mod ci_run_history;
 mod ci_run_reads;
 pub(crate) mod circleci;
 pub(crate) mod github;
@@ -32,6 +33,7 @@ use crate::git::GitRemote;
 
 pub use ci_failure_report::{CiFailureExcerpt, CiFailureReport};
 pub use ci_run::{CiJob, CiRun, CiRunDetails, CiRunStatus, CiWorkflow};
+pub use ci_run_history::CiRunHistory;
 pub(crate) use installed_tools::ToolSource;
 pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
 pub use pull_request_checks::{MergeBlocker, PullRequestCheck, PullRequestChecks, merge_blockers};

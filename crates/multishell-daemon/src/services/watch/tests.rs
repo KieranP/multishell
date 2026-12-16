@@ -27,7 +27,8 @@ const QUIET_SPELL: Duration = Duration::from_millis(700);
 const STUB: &str = r#"
 here=${0%/*}; tool=${0##*/}
 echo "$tool $*" >> "$here/calls"
-while [ -e "$here/$tool-waits" ] || [ -e "$here/$tool-$2-waits" ]; do /bin/sleep 0.02; done
+while [ -e "$here/$tool-waits" ] || [ -e "$here/$tool-$2-waits" ] || [ -e "$here/$tool-$3-waits" ]
+do /bin/sleep 0.02; done
 case "$1 $2" in
   "version ") /bin/cat "$here/circleci-version"; exit ;;
   "repo view") echo '{"nameWithOwner":"octocat/app"}'; exit ;;
