@@ -40,10 +40,9 @@ To run once:
 <details open>
 <summary><b>Before the port is called done</b></summary>
 
-- The full test suites. They last ran after 17f, on both platforms; each merge
-  since has run only the tests near it.
-- Lint and tests on Linux for everything merged since the board's look (22e). Up
-  to there lint and the tests near each change passed on 2026-12-17.
+- The full test suites once more. On Linux, lint and all 5,573 tests passed on
+  2026-12-17 at abe53670. On macOS the whole suite last ran after 17f; each
+  merge since has run only the tests near it.
 - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
   runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
 - The linker says the app's debug test binary holds more unwind data than its
