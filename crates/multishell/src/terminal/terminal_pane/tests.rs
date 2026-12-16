@@ -2,6 +2,8 @@ mod clicks_in_text;
 mod dropped_files;
 mod find;
 mod helper_input;
+mod key_sequences;
+mod keybind_actions;
 mod mouse_settings;
 mod pasted_images;
 mod program_clipboard;
@@ -20,7 +22,6 @@ use multishell_daemon::{DaemonSetup, LaunchCommand, LinkOpening, connect_in_proc
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
-use super::keyboard::InputSource;
 use super::*;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::{beeps_for_test, default_application_opens_for_test, opened_urls_for_test};
@@ -145,8 +146,8 @@ impl DrawnPane {
 
     fn press(&mut self, action: KeybindAction) {
         self.window
-            .update(&mut self.cx, |pane, _, cx| {
-                pane.run_keybind(action, InputSource::User, cx)
+            .update(&mut self.cx, |pane, window, cx| {
+                pane.run_keybind(action, InputSource::User, window, cx)
             })
             .unwrap();
         self.cx.run_until_parked();

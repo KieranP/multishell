@@ -4,6 +4,7 @@
 mod dropped_files;
 mod find;
 mod helper_input;
+mod keybind_actions;
 mod keyboard;
 mod pane_element;
 mod pointer;
@@ -27,7 +28,8 @@ use multishell_daemon::{
 };
 use uuid::Uuid;
 
-use super::config::TerminalSettings;
+use super::active_keybinds::ActiveKeybinds;
+use super::config::{KeybindAction, TerminalSettings};
 use super::cursor_blink::CursorBlink;
 use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
 use super::screen::Screen;
@@ -40,12 +42,11 @@ use crate::appearance::Appearance;
 use crate::components::text_field;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
-use crate::terminal::config::KeybindAction;
 use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
 use find::PaneFind;
 pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT};
-use keyboard::KeyboardState;
+use keyboard::{InputSource, KeyboardState};
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
 
@@ -65,6 +66,8 @@ pub(crate) enum TerminalPaneEvent {
     Focused,
     /// Text a program could run as it lands, which waits for the user's yes.
     UnsafePaste(String),
+    /// What an `all:` keybind did here, which every other pane is to do.
+    KeybindForOtherPanes(Vec<KeybindAction>),
     /// Its dot moved in a way worth a banner, as it happened.
     News(StateNews),
 }
@@ -107,7 +110,7 @@ pub(crate) struct TerminalPane {
     agent_directory: Option<PathBuf>,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 7],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,6 +162,7 @@ impl TerminalPane {
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
             cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
             cx.on_release(move |_, cx| pointer::give_up_pointer_hiding(pane, cx)),
+            Self::intercept_keys(window, cx),
         ];
         Self {
             client: None,
@@ -188,6 +192,23 @@ impl TerminalPane {
             is_seen: false,
             _subscriptions: subscriptions,
         }
+    }
+
+    fn intercept_keys(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let own_window = window.window_handle();
+        let pane = cx.weak_entity();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != own_window {
+                return;
+            }
+            let is_taken = pane.update(cx, |pane, cx| {
+                pane.focus_handle.is_focused(window)
+                    && pane.take_key_before_app(&event.keystroke, window, cx)
+            });
+            if is_taken.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
     }
 
     /// Where it was last laid out in the window; `None` before it has drawn.
@@ -220,6 +241,7 @@ impl TerminalPane {
             log_error("applying the terminal settings", &error);
         }
         self.settings = settings;
+        self.keyboard.keybinds = ActiveKeybinds::default();
         if self.keyboard.has_keyboard() {
             self.follow_pointer_hiding(cx);
         }
@@ -485,11 +507,8 @@ impl TerminalPane {
 
     #[cfg(test)]
     pub(crate) fn toggle_mouse_reporting_for_test(&mut self, cx: &mut Context<Self>) {
-        self.run_keybind(
-            KeybindAction::ToggleMouseReporting,
-            keyboard::InputSource::User,
-            cx,
-        );
+        self.toggle_mouse_reporting();
+        cx.notify();
     }
 
     #[cfg(test)]
@@ -723,21 +742,16 @@ impl Render for TerminalPane {
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .on_action(cx.listener(|pane, _: &text_field::Copy, _, cx| {
-                pane.run_keybind(
-                    KeybindAction::CopyToClipboard,
-                    keyboard::InputSource::User,
-                    cx,
-                );
+                pane.copy_selection(cx);
             }))
             .on_action(cx.listener(|pane, _: &text_field::Paste, _, cx| {
-                pane.run_keybind(
-                    KeybindAction::PasteFromClipboard,
-                    keyboard::InputSource::User,
-                    cx,
-                );
+                pane.paste_from_clipboard(InputSource::User, cx);
             }))
             .on_action(cx.listener(|pane, _: &text_field::SelectAll, _, cx| {
-                pane.run_keybind(KeybindAction::SelectAll, keyboard::InputSource::User, cx);
+                if let Some(screen) = &mut pane.screen {
+                    screen.select_all();
+                    cx.notify();
+                }
             }))
             .child(pane_element::grid(cx.entity()));
         // Beside the terminal, not in it, or the keys typed in the bar reach the shell.

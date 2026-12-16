@@ -56,7 +56,7 @@ fn find(
             FindBarAction::Open { text } => pane.show_find_text(text, window, cx),
             FindBarAction::Next {} => pane.step_find(CycleDirection::Next, cx),
             FindBarAction::Previous {} => pane.step_find(CycleDirection::Previous, cx),
-            FindBarAction::Close {} => pane.close_find_from_helper(window, cx),
+            FindBarAction::Close {} => pane.close_find_where_it_is(window, cx),
         }
         Ok(cx.entity())
     })

@@ -1,7 +1,7 @@
 //! What the helper types, pastes and presses in a pane from outside it, and
 //! reads from it. Each is `false` or `None` before the pane has a screen.
 
-use gpui::Context;
+use gpui::{Context, Window};
 use libghostty_vt::key::{Action, OptionAsAlt};
 use multishell_daemon::control::ControlKey;
 
@@ -13,7 +13,7 @@ use crate::terminal::input::{HeldKeys, KeyInput, committed_key, named_key};
 
 /// Alt is Alt here whatever `macos-option-as-alt` says: the accents Option
 /// types belong to a layout, and the helper names keys of none.
-const HELPER_OPTION_AS_ALT: OptionAsAlt = OptionAsAlt::True;
+pub(super) const HELPER_OPTION_AS_ALT: OptionAsAlt = OptionAsAlt::True;
 
 impl TerminalPane {
     /// Typed as an input method commits text, then the Return key, as a
@@ -22,6 +22,7 @@ impl TerminalPane {
         &mut self,
         text: &str,
         pressing_return: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.screen.is_none() {
@@ -36,7 +37,7 @@ impl TerminalPane {
                 key: "enter".to_owned(),
                 modifiers: Vec::new(),
             };
-            self.press_and_let_go(&named_key(&enter), false, cx);
+            self.press_and_let_go(&named_key(&enter), false, window, cx);
         }
         true
     }
@@ -54,23 +55,30 @@ impl TerminalPane {
     pub(crate) fn press_from_helper(
         &mut self,
         keys: &[ControlKey],
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.screen.is_none() {
             return false;
         }
         for key in keys {
-            self.press_and_let_go(&named_key(key), true, cx);
+            self.press_and_let_go(&named_key(key), true, window, cx);
         }
         true
     }
 
     /// Its modifiers go down before it and up after, as on a keyboard.
-    fn press_and_let_go(&mut self, input: &KeyInput, runs_keybinds: bool, cx: &mut Context<Self>) {
+    fn press_and_let_go(
+        &mut self,
+        input: &KeyInput,
+        runs_keybinds: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut held = HeldKeys::default();
         let down = held.change_modifiers(input.modifiers, false, KeySide::Left);
         self.send_key_changes(&down, HELPER_OPTION_AS_ALT);
-        if !runs_keybinds || !self.run_bound_key(input, InputSource::Helper, cx) {
+        if !runs_keybinds || !self.run_bound_key(input, InputSource::Helper, window, cx) {
             held.press(input);
             self.type_key(input, Action::Press, HELPER_OPTION_AS_ALT, cx);
         }

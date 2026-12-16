@@ -25,6 +25,13 @@ pub(crate) enum LinkTarget {
     FileName(String),
 }
 
+impl LinkTarget {
+    pub(crate) fn text(&self) -> &str {
+        let (Self::Printed(text) | Self::Hyperlink(text) | Self::FileName(text)) = self;
+        text
+    }
+}
+
 /// A cell of the rows in view, from their top left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinkCell {

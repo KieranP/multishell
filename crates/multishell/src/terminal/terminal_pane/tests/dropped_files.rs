@@ -98,8 +98,8 @@ impl FilesOverPane {
     pub(super) fn press_paste_from_helper(&mut self) {
         self.pane
             .window
-            .update(&mut self.pane.cx, |pane, _, cx| {
-                pane.press_from_helper(&[ControlKey::parse(PASTE_KEY).unwrap()], cx)
+            .update(&mut self.pane.cx, |pane, window, cx| {
+                pane.press_from_helper(&[ControlKey::parse(PASTE_KEY).unwrap()], window, cx)
             })
             .unwrap();
     }
@@ -107,8 +107,8 @@ impl FilesOverPane {
     pub(super) fn typed_before_end(&mut self) -> String {
         self.pane
             .window
-            .update(&mut self.pane.cx, |pane, _, cx| {
-                pane.type_from_helper("end", false, cx)
+            .update(&mut self.pane.cx, |pane, window, cx| {
+                pane.type_from_helper("end", false, window, cx)
             })
             .unwrap();
         let session = self.session.as_ref().unwrap();
