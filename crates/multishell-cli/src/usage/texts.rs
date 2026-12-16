@@ -48,6 +48,8 @@ usage: multishell config project PROJECT_ID set KEY VALUE
 ";
 
 pub(crate) const DEBUG: &str = "\
+usage: multishell debug tools on|off
+    Turn View > Enable Debug Tools on or off. Off drops every sample.
 usage: multishell debug notifications
     Print the Dock badge and the banners posted this run, oldest first,
     each with the pane it is about and whether it is still up.

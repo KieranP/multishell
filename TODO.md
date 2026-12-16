@@ -641,7 +641,7 @@ capture.sh does.
       closing the window quits.
 - [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
-- [ ] 17c. Swift's full menu bar:
+- [x] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
   - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
@@ -650,7 +650,7 @@ capture.sh does.
   - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
   - [x] View: the Review pane and its key.
-  - [ ] View: Enable Debug Tools, with 18a.
+  - [x] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
   - [x] Terminal: Actions, with 21a.
@@ -715,12 +715,12 @@ capture.sh does.
 <details open>
 <summary>[ ] 18. Debug tools, drawn in the detail area</summary>
 
-- [ ] 18a. Turning them on and off for the launch, from the View menu and
-      `debug tools`; `info` reporting it. Off drops every sample.
-- [ ] 18b. The sampler, once a second, kept 15 minutes: CPU by thread, memory,
-      memory pressure, disk, wakeups, threads, open files, peak memory, file
-      events and frame rate; processes matched to panes; the app's own memory by
-      part, file tabs included.
+- [x] 18a. Turning them on and off for the launch, from the View menu and
+      `debug tools`; `info` reporting it.
+- [ ] 18b. The sampler, once a second, kept 15 minutes, off dropping every
+      sample: CPU by thread, memory, memory pressure, disk, wakeups, threads,
+      open files, peak memory, file events and frame rate; processes matched to
+      panes; the app's own memory by part, file tabs included.
 - [ ] 18c. The log of git, `gh` and `circleci` runs on each host's daemon, the
       app's work tallies, marks, and the app log.
 - [ ] 18d. Debug Info, over the panes:

@@ -115,6 +115,7 @@ fn the_bar_lists_swifts_menus_in_its_order() {
             "View > Quick Switcher…",
             "View > Quick Switcher Commands…",
             "View > Filter Projects",
+            "View > Enable Debug Tools",
             "Terminal > Split Right",
             "Terminal > Split Down",
             "Terminal > Focus Next Pane",
@@ -334,6 +335,7 @@ fn the_switcher_leaves_out_editing_finding_themes_its_own_two_and_what_every_app
         "Quit Multishell",
         "New Tab",
         "Toggle Hidden Files",
+        "Enable Debug Tools",
     ] {
         assert!(titles.iter().any(|title| title == kept), "{kept}");
     }
@@ -543,6 +545,21 @@ fn the_numbered_keys_show_that_tab_from_the_sidebar() {
     opened.focus_sidebar_filter();
     opened.press("secondary-1");
     assert_eq!(shown_position(&mut opened), Some(0));
+}
+
+#[test]
+fn the_debug_tools_item_turns_them_on_and_off_and_is_ticked_while_on() {
+    let mut opened = opened(open_terminal);
+    let item = ("View", "Enable Debug Tools");
+    assert_eq!(opened.drawn(item.0, item.1), (true, false));
+
+    for is_on in [true, false] {
+        opened
+            .cx
+            .update(|_, cx| perform(MenuCommand::DebugTools, cx));
+        opened.cx.run_until_parked();
+        assert_eq!(opened.drawn(item.0, item.1), (true, is_on));
+    }
 }
 
 #[test]

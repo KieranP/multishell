@@ -816,6 +816,7 @@ menu-find = Find
 menu-find-item = Find…
 menu-find-next = Find Next
 menu-find-previous = Find Previous
+menu-enable-debug-tools = Enable Debug Tools
 menu-full-screen = Enter Full Screen
 menu-focus-next-group = Focus Next Group
 menu-focus-next-pane = Focus Next Pane

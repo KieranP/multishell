@@ -1,5 +1,6 @@
-//! `debug screenshot`, drawn by the app and written here, so the app never writes a path a
-//! request names; `debug notifications`; and `debug report`, a state as a hook sends it.
+//! `debug tools`, the View menu's item; `debug screenshot`, drawn by the app and written
+//! here, so the app never writes a path a request names; `debug notifications`; and
+//! `debug report`, a state as a hook sends it.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -25,14 +26,22 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
 /// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 8] = [
-    "git", "info", "log", "mark", "memory", "samples", "services", "tools",
+const LATER_SUBCOMMANDS: [&str; 7] = [
+    "git", "info", "log", "mark", "memory", "samples", "services",
 ];
 
 pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outcome {
     match arguments.split_first() {
         Some((subcommand, rest)) if subcommand == "screenshot" => run_screenshot(rest, environment),
         Some((subcommand, rest)) if subcommand == "report" => run_report(rest, environment),
+        Some((subcommand, [switch])) if subcommand == "tools" && switch == "on" => ask(
+            &ControlRequest::SetDebugTools { enabled: true },
+            environment,
+        ),
+        Some((subcommand, [switch])) if subcommand == "tools" && switch == "off" => ask(
+            &ControlRequest::SetDebugTools { enabled: false },
+            environment,
+        ),
         Some((subcommand, [])) if subcommand == "notifications" => {
             ask(&ControlRequest::DebugNotifications {}, environment)
         }

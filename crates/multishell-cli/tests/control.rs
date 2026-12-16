@@ -46,7 +46,7 @@ fn each_command_asks_for_what_its_words_say() {
         restart,
         force,
     };
-    let lines: [(&[&str], ControlRequest); 51] = [
+    let lines: [(&[&str], ControlRequest); 53] = [
         (
             &["actions", "list", "w-89abcdef"],
             ControlRequest::ListActions {
@@ -73,6 +73,14 @@ fn each_command_asks_for_what_its_words_say() {
             run_action("Serve", true, true),
         ),
         (&["info"], ControlRequest::Info {}),
+        (
+            &["debug", "tools", "on"],
+            ControlRequest::SetDebugTools { enabled: true },
+        ),
+        (
+            &["debug", "tools", "off"],
+            ControlRequest::SetDebugTools { enabled: false },
+        ),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
             &["projects", "add", "/repo"],

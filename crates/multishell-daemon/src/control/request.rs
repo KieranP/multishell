@@ -302,6 +302,10 @@ pub enum ControlRequest {
     },
     /// The Agents Dashboard as built for drawing, whether or not it is up.
     ListBoard {},
+    /// View > Enable Debug Tools.
+    SetDebugTools {
+        enabled: bool,
+    },
     /// The banners posted this run and the Dock badge.
     DebugNotifications {},
     /// A state for the pane its session names, as a hook reporting it would.
@@ -867,6 +871,10 @@ mod tests {
             (
                 ControlRequest::ListBoard {},
                 r#"{"request":{"listBoard":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetDebugTools { enabled: true },
+                r#"{"request":{"setDebugTools":{"enabled":true}},"v":1}"#,
             ),
             (
                 ControlRequest::DebugNotifications {},

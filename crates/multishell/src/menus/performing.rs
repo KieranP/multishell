@@ -9,6 +9,7 @@ use super::facts::MenuFacts;
 use super::table::{ListedMenuItem, listed_items};
 use crate::agents;
 use crate::components::text_field;
+use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
 use crate::editor_launch::open_worktree_in_editor;
 use crate::files_panel::{PanelPage, toggle_pane};
 use crate::project_actions::run_action;
@@ -71,6 +72,7 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
         MenuCommand::About => in_front_window(cx, about::show),
         MenuCommand::Shortcut(command) => perform_shortcut(command, cx),
         MenuCommand::ChooseTheme(theme) => apply_theme(theme_or_default(theme.id, cx), cx),
+        MenuCommand::DebugTools => set_debug_tools_on(!are_debug_tools_on(cx), cx),
         MenuCommand::FullScreen => in_front_window(cx, |window, _| window.toggle_fullscreen()),
         MenuCommand::HiddenFiles => {
             change(cx, |store| {
