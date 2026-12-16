@@ -22,18 +22,24 @@ pub(crate) struct SettingsColors {
     /// A pop-up's or a button's face.
     pub(crate) control: Hsla,
     pub(crate) control_edge: Hsla,
+    /// A greyed pop-up's, over the card.
+    pub(crate) disabled_control: Hsla,
     /// Inside a text box.
     pub(crate) field: Hsla,
+    pub(crate) field_edge: Hsla,
     pub(crate) sidebar: Hsla,
     /// Rules between rows and around cards.
     pub(crate) rule: Hsla,
-    /// A dashed or drawn outline: the Same button's and a text box's.
+    /// The Same button's dashes, and a menu's edge.
     pub(crate) outline: Hsla,
     /// The search field's well and a sidebar row under the pointer.
     pub(crate) well: Hsla,
     pub(crate) text: Hsla,
     pub(crate) secondary_text: Hsla,
     pub(crate) faint_text: Hsla,
+    /// An empty text box's prompt.
+    pub(crate) placeholder: Hsla,
+    pub(crate) disabled_text: Hsla,
     pub(crate) accent: Hsla,
     pub(crate) switch_off: Hsla,
     pub(crate) destructive: Hsla,
@@ -55,7 +61,9 @@ impl SettingsColors {
             card: pick(0xFFFFFF, 0x29292C),
             control: pick(0xFFFFFF, 0x3D3D41),
             control_edge: primary(0.13),
+            disabled_control: primary(0.02),
             field: pick(0xFFFFFF, 0x1A1A1C),
+            field_edge: primary(0.15),
             sidebar: pick(0xE7E7EB, 0x252528),
             rule: primary(0.08),
             outline: primary(0.16),
@@ -63,6 +71,8 @@ impl SettingsColors {
             text: primary(0.85),
             secondary_text: pick(0x6E6E73, 0x9B9BA1),
             faint_text: pick(0xA4A4AA, 0x616168),
+            placeholder: primary(0.54),
+            disabled_text: primary(0.2),
             accent: system_blue(is_dark),
             switch_off: primary(if is_dark { 0.22 } else { 0.09 }),
             destructive: pick(0xFF3B30, 0xFF453A),
@@ -102,7 +112,7 @@ impl SettingsColors {
     pub(crate) fn field_text(&self) -> TextFieldColors {
         TextFieldColors {
             text: self.text,
-            placeholder: self.faint_text,
+            placeholder: self.placeholder,
             selection: self.selection,
         }
     }

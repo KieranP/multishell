@@ -25,11 +25,14 @@ const CONTROL_VERTICAL_INSET: f32 = 3.0;
 pub(super) const CONTROL_LINE_HEIGHT: f32 = 15.0;
 pub(crate) const GLYPH_BUTTON_SIDE: f32 = 20.0;
 const DISABLED_OPACITY: f32 = 0.45;
+/// AppKit greys a switch's track alone and leaves its knob white.
+const DISABLED_TRACK_OPACITY: f32 = 0.27;
 const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
 const POP_UP_CHEVRON_SIZE: f32 = 12.0;
+const GLYPH_POP_UP_CHEVRON_SIZE: f32 = 10.0;
 const POP_UP_LEADING_INSET: f32 = 9.0;
 const POP_UP_TRAILING_INSET: f32 = 6.0;
-const BUTTON_SIDE_INSET: f32 = 10.0;
+const BUTTON_SIDE_INSET: f32 = 9.0;
 const INFO_GLYPH_SIZE: f32 = 14.5;
 pub(super) const SYMBOL_GLYPH_SIZE: f32 = 14.75;
 /// AppKit's small switch, as macOS 26 draws it.
@@ -44,6 +47,8 @@ const FIELD_HEIGHT: f32 = 24.0;
 const ROW_LINE_HEIGHT: f32 = 16.0;
 const FIELD_SIDE_INSET: f32 = 6.0;
 const FIELD_RADIUS: f32 = 5.0;
+/// Drawn round the outside of the box, as AppKit's bezel is.
+const FIELD_EDGE_WIDTH: f32 = 1.0;
 const NUMBER_FIELD_WIDTH: f32 = 60.0;
 pub(crate) const UNIT_WIDTH: f32 = 56.0;
 
@@ -85,10 +90,12 @@ pub(crate) fn pop_up_face(
         .gap(px(6.0))
         .pl(px(POP_UP_LEADING_INSET))
         .pr(px(POP_UP_TRAILING_INSET))
-        .text_color(if is_enabled {
-            colors.text
-        } else {
-            colors.faint_text
+        .text_size(px(ROW_TEXT_SIZE))
+        .text_color(colors.text)
+        .when(!is_enabled, |face| {
+            face.bg(colors.disabled_control)
+                .border_color(colors.control_edge.opacity(0.5))
+                .text_color(colors.disabled_text)
         })
         .child(
             div()
@@ -102,7 +109,11 @@ pub(crate) fn pop_up_face(
                 .flex_none()
                 .path(Icon::UpDownChevron.path())
                 .size(px(POP_UP_CHEVRON_SIZE))
-                .text_color(colors.secondary_text),
+                .text_color(
+                    colors
+                        .secondary_text
+                        .opacity(if is_enabled { 1.0 } else { 0.5 }),
+                ),
         )
 }
 
@@ -128,7 +139,7 @@ pub(crate) fn glyph_pop_up_face(
             svg()
                 .flex_none()
                 .path(Icon::ChevronDown.path())
-                .size(px(POP_UP_CHEVRON_SIZE))
+                .size(px(GLYPH_POP_UP_CHEVRON_SIZE))
                 .text_color(colors.secondary_text),
         )
 }
@@ -178,17 +189,20 @@ pub(crate) fn switch(
     is_enabled: bool,
     colors: SettingsColors,
 ) -> Stateful<Div> {
+    let track_opacity = if is_enabled {
+        1.0
+    } else {
+        DISABLED_TRACK_OPACITY
+    };
     let track_colors = KnobToggleColors {
         label: colors.text,
-        track_on: colors.accent,
-        track_off: colors.switch_off,
+        track_on: colors.accent.opacity(track_opacity),
+        track_off: colors.switch_off.opacity(track_opacity),
         knob: gpui::white(),
     };
     knob_switch(id, label, is_on, SWITCH_FACE, track_colors)
         .flex_none()
-        .when(!is_enabled, |switch| {
-            switch.opacity(DISABLED_OPACITY).reads_as_disabled()
-        })
+        .when(!is_enabled, DisabledControl::reads_as_disabled)
 }
 
 /// The (i) beside a label: its help as a tooltip where the pointer rests, and
@@ -281,7 +295,7 @@ pub(crate) fn glyph_slot() -> AnyElement {
         .into_any_element()
 }
 
-/// A text field in a rounded box with a hairline, as AppKit's rounded field.
+/// A text field in AppKit's rounded box.
 pub(crate) fn field_box(
     field: &Entity<TextField>,
     is_monospaced: bool,
@@ -291,6 +305,7 @@ pub(crate) fn field_box(
 }
 
 /// What a field shows while it takes no typing: its text, else its prompt.
+/// AppKit draws it as any other.
 pub(crate) fn disabled_field_box(
     id: impl Into<ElementId>,
     label: String,
@@ -301,7 +316,7 @@ pub(crate) fn disabled_field_box(
 ) -> Stateful<Div> {
     let shown = match text.is_empty() {
         true => div()
-            .text_color(colors.faint_text)
+            .text_color(colors.placeholder)
             .child(placeholder.clone()),
         false => div().child(text.clone()),
     };
@@ -312,7 +327,6 @@ pub(crate) fn disabled_field_box(
         .aria_value(text)
         .aria_placeholder(placeholder)
         .reads_as_disabled()
-        .opacity(DISABLED_OPACITY)
         .child(shown.min_w_0().truncate())
 }
 
@@ -326,7 +340,14 @@ fn field_face(is_monospaced: bool, colors: SettingsColors) -> Div {
             .text_size(px(ROW_TEXT_SIZE))
             .line_height(px(ROW_LINE_HEIGHT)),
     };
-    face.flex_1()
+    let edge = div()
+        .absolute()
+        .inset(px(-FIELD_EDGE_WIDTH))
+        .rounded(px(FIELD_RADIUS + FIELD_EDGE_WIDTH))
+        .border(px(FIELD_EDGE_WIDTH))
+        .border_color(colors.field_edge);
+    face.relative()
+        .flex_1()
         .min_w_0()
         .h(px(FIELD_HEIGHT))
         .flex()
@@ -334,9 +355,8 @@ fn field_face(is_monospaced: bool, colors: SettingsColors) -> Div {
         .px(px(FIELD_SIDE_INSET))
         .rounded(px(FIELD_RADIUS))
         .bg(colors.field)
-        .border(px(HAIRLINE_THICKNESS))
-        .border_color(colors.outline)
         .text_color(colors.text)
+        .child(edge)
 }
 
 /// A whole number typed in a field, its unit's slot kept so fields line up.

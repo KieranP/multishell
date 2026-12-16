@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Axis, Context, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
-    IntoElement, MouseButton, ScrollEvent, SharedString, StyledText, Window, canvas, div,
+    IntoElement, MouseButton, ScrollEvent, SharedString, StyledText, Window, canvas, div, font,
     prelude::*, px, relative, transparent_black, uniform_list,
 };
 use multishell_core::model::review_comment::DiffSide;
@@ -242,10 +242,42 @@ pub(crate) struct RowsLook {
     pub(crate) font_family: SharedString,
     pub(crate) font_size: f32,
     pub(crate) row_height: f32,
+    /// How far below the row's middle a line's text sits.
+    pub(super) text_drop: f32,
     pub(crate) offset_x: f32,
     pub(crate) stepped: Option<Range<usize>>,
     /// The rows are worded only then, as each is built on every draw.
     pub(crate) is_screen_reader_on: bool,
+}
+
+impl RowsLook {
+    pub(crate) fn new(
+        theme: &Theme,
+        font_family: SharedString,
+        font_size: f32,
+        window: &Window,
+    ) -> RowsLook {
+        let row_height = row_height(font_size);
+        let text_system = window.text_system();
+        let font = text_system.resolve_font(&font(font_family.clone()));
+        let ascent = f32::from(text_system.ascent(font, px(font_size)));
+        let descent = f32::from(text_system.descent(font, px(font_size))).abs();
+        RowsLook {
+            colors: RowColors::of(theme),
+            font_family,
+            font_size,
+            row_height,
+            text_drop: text_drop(row_height, ascent + descent),
+            offset_x: 0.0,
+            stepped: None,
+            is_screen_reader_on: window.is_a11y_active(),
+        }
+    }
+}
+
+/// AppKit leaves a tall row's spare height above the line, where GPUI halves it.
+fn text_drop(row_height: f32, text_height: f32) -> f32 {
+    ((row_height - text_height) / 2.0).max(0.0)
 }
 
 impl FileTab {
@@ -629,7 +661,13 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> Div {
                         .flex_row()
                         .whitespace_nowrap()
                         .text_color(text_color)
-                        .child(div().flex_none().child(text))
+                        .child(
+                            // Dropped by a taller line, not moved, so its bands still fill the row.
+                            div()
+                                .flex_none()
+                                .line_height(px(look.row_height + 2.0 * look.text_drop))
+                                .child(text),
+                        )
                         .when(runs_past_end, |line| {
                             line.child(div().flex_1().h_full().bg(colors.selection))
                         }),
@@ -669,6 +707,8 @@ fn gutter(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> imp
         ))
         .child(
             div()
+                .relative()
+                .top(px(look.text_drop))
                 .flex_1()
                 .text_right()
                 .text_color(colors.line_number)
@@ -680,6 +720,8 @@ fn gutter(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> imp
         .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
         .child(
             div()
+                .relative()
+                .top(px(look.text_drop))
                 .flex_none()
                 .w(px(SIGN_WIDTH))
                 .pl(px(2.0))
@@ -735,6 +777,12 @@ pub(super) fn columns(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_spare_height_goes_above_its_text_and_a_tight_row_moves_none() {
+        assert_eq!(text_drop(17.0, 14.0), 1.5);
+        assert_eq!(text_drop(17.0, 18.0), 0.0);
+    }
 
     #[test]
     fn a_translucent_role_colour_keeps_its_alpha_over_opaque_text() {

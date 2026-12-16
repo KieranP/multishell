@@ -12,7 +12,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::diff_rows::LineCounts;
-use super::diff_view::{RowColors, RowsLook, row_height};
+use super::diff_view::{RowColors, RowsLook};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::{ImageCopies, ImageCopy, ImageSide};
@@ -132,13 +132,9 @@ impl FileTab {
         // A re-read or a saved scroll can leave the offset past a narrower file's text.
         self.offset_x = self.offset_x.clamp(0.0, furthest_offset_x);
         let look = RowsLook {
-            colors: RowColors::of(theme),
-            font_family: family,
-            font_size: size,
-            row_height: row_height(size),
             offset_x: self.offset_x,
             stepped,
-            is_screen_reader_on: window.is_a11y_active(),
+            ..RowsLook::new(theme, family, size, window)
         };
         self.rows_view(columns, look, furthest_offset_x, window, cx)
     }

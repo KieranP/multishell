@@ -58,6 +58,7 @@ icons! {
     Grid = "grid.svg",
     InfoCircle = "info-circle.svg",
     Lock = "lock.svg",
+    LockOutline = "lock-outline.svg",
     MagnifyingGlass = "magnifying-glass.svg",
     MarkClaude = "marks/claude.svg",
     MarkCodex = "marks/codex.svg",

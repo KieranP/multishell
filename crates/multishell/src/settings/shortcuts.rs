@@ -596,13 +596,13 @@ fn row(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(4.0))
+                .gap(px(7.5))
                 .text_size(px(super::form::CONTROL_TEXT_SIZE))
                 .text_color(colors.secondary_text)
                 .child(
                     svg()
-                        .path(Icon::Lock.path())
-                        .size(px(11.0))
+                        .path(Icon::LockOutline.path())
+                        .size(px(11.5))
                         .text_color(colors.secondary_text),
                 )
                 .child(read_text("fixed", t!("shortcuts-fixed")))

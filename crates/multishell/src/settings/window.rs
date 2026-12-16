@@ -624,8 +624,7 @@ impl SettingsView {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .flex()
-                    .justify_end()
+                    .text_ellipsis_start()
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(colors.secondary_text),
             )
