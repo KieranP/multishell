@@ -79,7 +79,8 @@ impl Screen {
             .set_default_cursor_blink(settings.cursor_blinks)?
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?
-            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
+            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?
+            .set_default_mode(Mode::GRAPHEME_CLUSTER, settings.joins_graphemes)?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
         let clipboard = clipboard::register(&mut terminal)?;
         let mut mouse = mouse::Encoder::new()?;
@@ -140,6 +141,10 @@ impl Screen {
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?
             .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
+        if settings.joins_graphemes != self.settings.joins_graphemes {
+            self.terminal
+                .set_default_mode(Mode::GRAPHEME_CLUSTER, settings.joins_graphemes)?;
+        }
         self.settings = settings.clone();
         self.set_colors(colors)
     }
@@ -186,6 +191,9 @@ impl Screen {
         action: key::Action,
         option_as_alt: OptionAsAlt,
     ) -> Result<Vec<u8>, Error> {
+        if self.settings.programs_may_lock_keyboard && self.mode(Mode::KAM) {
+            return Ok(Vec::new());
+        }
         // Syncing resets the encoder's Option setting, so it is set after.
         self.keys
             .set_options_from_terminal(&self.terminal)
@@ -259,6 +267,13 @@ impl Screen {
     /// (mode 1004).
     pub(crate) fn reports_focus(&self) -> bool {
         self.mode(Mode::FOCUS_EVENT)
+    }
+
+    /// The cursor's column and row on the program's screen.
+    pub(crate) fn cursor_wherever_scrolled(&self) -> Option<(u16, u16)> {
+        let column = self.terminal.cursor_x().ok()?;
+        let row = self.terminal.cursor_y().ok()?;
+        Some((column, row))
     }
 
     pub(crate) fn scroll(&mut self, scroll: ScrollViewport) {

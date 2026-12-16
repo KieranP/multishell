@@ -104,6 +104,15 @@ it reads. Newest at the bottom.
   pointer and the rectangle keys a crosshair, over any program, as those are
   what a drag would do. A shape GPUI has no cursor for, such as `wait`, leaves
   the one before it.
+- **A program holding the mouse starts with an arrow**, as in Ghostty, where a
+  click selects no text. Cost: one that then names the text pointer gets the
+  arrow too, the terminal library not telling that from naming none.
+- **A double click is as quick as System Settings says on a Mac**, unless
+  `click-repeat-interval` gives a time. Linux has no setting every desktop
+  shares, so there it is Ghostty's 500 ms.
+- **Mouse buttons past forward do nothing**, where Ghostty reports six more.
+  GPUI drops them before any view hears, and past it only an event monitor does,
+  as for the keys below.
 - **A click on a pane in a window not in front takes the keyboard too.** AppKit
   spends that click on bringing the window forward and never delivers it, so a
   split's other pane kept the keyboard.
@@ -136,10 +145,25 @@ it reads. Newest at the bottom.
 - **The right-hand Option key is told apart**, so `macos-option-as-alt = left`
   leaves the right one typing accents. One already down as the pane takes the
   keyboard counts as the left.
-- **An astral character an input method commits in two UTF-16 halves is joined
-  before it is sent**, as Ghostty's app does. The lead half commits as empty
-  text, and that empty commit let the key type its own character ahead of the
-  pair.
+- **An input method's window goes by the text it is composing**: under all of it,
+  or at the caret it asks for, counted in cells where Ghostty counts UTF-16
+  units and so stops halfway through Chinese. It goes by the cursor even where
+  the program hid it, as agents do to draw their own.
+- **Composed text takes the cursor's place in the row**, as in Ghostty, shown
+  over a hidden cursor too. At the right edge it moves left to fit, and of text
+  too long for the row the end shows.
+- **An emoji an input method commits in two UTF-16 halves is lost**, where
+  Ghostty's app joins them. GPUI reads the text as UTF-8, which has no halves,
+  and hands on an empty string for each, so nothing is left here to join.
+- **A joined emoji takes two cells, as Unicode says**, and not two for each of
+  its parts, unless `grapheme-width-method` is `legacy`. The terminal library
+  starts the other way. The host's copy of the screen and the app's are told the
+  same, or the program's idea of a column would not be the one drawn. Cost:
+  unlike in Ghostty, a change to the key reaches the panes open.
+- **Colours are told to a program as `osc-color-report-format` says**, by the
+  session's host rewriting the library's reply, which has no setting for it.
+- **`vt-kam-allowed` lets a program stop the keyboard** (ANSI mode 2). The
+  bound keys still work, and so does a paste.
 - **The runtime is built on first use**, so a copy that hands over at launch
   never starts one.
 - **Each pane's view holds the runtime**, so libghostty's app is freed after the

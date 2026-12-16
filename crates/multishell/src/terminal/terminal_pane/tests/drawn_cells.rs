@@ -7,12 +7,12 @@ const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
 const BLUE: Rgb = Rgb { r: 0, g: 0, b: 255 };
 const RED_TEXT: &str = "\x1b[38;2;255;0;0m";
 const BLUE_LINE: &str = "\x1b[58;2;0;0;255m";
-const HIDDEN_CURSOR: &str = "\x1b[?25l";
+pub(super) const HIDDEN_CURSOR: &str = "\x1b[?25l";
 
 /// Left, top, right and bottom in device pixels.
-type Edges = (f32, f32, f32, f32);
+pub(super) type Edges = (f32, f32, f32, f32);
 
-fn painted_in(pane: &mut PointedPane, color: Rgb) -> Vec<Edges> {
+pub(super) fn painted_in(pane: &mut PointedPane, color: Rgb) -> Vec<Edges> {
     pane.visual.update(|window, _| {
         window
             .painted_quads()
@@ -117,10 +117,43 @@ fn a_bar_cursor_is_drawn_over_the_character_it_touches_and_a_block_under_it() {
     assert_eq!(last_drawn("2"), RED);
 }
 
+#[test]
+fn a_link_over_a_program_holding_the_mouse_shows_the_hand_and_no_underline() {
+    let mut pane = PointedPane::printing(&format!("{HIDDEN_CURSOR}\x1b[38;2;0;0;255m{LINK_LINE}"));
+    let link_key = pane.link_key();
+    pane.hover(LINK_COLUMN, link_key);
+    assert_eq!(painted_in(&mut pane, BLUE).len(), 1);
+
+    pane.print("\x1b[?1000h");
+
+    assert!(pane.shows_hand());
+    assert!(painted_in(&mut pane, BLUE).is_empty());
+    let with_shift = Modifiers {
+        shift: true,
+        ..link_key
+    };
+    pane.hover(LINK_COLUMN, with_shift);
+    assert_eq!(painted_in(&mut pane, BLUE).len(), 1);
+}
+
 impl PointedPane {
-    fn cell_pixels(&mut self) -> (f32, f32) {
+    pub(super) fn cell_pixels(&mut self) -> (f32, f32) {
         let cell = self.pane_layout().cell;
         (cell.width * 2.0, cell.height * 2.0)
+    }
+
+    pub(super) fn grid_left_pixels(&mut self) -> f32 {
+        let layout = self.pane_layout();
+        (f32::from(layout.bounds.left()) + layout.insets.left) * 2.0
+    }
+
+    pub(super) fn columns(&mut self) -> u16 {
+        self.pane
+            .window
+            .update(&mut self.pane.cx, |pane, _, _| {
+                pane.screen.as_ref().unwrap().size().columns
+            })
+            .unwrap()
     }
 
     fn first_row_pixels(&mut self) -> f32 {

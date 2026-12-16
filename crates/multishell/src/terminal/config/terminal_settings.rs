@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::key::OptionAsAlt;
-use multishell_daemon::{DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules};
+use multishell_daemon::{ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules};
 
 use super::allow_list;
 use super::bold_color::BoldColor;
@@ -51,6 +51,12 @@ pub(crate) struct TerminalSettings {
     pub(crate) scrollback_bytes: Option<usize>,
     pub(crate) scrollback_lines: Option<usize>,
     pub(crate) image_storage_limit: u32,
+    /// `grapheme-width-method`: a joined emoji takes the cells Unicode gives
+    /// it, not those of its parts.
+    pub(crate) joins_graphemes: bool,
+    pub(crate) color_reports: ColorReports,
+    /// `vt-kam-allowed`: a program may stop the keyboard (ANSI mode 2).
+    pub(crate) programs_may_lock_keyboard: bool,
     pub(crate) copy_on_select: CopyOnSelect,
     pub(crate) clipboard_read: ClipboardAccess,
     pub(crate) clipboard_write: ClipboardAccess,
@@ -113,6 +119,9 @@ impl Default for TerminalSettings {
             scrollback_bytes: Some(DEFAULT_SCROLLBACK_BYTES),
             scrollback_lines: None,
             image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
+            joins_graphemes: true,
+            color_reports: ColorReports::default(),
+            programs_may_lock_keyboard: false,
             copy_on_select: CopyOnSelect::platform_default(),
             clipboard_read: ClipboardAccess::Ask,
             clipboard_write: ClipboardAccess::Allow,
@@ -169,6 +178,8 @@ impl TerminalSettings {
         TerminalRules {
             image_storage_limit: self.image_storage_limit,
             reads_named_images: is_on_this_machine,
+            joins_graphemes: self.joins_graphemes,
+            color_reports: self.color_reports,
         }
     }
 
@@ -224,6 +235,16 @@ impl TerminalSettings {
             "scrollback-limit" | "scrollback-limit-bytes" => set!(scrollback_bytes, limit(value)?),
             "scrollback-limit-lines" => set!(scrollback_lines, limit(value)?),
             "image-storage-limit" => set!(image_storage_limit, value.parse().ok()?),
+            "grapheme-width-method" => set!(
+                joins_graphemes,
+                match value {
+                    "unicode" => true,
+                    "legacy" => false,
+                    _ => return None,
+                }
+            ),
+            "osc-color-report-format" => set!(color_reports, color_reports(value)?),
+            "vt-kam-allowed" => set!(programs_may_lock_keyboard, parse_bool(value)?),
             "copy-on-select" => self.copy_on_select = CopyOnSelect::parse(value)?,
             "clipboard-read" => set!(clipboard_read, ClipboardAccess::parse(value)?),
             "clipboard-write" => set!(clipboard_write, ClipboardAccess::parse(value)?),
@@ -314,6 +335,15 @@ fn contrast_ratio(value: &str) -> Option<f32> {
         .ok()
         .filter(|n| n.is_finite())
         .map(|n| n.clamp(1.0, 21.0))
+}
+
+fn color_reports(value: &str) -> Option<ColorReports> {
+    match value {
+        "none" => Some(ColorReports::None),
+        "8-bit" => Some(ColorReports::EightBit),
+        "16-bit" => Some(ColorReports::SixteenBit),
+        _ => None,
+    }
 }
 
 fn option_as_alt(value: &str) -> Option<OptionAsAlt> {
@@ -471,6 +501,22 @@ mod tests {
     #[test]
     fn a_user_can_turn_off_secure_input_at_password_prompts() {
         assert!(!settings(&[("macos-auto-secure-input", "false")]).auto_secure_input);
+    }
+
+    #[test]
+    fn what_a_program_is_told_and_may_do_is_read_in_ghosttys_words() {
+        let read = settings(&[
+            ("grapheme-width-method", "legacy"),
+            ("osc-color-report-format", "8-bit"),
+            ("osc-color-report-format", "24-bit"),
+            ("vt-kam-allowed", "true"),
+        ]);
+        let told = read.told_to_programs(true);
+        assert!(!told.joins_graphemes && read.programs_may_lock_keyboard);
+        assert_eq!(told.color_reports, ColorReports::EightBit);
+        let defaults = TerminalSettings::default().told_to_programs(true);
+        assert!(defaults.joins_graphemes);
+        assert_eq!(defaults.color_reports, ColorReports::SixteenBit);
     }
 
     #[test]

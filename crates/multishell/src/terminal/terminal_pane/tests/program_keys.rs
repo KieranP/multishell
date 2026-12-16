@@ -1,5 +1,6 @@
 use gpui::{Capslock, KeyDownEvent, KeyUpEvent, Keystroke, ModifiersChangedEvent};
 
+use super::mouse_settings::configure;
 use super::*;
 
 const REPORT_ALL_KEYS: &str = "\x1b[>31u";
@@ -258,4 +259,29 @@ fn a_key_from_the_helper_goes_up_again_with_its_modifiers_around_it() {
     let heard = program.heard();
     let expected = "ESC[57442;5uESC[1;5:1AESC[1;5:3AESC[57442;1:3u";
     assert!(heard.contains(expected), "{heard}");
+}
+
+#[test]
+fn a_program_stops_the_keyboard_only_where_the_ghostty_file_lets_it() {
+    let heard_typing = |is_allowed: bool| {
+        let mut program = ListeningProgram::printing("");
+        configure(&mut program.pane, |settings| {
+            settings.programs_may_lock_keyboard = is_allowed;
+        });
+        program.pane.print("\x1b[2h");
+        program.pane.visual.simulate_keystrokes("a");
+        program.pane.visual.simulate_input("b");
+        program.pane.print("\x1b[2l");
+        program.pane.visual.simulate_keystrokes("c");
+        program.heard()
+    };
+
+    let refused = heard_typing(false);
+    let allowed = heard_typing(true);
+
+    assert!(refused.contains("abcthe end"), "{refused}");
+    assert!(
+        allowed.contains("cthe end") && !allowed.contains("ab"),
+        "{allowed}"
+    );
 }

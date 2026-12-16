@@ -23,13 +23,15 @@ fn text_and_keys_from_the_helper_reach_the_program_as_typed() {
     act(&mut pane, |pane, window, cx| {
         assert!(pane.type_from_helper("one", true, window, cx));
     });
-    session.echoed_through("one\r\none");
+    session.echoed_times(2, "one");
 
     act(&mut pane, |pane, window, cx| {
         assert!(pane.press_from_helper(&keys(&["T", "shift-2", "alt-b"]), window, cx));
         assert!(pane.paste_from_helper("end", cx));
     });
-    session.echoed_through("T@^[bend");
+    session.echoed_through("end");
+    let on_the_settled_screen = "T@^[bend";
+    session.echoed_through(on_the_settled_screen);
 }
 
 #[test]

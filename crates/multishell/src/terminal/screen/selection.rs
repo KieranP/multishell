@@ -10,6 +10,7 @@ use libghostty_vt::selection::{Adjustment, Selection};
 use libghostty_vt::terminal::ScrollViewport;
 
 use super::Screen;
+use crate::platform::double_click_interval;
 use crate::terminal::links::LinkCell;
 
 /// A pointer's cell, and its place in device pixels from the pane's top
@@ -31,9 +32,12 @@ impl GridPoint {
     }
 }
 
-/// Ghostty's default when `click-repeat-interval` is unset off a Mac; a Mac
-/// reads the system's, which GPUI does not expose.
+/// Ghostty's, where neither the user's file nor the system says.
 const DEFAULT_CLICK_REPEAT_INTERVAL: Duration = Duration::from_millis(500);
+
+fn repeat_interval(chosen: Option<Duration>, system: Option<Duration>) -> Duration {
+    chosen.or(system).unwrap_or(DEFAULT_CLICK_REPEAT_INTERVAL)
+}
 
 impl Screen {
     fn geometry(&self) -> Geometry {
@@ -46,9 +50,7 @@ impl Screen {
     }
 
     fn click_repeat_interval(&self) -> Duration {
-        self.settings
-            .click_repeat_interval
-            .unwrap_or(DEFAULT_CLICK_REPEAT_INTERVAL)
+        repeat_interval(self.settings.click_repeat_interval, double_click_interval())
     }
 
     /// Whether a click with Shift moves the selection's end: there is one, and
@@ -314,6 +316,14 @@ mod tests {
             x: (f64::from(column) + fraction_across) * 8.0,
             y: f64::from(row) * 16.0 + 8.0,
         }
+    }
+
+    #[test]
+    fn a_double_click_is_as_quick_as_the_users_file_says_then_the_system_then_ghostty() {
+        let [chosen, system] = [100, 900].map(Duration::from_millis);
+        assert_eq!(repeat_interval(Some(chosen), Some(system)), chosen);
+        assert_eq!(repeat_interval(None, Some(system)), system);
+        assert_eq!(repeat_interval(None, None), DEFAULT_CLICK_REPEAT_INTERVAL);
     }
 
     #[test]

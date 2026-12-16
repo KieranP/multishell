@@ -3,6 +3,7 @@
 //! what the shell says of itself through it.
 
 mod clearing;
+mod color_reports;
 
 use std::cell::Cell;
 use std::mem;
@@ -21,7 +22,7 @@ use libghostty_vt::report::{ColorScheme, SizeReportSize};
 
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
-use crate::protocol::{ClipboardRequest, SessionColors, TerminalRules, TerminalSize};
+use crate::protocol::{ClipboardRequest, ColorReports, SessionColors, TerminalRules, TerminalSize};
 
 pub(super) use clearing::{FORM_FEED, RESET};
 
@@ -47,6 +48,7 @@ struct Answers {
     size: SizeReportSize,
     /// `None` until the app says, and then no program is told any.
     color_scheme: Option<ColorScheme>,
+    color_reports: ColorReports,
     events: Vec<ScreenEvent>,
     clipboard: Option<ClipboardQuestion>,
     /// Shared, as libghostty writes a refusal from inside the call that makes it.
@@ -80,7 +82,8 @@ impl effect::OnPtyWrite for Answers {
             let question = self.clipboard.get_or_insert_default();
             question.refusal.extend_from_slice(data);
         } else {
-            self.replies.extend_from_slice(data);
+            let told = color_reports::told(data, self.color_reports);
+            self.replies.extend_from_slice(&told);
         }
     }
 }
@@ -216,6 +219,7 @@ fn blocked_reason(kind: ProgramStatusKind) -> Option<BlockedReason> {
 pub(super) struct Screen {
     terminal: Terminal<'static>,
     size: TerminalSize,
+    joins_graphemes: bool,
 }
 
 impl Screen {
@@ -226,6 +230,7 @@ impl Screen {
                 replies: Vec::new(),
                 size: report_size(size),
                 color_scheme: None,
+                color_reports: ColorReports::default(),
                 events: Vec::new(),
                 clipboard: None,
                 is_refusing: Rc::default(),
@@ -240,7 +245,11 @@ impl Screen {
             .with_on_clipboard_read()?
             .with_on_clipboard_write()?
             .with_on_color_scheme()?;
-        let mut screen = Screen { terminal, size };
+        let mut screen = Screen {
+            terminal,
+            size,
+            joins_graphemes: false,
+        };
         screen.resize(size)?;
         Ok(screen)
     }
@@ -307,6 +316,15 @@ impl Screen {
     pub(super) fn set_rules(&mut self, rules: &TerminalRules) -> Result<(), Error> {
         self.terminal
             .set_kitty_image_storage_limit(Some(rules.image_storage_limit.into()))?;
+        // Only as it changes, since setting the default drops a program's own choice.
+        if rules.joins_graphemes != self.joins_graphemes {
+            self.terminal
+                .set_default_mode(Mode::GRAPHEME_CLUSTER, rules.joins_graphemes)?;
+            self.joins_graphemes = rules.joins_graphemes;
+        }
+        if let Some(answers) = self.answers() {
+            answers.color_reports = rules.color_reports;
+        }
         Ok(())
     }
 
@@ -596,6 +614,42 @@ mod tests {
             b"\x1b]4;0;rgb:aaaa/bbbb/cccc\x07"
         );
         assert_eq!(screen.write(b"\x1b[?996n"), b"\x1b[?997;2n");
+    }
+
+    #[test]
+    fn a_program_asking_where_the_cursor_is_is_told_a_joined_emoji_took_two_cells() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.set_rules(&TerminalRules::default()).unwrap();
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\x1b[6n";
+        assert_eq!(screen.write(family.as_bytes()), b"\x1b[1;3R");
+    }
+
+    #[test]
+    fn a_program_is_told_colours_in_the_bits_the_rules_give_or_not_at_all() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.set_colors(&colors(false)).unwrap();
+        let mut told = |color_reports| {
+            let rules = TerminalRules {
+                color_reports,
+                ..TerminalRules::default()
+            };
+            screen.set_rules(&rules).unwrap();
+            String::from_utf8(screen.write(b"\x1b]11;?\x07\x1b[5n")).unwrap()
+        };
+        assert_eq!(
+            told(ColorReports::EightBit),
+            "\x1b]11;rgb:10/20/30\x07\x1b[0n"
+        );
+        assert_eq!(told(ColorReports::None), "\x1b[0n");
+    }
+
+    #[test]
+    fn a_program_that_turned_joined_emoji_off_keeps_that_as_the_rules_are_sent_again() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.set_rules(&TerminalRules::default()).unwrap();
+        screen.write(b"\x1b[?2027l");
+        screen.set_rules(&TerminalRules::default()).unwrap();
+        assert_eq!(screen.write(b"\x1b[?2027$p"), b"\x1b[?2027;2$y");
     }
 
     #[test]

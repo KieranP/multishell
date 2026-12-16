@@ -3,6 +3,7 @@
 
 mod active_keybinds;
 mod cell_sprites;
+mod composed_text;
 mod config;
 mod cursor_blink;
 #[cfg(test)]

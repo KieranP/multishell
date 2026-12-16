@@ -1,5 +1,5 @@
 //! Lays the grid out, resizing the session to fit, and paints backgrounds,
-//! text, the cursor, then what an input method is composing.
+//! text, then the cursor.
 
 mod grid_painter;
 mod image_painter;
@@ -9,13 +9,12 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, CursorStyle, DispatchPhase, ElementInputHandler, Entity, Font,
-    Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TextAlign,
-    TextRun, TransformationMatrix, Window, canvas, fill, outline, point, prelude::*, px, size,
+    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Font, Hitbox,
+    HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TransformationMatrix,
+    Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::render::ImageLayer;
-use libghostty_vt::style::Underline;
 use multishell_daemon::TerminalSize;
 
 use self::grid_painter::GridPainter;
@@ -24,6 +23,7 @@ use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
 use crate::icons::Icon;
 use crate::terminal::cell_sprites::CellSprites;
+use crate::terminal::composed_text::show_composed;
 use crate::terminal::cursor_blink::shows_cursor;
 use crate::terminal::font_lines::font_lines;
 use crate::terminal::frame::{Frame, FrameCursorShape};
@@ -32,8 +32,9 @@ use crate::terminal::grid_geometry::{
 };
 use crate::terminal::line_metrics::LineMetrics;
 use crate::terminal::links::underline;
+use crate::terminal::pointer_style::link_look;
 use crate::terminal::row_layout::{CursorLines, CursorRect, background_spans, cursor_rect};
-use crate::terminal::row_lines::{LineKind, LineSpan, single_underline_top};
+use crate::terminal::row_lines::single_underline_top;
 use crate::terminal::screen::show_highlights;
 
 /// Ghostty's bar, underline and hollow cursors are one device pixel thick.
@@ -59,18 +60,8 @@ struct PaintState {
     faint_opacity: f32,
     is_focused: bool,
     font_size: Pixels,
-    preedit: Option<Preedit>,
     lines: LineMetrics,
     sprites: Rc<RefCell<CellSprites>>,
-}
-
-/// Text an input method is composing, drawn from the cursor's cell.
-struct Preedit {
-    text: String,
-    column: u16,
-    row: u16,
-    foreground: Rgb,
-    background: Rgb,
 }
 
 pub(super) fn grid(pane: Entity<TerminalPane>) -> impl IntoElement {
@@ -128,14 +119,22 @@ fn show_link(
 ) {
     let is_hovered = hitbox.should_handle_scroll(window);
     let held = window.modifiers();
-    let (link, pointer) = pane.update(cx, |pane, cx| {
+    let (link, pointer, program_hears_click) = pane.update(cx, |pane, cx| {
         let link = pane.link_to_show(is_hovered, window, cx);
-        (link, pane.pointer_to_show(held))
+        (
+            link,
+            pane.pointer_to_show(held),
+            pane.program_hears_click(held),
+        )
     });
-    window.set_cursor_style(pointer, hitbox);
-    if let Some(link) = link {
+    let Some(link) = link else {
+        window.set_cursor_style(pointer, hitbox);
+        return;
+    };
+    let look = link_look(program_hears_click, pointer);
+    window.set_cursor_style(look.pointer, hitbox);
+    if look.is_underlined {
         underline(frame, &link.cells);
-        window.set_cursor_style(CursorStyle::PointingHand, hitbox);
     }
 }
 
@@ -224,18 +223,9 @@ fn prepaint(
         let highlights = screen.find_highlights();
         let mut frame = screen.frame().clone();
         show_highlights(&mut frame, &highlights, &pane.colors.search);
-        let preedit = pane
-            .keyboard
-            .preedit
-            .clone()
-            .zip(frame.cursor)
-            .map(|(text, cursor)| Preedit {
-                text,
-                column: cursor.column,
-                row: cursor.row,
-                foreground: pane.colors.foreground,
-                background: pane.colors.background,
-            });
+        if let Some(composed) = &pane.keyboard.preedit {
+            show_composed(&mut frame, composed, pane.colors.foreground);
+        }
         frame.cursor = frame
             .cursor
             .filter(|cursor| shows_cursor(is_focused, cursor.blinks, is_lit));
@@ -247,7 +237,6 @@ fn prepaint(
             faint_opacity: pane.settings.faint_opacity,
             is_focused,
             font_size,
-            preedit,
             lines,
             sprites,
         })
@@ -332,10 +321,6 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         paint_lock(cursor_bounds(grid_origin, rect), cursor.color, window, cx);
     }
     paint_images(state, ImageLayer::AboveText, grid_origin, window);
-    if let Some(preedit) = &state.preedit {
-        let origin = cell_origin(f32::from(preedit.column), f32::from(preedit.row));
-        paint_preedit(&mut painter, preedit, origin, window, cx);
-    }
 }
 
 /// Drawn as an icon, the glyph Ghostty uses being in no font this app ships.
@@ -347,49 +332,6 @@ fn paint_lock(cell: Bounds<Pixels>, color: Rgb, window: &mut Window, cx: &App) {
     if let Err(error) = window.paint_svg(bounds, path, None, unmoved, hsla(color), cx) {
         log_error("painting the cursor of a password prompt", &error);
     }
-}
-
-/// Ghostty draws composing text over the grid in the default foreground,
-/// underlined.
-fn paint_preedit(
-    painter: &mut GridPainter,
-    preedit: &Preedit,
-    origin: Point<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let state = painter.state;
-    let cell = state.layout.cell;
-    let color = hsla(preedit.foreground);
-    let run = TextRun {
-        len: preedit.text.len(),
-        font: state.font.clone(),
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let line =
-        window
-            .text_system()
-            .shape_line(preedit.text.clone().into(), state.font_size, &[run], None);
-    let width = f32::from(line.width);
-    window.paint_quad(fill(
-        Bounds::new(origin, size(px(width), px(cell.height))),
-        hsla(preedit.background),
-    ));
-    let painted = line.paint(origin, px(cell.height), TextAlign::Left, None, window, cx);
-    if let Err(error) = painted {
-        log_error("painting composed text", &error);
-    }
-    let underline = LineSpan {
-        column: preedit.column,
-        cells: (width / cell.width).round().max(1.0) as u16,
-        kind: LineKind::Underline(Underline::Single),
-        color: preedit.foreground,
-        is_faint: false,
-    };
-    painter.paint_line(preedit.row, &underline, color, window, cx);
 }
 
 fn cursor_bounds(grid_origin: Point<Pixels>, rect: CursorRect) -> Bounds<Pixels> {

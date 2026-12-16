@@ -23,6 +23,26 @@ pub(crate) fn style_for_keys(held: Modifiers, program_tracks_mouse: bool) -> Opt
     }
 }
 
+/// How a link under the pointer is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LinkLook {
+    pub(crate) is_underlined: bool,
+    pub(crate) pointer: CursorStyle,
+}
+
+/// A program hearing the click keeps its own text and any pointer it chose,
+/// so there the hand goes only over the arrow it has by default.
+pub(crate) fn link_look(program_hears_click: bool, pointer: CursorStyle) -> LinkLook {
+    let keeps_pointer = program_hears_click && pointer != CursorStyle::Arrow;
+    LinkLook {
+        is_underlined: !program_hears_click,
+        pointer: match keeps_pointer {
+            true => pointer,
+            false => CursorStyle::PointingHand,
+        },
+    }
+}
+
 /// `None` for a shape GPUI has no cursor for, which leaves the one before it.
 pub(crate) fn style_for_shape(shape: Shape) -> Option<CursorStyle> {
     Some(match shape {
@@ -63,5 +83,22 @@ mod tests {
         assert_eq!(style_for_keys(alt, true), None);
         let over_program = style_for_keys(with_shift, true);
         assert_eq!(over_program, Some(CursorStyle::Crosshair));
+    }
+
+    #[test]
+    fn a_link_is_underlined_under_a_hand_but_over_a_program_only_turns_its_arrow_to_one() {
+        let look = |program_hears_click, pointer| {
+            let look = link_look(program_hears_click, pointer);
+            (look.is_underlined, look.pointer)
+        };
+        assert_eq!(
+            look(false, CursorStyle::IBeam),
+            (true, CursorStyle::PointingHand)
+        );
+        assert_eq!(
+            look(true, CursorStyle::Arrow),
+            (false, CursorStyle::PointingHand)
+        );
+        assert_eq!(look(true, CursorStyle::IBeam), (false, CursorStyle::IBeam));
     }
 }

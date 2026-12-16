@@ -73,8 +73,18 @@ impl Screen {
             let _clean_already = snapshot.clean();
         }
         image_reader.update(terminal, &snapshot, &mut frame.images);
-        frame.cursor = snapshot.cursor().ok().and_then(|cursor| {
-            let place = cursor.viewport?;
+        let cursor = snapshot.cursor().ok();
+        let place = cursor.as_ref().and_then(|cursor| cursor.viewport);
+        frame.cursor_cell = place.map(|place| {
+            let column = match place.at_wide_tail {
+                true => place.x.saturating_sub(1),
+                false => place.x,
+            };
+            (column, place.y)
+        });
+        frame.cursor = cursor.and_then(|cursor| {
+            let place = place?;
+            let (column, row) = frame.cursor_cell?;
             if !cursor.visible && !*is_at_password_prompt {
                 return None;
             }
@@ -90,12 +100,8 @@ impl Screen {
                 .get(usize::from(place.y))
                 .and_then(|row| row.cells.get(usize::from(place.x)));
             Some(FrameCursor {
-                column: if place.at_wide_tail {
-                    place.x.saturating_sub(1)
-                } else {
-                    place.x
-                },
-                row: place.y,
+                column,
+                row,
                 shape,
                 blinks: cursor.blinking && !*is_at_password_prompt,
                 is_wide: place.at_wide_tail
@@ -281,6 +287,14 @@ mod tests {
 
         screen.set_at_password_prompt(false);
         assert!(screen.frame().cursor.is_none());
+    }
+
+    #[test]
+    fn a_joined_emoji_takes_the_two_cells_unicode_gives_it() {
+        let mut screen = screen_of(10, 2, &TerminalSettings::default());
+        screen.write("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x".as_bytes());
+        let row = screen.frame().rows[0].clone();
+        assert_eq!(row.cell_text(&row.cells[2]), "x");
     }
 
     #[test]

@@ -73,6 +73,32 @@ fn the_pointer_over_a_pane_is_the_one_its_program_names() {
 }
 
 #[test]
+fn a_program_holding_the_mouse_is_given_an_arrow_until_it_names_a_pointer() {
+    let mut pane = PointedPane::printing(WORDS);
+    pane.hover(FIRST_WORD, Modifiers::none());
+
+    pane.print("\x1b[?1000h");
+    assert_eq!(pointer(&mut pane), "Arrow");
+
+    pane.print("\x1b]22;crosshair\x1b\\");
+    assert_eq!(pointer(&mut pane), "Crosshair");
+
+    pane.print("\x1b]22;\x1b\\\x1b[?1000l");
+    assert_eq!(pointer(&mut pane), "IBeam");
+}
+
+#[test]
+fn a_pointer_a_program_named_stays_over_a_link_while_it_holds_the_mouse() {
+    let mut pane = PointedPane::printing(LINK_LINE);
+    pane.print("\x1b[?1000h\x1b]22;crosshair\x1b\\");
+    let link_key = pane.link_key();
+
+    pane.hover(LINK_COLUMN, link_key);
+
+    assert_eq!(pointer(&mut pane), "Crosshair");
+}
+
+#[test]
 fn a_pointer_this_platform_has_no_cursor_for_leaves_the_one_before_it() {
     let mut pane = PointedPane::printing(WORDS);
     pane.hover(FIRST_WORD, Modifiers::none());

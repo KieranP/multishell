@@ -55,12 +55,12 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
-| `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
-| `step-12`        | 18d, Debug Info, in progress; then 18e and 18f               |
-| `parity`         | 22e's notifications, in progress                             |
+| `rendered-pages` | drawing 12h, in progress                                     |
+| `step-12`        | 18d's tables, done and to merge; then 18e and 18f            |
+| `parity`         | 22e's notifications, done and to merge                       |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
-| `files-parity`   | paused, nothing uncommitted; next, 22e's file tabs           |
-| `step-2`         | 22e's panes and switcher, in progress                        |
+| `files-parity`   | 22e's file tabs, in progress                                 |
+| `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 
