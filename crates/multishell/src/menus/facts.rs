@@ -5,6 +5,7 @@ use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 
 use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
+use crate::clipboard::has_nothing_to_paste;
 use crate::debug_tools::are_debug_tools_on;
 use crate::files_panel::{PanelPage, saved_page};
 use crate::project_actions::{OfferedAction, actions_of, can_run_actions_in};
@@ -19,6 +20,7 @@ pub(crate) struct MenuFacts {
     pub(crate) actions: Vec<Vec<OfferedAction>>,
     pub(crate) are_debug_tools_on: bool,
     pub(crate) can_run_actions: bool,
+    pub(crate) has_nothing_to_paste: bool,
     pub(crate) has_project: bool,
     pub(crate) has_worktree_in_view: bool,
     /// A sheet holds the window, so nothing under it acts.
@@ -54,6 +56,7 @@ impl MenuFacts {
     pub(super) fn without_window(cx: &App) -> MenuFacts {
         MenuFacts {
             are_debug_tools_on: are_debug_tools_on(cx),
+            has_nothing_to_paste: has_nothing_to_paste(cx),
             shortcuts: shortcuts_in_force(cx),
             ..MenuFacts::default()
         }
@@ -68,6 +71,7 @@ impl MenuFacts {
                 .unwrap_or_default(),
             are_debug_tools_on: are_debug_tools_on(cx),
             can_run_actions: selected.is_some_and(|it| can_run_actions_in(it, cx)),
+            has_nothing_to_paste: has_nothing_to_paste(cx),
             has_project: saved.is_some_and(|it| !it.projects.is_empty()),
             has_worktree_in_view: worktree_in_view(cx).is_some(),
             is_sheet_up: workspace.is_sheet_up(),
@@ -92,6 +96,9 @@ pub(super) fn can_act(command: &MenuCommand, facts: &MenuFacts) -> bool {
         MenuCommand::RunAction(_) => return facts.can_run_actions && !facts.is_sheet_up,
         _ => return true,
     };
+    if *shortcut == Paste {
+        return !facts.has_nothing_to_paste;
+    }
     if command.is_for_keyboard_holder() {
         return true;
     }

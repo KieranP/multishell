@@ -128,10 +128,18 @@ impl Daemon {
         if let Some(stand_in) = stand_in {
             return ToolSource::StandIn(stand_in);
         }
-        ToolSource::LoginShell(Arc::new(match self.finds_tools_through_login_shell {
-            true => LoginEnvironment::of_this_host().await.clone(),
-            false => environment_finding_no_tool(),
-        }))
+        ToolSource::LoginShell(match self.finds_tools_through_login_shell {
+            true => LoginEnvironment::of_this_host().await,
+            false => Arc::new(environment_finding_no_tool()),
+        })
+    }
+
+    /// Answered once the shell has, so what is looked for next is looked for on
+    /// its PATH. Never the account's shell in a test.
+    pub(crate) async fn ask_login_shell_again(&self) {
+        if self.finds_tools_through_login_shell {
+            LoginEnvironment::ask_this_host_again().await;
+        }
     }
 
     /// Where the sessions' hooks report, while it is served.

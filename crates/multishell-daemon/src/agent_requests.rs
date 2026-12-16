@@ -17,9 +17,8 @@ pub(crate) fn answer_later(
 ) -> Option<Answering> {
     let answering: Answering = match body {
         RequestBody::FindAgents => Box::pin(async {
-            Ok(ReplyBody::Agents(host_agents(
-                LoginEnvironment::of_this_host().await,
-            )))
+            let login = LoginEnvironment::of_this_host().await;
+            Ok(ReplyBody::Agents(host_agents(&login)))
         }),
         RequestBody::AutoRename { operation, run } => {
             let (operation, run, operations) = (*operation, run.clone(), operations.clone());
@@ -29,7 +28,7 @@ pub(crate) fn answer_later(
                 let renamed = match git().await {
                     Ok(git) => {
                         let environment = LoginEnvironment::of_this_host().await;
-                        auto_rename(&git, &run, environment, RUN_BOUND, stopped)
+                        auto_rename(&git, &run, &environment, RUN_BOUND, stopped)
                             .await
                             .map(ReplyBody::Renamed)
                             .ok_or(RequestFailure::Stopped)

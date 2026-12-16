@@ -24,7 +24,7 @@ use crate::tabs::OpenPanes;
 use crate::words::t;
 use crate::workspace::{alert_in_main_window, workspace_window};
 use crate::workspace_state::{change, saved_workspace};
-use crate::worktrees::{display_name, folder_refusal, is_being_written, stage_of};
+use crate::worktrees::{display_name, folder_refusal, stage_of};
 pub(crate) use editing::{remove_action, rename_action};
 use offered::actions_in_force;
 pub(crate) use offered::{OfferedAction, OfferedActions};
@@ -67,7 +67,7 @@ pub(crate) fn can_run_actions_in(worktree: &WorktreeId, cx: &App) -> bool {
 }
 
 fn is_busy(worktree: &WorktreeId, cx: &App) -> bool {
-    stage_of(worktree, cx).is_some() || is_being_written(worktree, cx)
+    stage_of(worktree, cx).is_some()
 }
 
 /// The user's pick, asked about where something still runs in the action's tab.

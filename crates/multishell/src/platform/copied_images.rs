@@ -43,6 +43,21 @@ pub(crate) fn copied_images(item: Option<&ClipboardItem>) -> Option<CopiedImages
     })
 }
 
+#[cfg(target_os = "macos")]
+const FORMATS_KEPT: [(&str, ImageFormat); 4] = [
+    ("public.png", ImageFormat::Png),
+    ("public.jpeg", ImageFormat::Jpeg),
+    ("com.compuserve.gif", ImageFormat::Gif),
+    ("org.webmproject.webp", ImageFormat::Webp),
+];
+#[cfg(target_os = "macos")]
+const TIFF: &str = "public.tiff";
+
+#[cfg(target_os = "macos")]
+pub(super) fn image_types() -> impl Iterator<Item = &'static str> {
+    FORMATS_KEPT.iter().map(|(name, _)| *name).chain([TIFF])
+}
+
 /// In the first format the item names that is kept as it came, else as TIFF.
 #[cfg(target_os = "macos")]
 fn image_of(item: &NSPasteboardItem) -> Option<Image> {
@@ -54,16 +69,10 @@ fn image_of(item: &NSPasteboardItem) -> Option<Image> {
         .iter()
         .find_map(|name| {
             let name = name.to_string();
-            let format = match name.as_str() {
-                "public.png" => ImageFormat::Png,
-                "public.jpeg" => ImageFormat::Jpeg,
-                "com.compuserve.gif" => ImageFormat::Gif,
-                "org.webmproject.webp" => ImageFormat::Webp,
-                _ => return None,
-            };
-            read(&name, format)
+            let (_, format) = FORMATS_KEPT.iter().find(|(kept, _)| *kept == name)?;
+            read(&name, *format)
         })
-        .or_else(|| read("public.tiff", ImageFormat::Tiff))
+        .or_else(|| read(TIFF, ImageFormat::Tiff))
 }
 
 #[cfg(all(test, target_os = "macos"))]

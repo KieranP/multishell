@@ -195,7 +195,7 @@ pub(crate) async fn run_with_variables(
 ) -> io::Result<ProgramOutput> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let mut environment = git_environment(login_variables());
+    let mut environment = git_environment(&login_variables());
     environment.extend(
         variables
             .iter()
@@ -220,7 +220,7 @@ pub(crate) async fn run_unless_stopped(
 ) -> io::Result<Option<ProgramOutput>> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let environment = git_environment(login_variables());
+    let environment = git_environment(&login_variables());
     let launch = git_launch(git, directory, &arguments, &environment, &removed);
     let (program, child) = CapturedProgram::start(&launch)?;
     let pid = child.pid;
@@ -257,7 +257,7 @@ pub(crate) async fn stream_unless_stopped(
 ) -> io::Result<StreamEnd> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let mut environment = git_environment(login_variables());
+    let mut environment = git_environment(&login_variables());
     environment.push(("LC_ALL".to_owned(), locale.to_owned()));
     let launch = git_launch(git, directory, &arguments, &environment, &removed);
     let (mut program, child) = StreamedProgram::start(&launch)?;

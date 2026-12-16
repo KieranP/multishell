@@ -193,17 +193,14 @@ impl TerminalPane {
         let pane = cx.entity_id();
         let subscriptions = [
             cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
-                pane.update_seen(window, cx);
                 pane.follow_focus(pane.is_focused(window), window, cx);
                 cx.emit(TerminalPaneEvent::Focused);
             }),
             cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
-                pane.update_seen(window, cx);
                 // A pane taken off the window while focused still reads as focused.
                 pane.follow_focus(false, window, cx);
             }),
             cx.observe_window_activation(window, |pane, window, cx| {
-                pane.update_seen(window, cx);
                 pane.follow_focus(pane.is_focused(window), window, cx);
                 if window.is_window_active() {
                     queue_settings_reread(cx);
@@ -416,11 +413,8 @@ impl TerminalPane {
         Some(self.client.as_ref()?.report(report))
     }
 
-    /// Typing in its find bar is looking at the pane too.
-    fn update_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let has_keyboard =
-            self.focus_handle.is_focused(window) || self.is_find_field_focused(window, cx);
-        let is_seen = has_keyboard && window.is_window_active();
+    /// The workspace says which pane is looked at, wherever the keyboard is.
+    pub(crate) fn set_seen(&mut self, is_seen: bool, cx: &App) {
         if is_seen != self.is_seen {
             self.is_seen = is_seen;
             self.send_seen(cx);
@@ -859,6 +853,7 @@ impl Render for TerminalPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let find_bar = self.find_bar(cx);
         let file_drop_target = self.file_drop_target(cx);
+        let has_selection = self.screen.as_ref().is_some_and(Screen::has_selection);
         let terminal = div()
             .id("terminal-pane")
             .debug_selector(|| PANE_SELECTOR.to_owned())
@@ -882,9 +877,13 @@ impl Render for TerminalPane {
             )
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
-            .on_action(cx.listener(|pane, _: &text_field::Copy, _, cx| {
-                pane.copy_selection(cx);
-            }))
+            // Listened for only with something to copy, or the menu's Copy would
+            // not grey and the keys never reach the program.
+            .when(has_selection, |terminal| {
+                terminal.on_action(cx.listener(|pane, _: &text_field::Copy, _, cx| {
+                    pane.copy_selection(cx);
+                }))
+            })
             .on_action(cx.listener(|pane, _: &text_field::Paste, _, cx| {
                 pane.paste_from_clipboard(InputSource::User, cx);
             }))

@@ -4,11 +4,11 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 use crate::bounded_run::{BoundedEnd, run_bounded};
 use crate::executable::find_executable;
@@ -27,7 +27,15 @@ const XCODE_SELECT_LINK: &str = "/var/db/xcode_select_link";
 
 static FINDS_THROUGH_LOGIN_SHELL: AtomicBool = AtomicBool::new(false);
 /// Set with the git found, so every run of it has them.
-static LOGIN_VARIABLES: OnceLock<Vec<(String, String)>> = OnceLock::new();
+static LOGIN_VARIABLES: RwLock<Option<Variables>> = RwLock::new(None);
+
+type Variables = Arc<Vec<(String, String)>>;
+
+struct FoundGit {
+    git: Option<PathBuf>,
+    /// The answer it was found on; another has git looked for again.
+    login: Arc<LoginEnvironment>,
+}
 
 /// A daemon serving the app finds git as a terminal on its host would; one
 /// under test keeps to its own PATH and never starts the account's shell.
@@ -35,38 +43,52 @@ pub(crate) fn find_git_through_login_shell() {
     FINDS_THROUGH_LOGIN_SHELL.store(true, Ordering::Relaxed);
 }
 
-/// Found once a daemon, as the login environment is captured once.
+/// Found once for each answer of the login shell.
 pub(crate) async fn git_executable() -> Option<PathBuf> {
     if !FINDS_THROUGH_LOGIN_SHELL.load(Ordering::Relaxed) {
         return git_on_path();
     }
-    static FOUND: OnceCell<Option<PathBuf>> = OnceCell::const_new();
-    FOUND
-        .get_or_init(|| async {
-            let login = LoginEnvironment::of_this_host().await;
-            let variables = login.variables.iter();
-            let _set_once =
-                LOGIN_VARIABLES.set(variables.map(|(k, v)| (k.clone(), v.clone())).collect());
-            let search_path = login
-                .path()
-                .map(OsString::from)
-                .or_else(|| std::env::var_os("PATH"))?;
-            resolve_git(
-                &search_path,
-                selected_developer_directory().as_deref(),
-                Path::new(APPLE_SHIM),
-                Path::new(XCRUN),
-            )
-            .await
-        })
-        .await
-        .clone()
+    static FOUND: Mutex<Option<FoundGit>> = Mutex::const_new(None);
+    let login = LoginEnvironment::of_this_host().await;
+    let mut last = FOUND.lock().await;
+    if let Some(found) = last.as_ref().filter(|it| Arc::ptr_eq(&it.login, &login)) {
+        return found.git.clone();
+    }
+    let git = git_on_login_path(&login).await;
+    let variables = login.variables.iter();
+    let variables = variables.map(|(name, value)| (name.clone(), value.clone()));
+    *LOGIN_VARIABLES
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(variables.collect()));
+    *last = Some(FoundGit {
+        git: git.clone(),
+        login,
+    });
+    git
+}
+
+async fn git_on_login_path(login: &LoginEnvironment) -> Option<PathBuf> {
+    let search_path = login
+        .path()
+        .map(OsString::from)
+        .or_else(|| std::env::var_os("PATH"))?;
+    resolve_git(
+        &search_path,
+        selected_developer_directory().as_deref(),
+        Path::new(APPLE_SHIM),
+        Path::new(XCRUN),
+    )
+    .await
 }
 
 /// The login shell's environment the git found runs with; none for a daemon
 /// keeping to its own.
-pub(super) fn login_variables() -> &'static [(String, String)] {
-    LOGIN_VARIABLES.get().map_or(&[], Vec::as_slice)
+pub(super) fn login_variables() -> Variables {
+    LOGIN_VARIABLES
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
 }
 
 /// git from the daemon's own PATH.

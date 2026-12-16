@@ -179,6 +179,9 @@ hold, and the chip that shows them. Newest at the bottom.
   key** and shows on no chip, there being no pane to hang one on.
 - **Hovering the chip lists them, name and time**, in a popover; nothing else
   grows, so a large fan-out costs the sidebar no rows and the board no height.
+  It is up at once and stays 250 ms after the pointer leaves the chip and the
+  list, long enough to cross from one to the other. GPUI's own hoverable tooltip
+  hides after a fixed 500 ms and stands at the pointer, so the popover is ours.
 - **Chosen over rows under the tab**, with which a fan-out would push the next
   project off screen, and over cards of their own, which broke one card per
   pane.

@@ -1,4 +1,4 @@
-//! The shells a host offers for new tabs: those `/etc/shells` lists, then the
+//! The shells a host offers for new tabs: those `/etc/shells` lists and the
 //! usual ones on its login shell's PATH.
 
 use std::ffi::OsStr;
@@ -16,7 +16,7 @@ pub struct HostShells {
     #[serde(with = "crate::protocol::wire_path")]
     pub login_shell: PathBuf,
     pub is_login_shell_installed: bool,
-    /// Each executable once, `/etc/shells`' order first.
+    /// Each executable once, by its name and then its path.
     pub found: Vec<String>,
 }
 
@@ -26,7 +26,6 @@ pub(crate) fn listed_shells() -> String {
 }
 
 pub(crate) fn host_shells(environment: &LoginEnvironment, listed: &str) -> HostShells {
-    let mut found: Vec<String> = Vec::new();
     let in_the_list = listed
         .lines()
         .map(str::trim)
@@ -37,12 +36,13 @@ pub(crate) fn host_shells(environment: &LoginEnvironment, listed: &str) -> HostS
         let path = environment.path()?;
         find_executable(name, OsStr::new(path))
     });
-    for shell in in_the_list.chain(on_the_path) {
-        let shell = shell.display().to_string();
-        if !found.contains(&shell) {
-            found.push(shell);
-        }
-    }
+    let mut found: Vec<String> = in_the_list
+        .chain(on_the_path)
+        .map(|shell| shell.display().to_string())
+        .collect();
+    let name = |shell: &String| shell.rsplit('/').next().map(str::to_owned);
+    found.sort_by_cached_key(|shell| (name(shell), shell.clone()));
+    found.dedup();
     HostShells {
         is_login_shell_installed: is_installed(&environment.shell, environment),
         login_shell: environment.shell.clone(),
@@ -78,20 +78,23 @@ mod tests {
     }
 
     #[test]
-    fn the_listed_shells_come_first_then_those_on_the_login_path_each_once() {
-        let bin = scratch_dir("shells-bin");
-        let script = |name: &str| {
-            let path = bin.path().join(name);
+    fn listed_shells_and_those_on_the_login_path_are_found_once_each_by_name_then_path() {
+        let folder = scratch_dir("shells-bin");
+        let script = |place: &str| {
+            let path = folder.path().join(place);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             write_script("exit 0", &path).unwrap();
             path.display().to_string()
         };
-        let (fish, listed) = (script("fish"), script("listed"));
-        let missing = bin.path().join("missing").display().to_string();
-        let file = format!("# comment\n{listed}\n\n{missing}\n{fish}\n");
+        let [zsh, late_bash, early_bash] = ["a/zsh", "b/bash", "a/bash"].map(script);
+        let fish = script("login/fish");
+        let missing = folder.path().join("missing").display().to_string();
+        let file = format!("# comment\n{zsh}\n\n{missing}\n{late_bash}\n{early_bash}\n{fish}\n");
+        let login = folder.path().join("login");
 
-        let shells = host_shells(&environment(Path::new(&listed), bin.path()), &file);
+        let shells = host_shells(&environment(Path::new(&zsh), &login), &file);
 
-        assert_eq!(shells.found, [listed, fish]);
+        assert_eq!(shells.found, [early_bash, late_bash, fish, zsh]);
         assert!(shells.is_login_shell_installed);
     }
 

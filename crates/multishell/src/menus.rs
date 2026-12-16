@@ -85,12 +85,13 @@ pub(crate) fn follow(workspace: &Workspace, cx: &mut App) {
 /// After the keys are bound, as macOS reads an item's from its action's.
 fn draw(facts: MenuFacts, cx: &mut App) {
     cx.set_menus(menu_bar(&facts).into_iter().map(drawn_menu));
+    #[cfg(target_os = "macos")]
+    crate::platform::name_help_menu();
     cx.set_global(DrawnMenuBar(facts));
 }
 
-/// The keys the table gives a command, but the Edit menu's own six, which each
-/// view binds for itself: over every view they would take a pane's own. The
-/// actions come first, so a command since given an action's keys has them.
+/// The keys the table gives each command. The actions come first, so a command
+/// since given an action's keys has them.
 fn commands_with_keys(
     shortcuts: &ShortcutOverrides,
     actions: &[Vec<OfferedAction>],
@@ -106,17 +107,19 @@ fn commands_with_keys(
         .chain(listed_items(&facts).into_iter().map(|item| item.command))
         // macOS adds the item itself, which AppKit's own key alone would run.
         .chain(is_mac.then_some(MenuCommand::FullScreen))
-        .filter(|command| !command.is_for_keyboard_holder())
         .filter_map(|command| Some((keystroke_text(command.keys(shortcuts)?), command)))
         .collect()
 }
 
+/// But the Edit menu's own six, which each view binds for itself: over every
+/// view they would take a pane's own.
 pub(crate) fn shortcuts(
     shortcuts: &ShortcutOverrides,
     actions: &[Vec<OfferedAction>],
 ) -> Vec<OwnedShortcut> {
     commands_with_keys(shortcuts, actions)
         .into_iter()
+        .filter(|(_, command)| !command.is_for_keyboard_holder())
         .map(|(keys, command)| {
             (
                 keys,
@@ -162,7 +165,7 @@ fn drawn_entry(entry: MenuEntry) -> MenuItem {
         MenuCommand::Shortcut(ShortcutCommand::Copy) => {
             MenuItem::os_action(item.title, text_field::Copy, OsAction::Copy)
         }
-        MenuCommand::Shortcut(ShortcutCommand::Paste) => {
+        MenuCommand::Shortcut(ShortcutCommand::Paste) if item.can_act => {
             MenuItem::os_action(item.title, text_field::Paste, OsAction::Paste)
         }
         MenuCommand::Shortcut(ShortcutCommand::SelectAll) => {

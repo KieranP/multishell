@@ -283,6 +283,11 @@ impl Screen {
         Some(place.y)
     }
 
+    /// Cheaper than its text, for a check on every draw.
+    pub(crate) fn has_selection(&self) -> bool {
+        matches!(self.terminal.selection(), Ok(Some(_)))
+    }
+
     /// The selection as the clipboard gets it: soft wraps joined, and
     /// trailing spaces trimmed unless `clipboard-trim-trailing-spaces` is off.
     pub(crate) fn selected_text(&self) -> Option<String> {

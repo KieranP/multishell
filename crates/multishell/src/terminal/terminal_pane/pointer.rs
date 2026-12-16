@@ -4,14 +4,15 @@
 use std::time::Duration;
 
 use gpui::{
-    App, ClipboardItem, Context, CursorHideMode, CursorStyle, EntityId, Global, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
-    ScrollEvent, Task, Window,
+    App, Context, CursorHideMode, CursorStyle, EntityId, Global, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Task,
+    Window,
 };
 use libghostty_vt::mouse::{Action, Button};
 
 use super::keyboard::InputSource;
 use super::{KEY_CONTEXT, TerminalPane};
+use crate::clipboard::copy_text;
 use crate::platform::selection_clipboard;
 use crate::terminal::config::{MiddleClickAction, RightClickAction};
 use crate::terminal::input::ghostty_mods;
@@ -468,7 +469,7 @@ impl TerminalPane {
             selection_clipboard::write(text.clone(), cx);
         }
         if copy_on_select.copies_to_clipboard() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            copy_text(text, cx);
         }
     }
 

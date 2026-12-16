@@ -1,10 +1,11 @@
 //! What a program in the pane reads from and writes to the clipboard.
 
-use gpui::{ClipboardItem, Context};
+use gpui::Context;
 use multishell_daemon::ClipboardRequest;
 
 use super::TerminalPane;
 use super::keyboard::InputSource;
+use crate::clipboard::copy_text;
 use crate::platform::selection_clipboard;
 use crate::terminal::config::ClipboardAccess;
 use crate::terminal::screen::{ClipboardOffer, PasteOrigin, SelectionOffer};
@@ -47,7 +48,7 @@ impl TerminalPane {
         for copy in answer.copies {
             match copy.destination {
                 PasteOrigin::Clipboard => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.text));
+                    copy_text(copy.text, cx);
                 }
                 PasteOrigin::Selection => selection_clipboard::write(copy.text, cx),
             }

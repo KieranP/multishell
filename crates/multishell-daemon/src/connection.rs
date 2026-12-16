@@ -371,6 +371,7 @@ async fn answer(
         | RequestBody::FindEditors
         | RequestBody::RunEditor(_)
         | RequestBody::FindShells
+        | RequestBody::AskLoginShellAgain
         | RequestBody::ReadServiceTools
         | RequestBody::FindWebPage { .. }
         | RequestBody::ReadMergeOptions { .. }

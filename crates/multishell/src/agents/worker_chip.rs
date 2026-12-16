@@ -18,6 +18,7 @@ use super::workers::{
     chip_count, chip_state, nested, occurrence_text, worker_count_text, worker_name, worker_state,
 };
 use crate::appearance::Appearance;
+use crate::components::hover_popover::HoverPopover;
 use crate::components::state_dot::state_dot;
 use crate::icons::Icon;
 use crate::metrics::{
@@ -26,7 +27,7 @@ use crate::metrics::{
 use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::text_width::{TextFace, TextWidth};
+use crate::text_width::{TextFace, TextWidth, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 
 const CHIP_WASH_OPACITY: f32 = 0.14;
@@ -47,6 +48,8 @@ const ELAPSED_COLUMN_WIDTH: f32 = 38.0;
 const ELAPSED_GAP: f32 = 12.0;
 /// The list's times move by the second, where a row's move by ten.
 const LIST_TICK: Duration = Duration::from_secs(1);
+const CHIP_SELECTOR: &str = "worker-chip";
+const LIST_SELECTOR: &str = "worker-list";
 
 /// What `worker_chip` takes of a row, for a row deciding what it can keep.
 pub(crate) fn chip_width(workers: &[WorkerSummary], metrics: Metrics, width_of: TextWidth) -> f32 {
@@ -56,7 +59,7 @@ pub(crate) fn chip_width(workers: &[WorkerSummary], metrics: Metrics, width_of: 
         + CHIP_PART_GAP
         + width_of(
             &count,
-            TextFace::Interface(FontWeight::SEMIBOLD),
+            TextFace::InterfaceDigits(FontWeight::SEMIBOLD),
             metrics.badge(),
         )
 }
@@ -76,62 +79,64 @@ pub(crate) fn worker_chip(
     let color = theme.interface_color(dot_color_key(chip_state(workers)), InterfaceSection::States);
     let listed: Rc<[WorkerSummary]> = workers.into();
     let said = listed.clone();
-    Some(
-        div()
-            .id(id)
-            .role(Role::Label)
-            // Built only while a screen reader is on, as a row draws on every tick.
-            .a11y_synthetic_children(move |node| {
-                node.parent_node().set_value(spoken::workers(&said));
-            })
-            .flex_none()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(CHIP_PART_GAP))
-            .px(px(CHIP_SIDE_PADDING))
-            .py(px(CHIP_END_PADDING))
-            .rounded_full()
-            .bg(color.opacity(CHIP_WASH_OPACITY))
-            .hover(|chip| chip.bg(color.opacity(CHIP_HOVERED_WASH_OPACITY)))
-            .text_color(color)
-            .text_size(px(metrics.badge()))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(
-                svg()
-                    .path(Icon::Branch.path())
-                    .flex_none()
-                    .size(px(metrics.small()))
-                    .text_color(color),
-            )
-            .child(SharedString::from(chip_count(workers).to_string()))
-            .hoverable_tooltip(move |_, cx| {
-                let workers = listed.to_vec();
-                cx.new(|cx| WorkerList::new(pane, workers, cx)).into()
-            })
-            .into_any_element(),
-    )
+    let id = id.into();
+    let chip = div()
+        .id(id.clone())
+        .debug_selector(|| CHIP_SELECTOR.to_owned())
+        .role(Role::Label)
+        // Built only while a screen reader is on, as a row draws on every tick.
+        .a11y_synthetic_children(move |node| {
+            node.parent_node().set_value(spoken::workers(&said));
+        })
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(CHIP_PART_GAP))
+        .px(px(CHIP_SIDE_PADDING))
+        .py(px(CHIP_END_PADDING))
+        .rounded_full()
+        .bg(color.opacity(CHIP_WASH_OPACITY))
+        .hover(|chip| chip.bg(color.opacity(CHIP_HOVERED_WASH_OPACITY)))
+        .text_color(color)
+        .text_size(px(metrics.badge()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(
+            svg()
+                .path(Icon::Branch.path())
+                .flex_none()
+                .size(px(metrics.small()))
+                .text_color(color),
+        )
+        .child(
+            div()
+                .font_features(tabular_digits())
+                .child(SharedString::from(chip_count(workers).to_string())),
+        );
+    let list = move |window: &mut Window, cx: &mut App| {
+        let key = SharedString::from(format!("worker-list-{pane}"));
+        let list = window.use_keyed_state(key, cx, |_, cx| WorkerList::new(pane, cx));
+        list.update(cx, |list, _| list.workers = listed);
+        list.into_any_element()
+    };
+    Some(HoverPopover::new(id, chip, list).into_any_element())
 }
 
 /// Under the chip: each worker's name and description under its parent, and
 /// its time out.
 struct WorkerList {
     pane: SessionId,
-    workers: Vec<WorkerSummary>,
+    /// Given afresh with each draw of the chip.
+    workers: Rc<[WorkerSummary]>,
     _clock: Task<()>,
 }
 
 impl WorkerList {
-    fn new(
-        pane: SessionId,
-        workers: Vec<WorkerSummary>,
-        cx: &mut Context<WorkerList>,
-    ) -> WorkerList {
-        let clock = redraw_every(LIST_TICK, cx);
+    fn new(pane: SessionId, cx: &mut Context<WorkerList>) -> WorkerList {
         WorkerList {
             pane,
-            workers,
-            _clock: clock,
+            workers: Rc::default(),
+            _clock: redraw_every(LIST_TICK, cx),
         }
     }
 }
@@ -206,6 +211,7 @@ impl Render for WorkerList {
                             .flex_none()
                             .text_size(px(metrics.small()))
                             .font_weight(FontWeight::MEDIUM)
+                            .font_features(tabular_digits())
                             .text_color(color(InterfaceColorKey::TextSecondary))
                             .child(SharedString::from(occurrences)),
                     )
@@ -224,6 +230,7 @@ impl Render for WorkerList {
                 )
         });
         div()
+            .debug_selector(|| LIST_SELECTOR.to_owned())
             .flex()
             .flex_col()
             .gap(px(LIST_LINE_GAP))
@@ -235,8 +242,129 @@ impl Render for WorkerList {
             .border(px(HAIRLINE_THICKNESS))
             .border_color(color(InterfaceColorKey::Border))
             .bg(color(InterfaceColorKey::Background))
+            .shadow_md()
+            .font_weight(FontWeight::NORMAL)
             .font_family(appearance.ui_font_family.clone())
             .child(header)
             .children(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point};
+
+    use super::*;
+    use crate::agents::workers::sample_worker;
+    use crate::appearance::ui_font_family;
+    use crate::metrics::DEFAULT_UI_FONT_SIZE;
+    use crate::theme::default_theme;
+
+    const JUST_UNDER_THE_WAIT: Duration = Duration::from_millis(240);
+    const REST_OF_THE_WAIT: Duration = Duration::from_millis(20);
+
+    struct OneChip {
+        workers: Vec<WorkerSummary>,
+    }
+
+    impl Render for OneChip {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<OneChip>) -> impl IntoElement {
+            let chip = worker_chip("chip", SessionId::new(), &self.workers, cx);
+            div()
+                .size_full()
+                .child(div().flex().p(px(40.0)).children(chip))
+        }
+    }
+
+    fn one_chip(cx: &mut TestAppContext) -> (gpui::Entity<OneChip>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            cx.set_global(Appearance {
+                theme: default_theme(),
+                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+                ui_font_family: ui_font_family(cx),
+            });
+        });
+        cx.add_window_view(|_, _| OneChip {
+            workers: vec![sample_worker("one")],
+        })
+    }
+
+    fn move_to(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn wait(time: Duration, cx: &mut VisualTestContext) {
+        cx.executor().advance_clock(time);
+        cx.run_until_parked();
+    }
+
+    fn chip(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+        cx.debug_bounds(CHIP_SELECTOR).unwrap()
+    }
+
+    fn list(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+        cx.debug_bounds(LIST_SELECTOR)
+    }
+
+    #[gpui::test]
+    fn the_list_is_under_the_chip_at_once_and_goes_a_quarter_second_after_the_pointer(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, cx) = one_chip(cx);
+        let chip = chip(cx);
+        move_to(chip.center(), cx);
+        let shown = list(cx).unwrap();
+        assert_eq!(shown.left(), chip.left());
+        assert_eq!(shown.top(), chip.bottom() + px(4.0));
+
+        move_to(point(px(600.0), px(400.0)), cx);
+        wait(JUST_UNDER_THE_WAIT, cx);
+        assert!(list(cx).is_some());
+        wait(REST_OF_THE_WAIT, cx);
+        assert_eq!(list(cx), None);
+    }
+
+    #[gpui::test]
+    fn the_list_stays_while_the_pointer_crosses_to_it_and_is_on_it(cx: &mut TestAppContext) {
+        let (_, cx) = one_chip(cx);
+        move_to(chip(cx).center(), cx);
+        let shown = list(cx).unwrap();
+        move_to(point(shown.left() + px(4.0), shown.top() - px(2.0)), cx);
+        wait(JUST_UNDER_THE_WAIT, cx);
+        move_to(shown.center(), cx);
+        wait(Duration::from_secs(5), cx);
+        assert!(list(cx).is_some());
+
+        move_to(chip(cx).center(), cx);
+        wait(Duration::from_secs(5), cx);
+        assert!(list(cx).is_some());
+    }
+
+    #[gpui::test]
+    fn a_worker_out_since_is_listed_while_the_list_is_up(cx: &mut TestAppContext) {
+        let (view, cx) = one_chip(cx);
+        move_to(chip(cx).center(), cx);
+        let with_one = list(cx).unwrap().size.height;
+        view.update(cx, |view, cx| {
+            view.workers.push(sample_worker("two"));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(list(cx).unwrap().size.height > with_one);
+    }
+
+    #[gpui::test]
+    fn a_press_elsewhere_takes_the_list_down_until_the_pointer_comes_back(cx: &mut TestAppContext) {
+        let (_, cx) = one_chip(cx);
+        let chip = chip(cx);
+        move_to(chip.center(), cx);
+        cx.simulate_click(chip.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(list(cx), None);
+
+        move_to(point(px(600.0), px(400.0)), cx);
+        move_to(chip.center(), cx);
+        assert!(list(cx).is_some());
     }
 }

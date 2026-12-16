@@ -75,7 +75,7 @@ pub(crate) fn withdraw_last_runs(cx: &mut App) {
     }
 }
 
-/// The window is in front and shown: a pane in view there needs no banner.
+/// The app is in front and the window shown: a pane in view there needs no banner.
 pub(crate) fn set_window_looked_at(is_looked_at: bool, cx: &mut App) {
     cx.default_global::<Notifications>().is_window_looked_at = is_looked_at;
     withdraw_in_view(cx);
@@ -254,7 +254,7 @@ fn withdraw(subject: &NotificationSubject, cx: &mut App) {
     }
 }
 
-fn is_looked_at(cx: &App) -> bool {
+pub(crate) fn is_looked_at(cx: &App) -> bool {
     cx.try_global::<Notifications>()
         .is_some_and(|notifications| notifications.is_window_looked_at)
 }

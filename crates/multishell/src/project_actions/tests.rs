@@ -526,6 +526,21 @@ fn an_action_not_filled_in_or_in_a_worktree_being_made_starts_nothing() {
 }
 
 #[test]
+fn an_action_runs_in_a_worktree_a_terminals_git_is_still_checking_out() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.cx.update(|_, cx| {
+        change(cx, |store| {
+            let repository = Path::new(REPOSITORY);
+            let mut adding = store.workspace().worktree(repository).unwrap().clone();
+            adding.is_initializing = true;
+            store.replace_worktrees(vec![adding], repository, &Default::default());
+        });
+    });
+    opened.run("Serve");
+    assert_eq!(opened.run_first(), RunFirst::Action("npm run dev".into()));
+}
+
+#[test]
 fn a_worktree_mid_stage_keeps_its_headers_two_buttons_and_lists_its_actions_greyed() {
     let mut opened = opened_with(&[("Serve", "npm run dev")]);
     let can_act = |opened: &mut Opened| {

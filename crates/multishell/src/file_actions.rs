@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use gpui::{App, ClipboardItem, Context};
+use gpui::{App, Context};
 use multishell_core::model::worktree::WorktreeId;
 
+use crate::clipboard::copy_text;
 use crate::components::context_menu::ContextMenuItem;
 use crate::editor_launch::open_file_in_editor;
 use crate::hosts::is_on_this_machine;
@@ -79,7 +80,7 @@ pub(crate) fn file_menu_items<V: 'static, M: 'static>(
 }
 
 pub(crate) fn copy_path(path: &Path, cx: &mut App) {
-    cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+    copy_text(path.display().to_string(), cx);
 }
 
 #[cfg(test)]

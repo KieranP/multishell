@@ -5,9 +5,10 @@ mod environment_dump;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 use crate::bounded_run::{BoundedEnd, run_bounded};
 use crate::inherited_shell_state::inherited_shell_state;
@@ -33,16 +34,43 @@ pub(crate) struct LoginEnvironment {
     pub(crate) fallback_reason: Option<String>,
 }
 
+static ANSWER_OF_THIS_HOST: LastAnswer = LastAnswer(Mutex::const_new(None));
+
+/// What the login shell last said.
+struct LastAnswer(Mutex<Option<Arc<LoginEnvironment>>>);
+
+impl LastAnswer {
+    /// Asks only the first time; whoever comes meanwhile waits for that answer.
+    async fn get(&self, ask: impl Future<Output = LoginEnvironment>) -> Arc<LoginEnvironment> {
+        let mut last = self.0.lock().await;
+        if let Some(answer) = &*last {
+            return answer.clone();
+        }
+        let answer = Arc::new(ask.await);
+        *last = Some(answer.clone());
+        answer
+    }
+
+    /// The answer before it serves until this one is in.
+    async fn ask_again(&self, ask: impl Future<Output = LoginEnvironment>) {
+        let answer = Arc::new(ask.await);
+        *self.0.lock().await = Some(answer);
+    }
+}
+
+async fn ask_this_host() -> LoginEnvironment {
+    let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    LoginEnvironment::capture(&hook_shell(), &home, &[], LOGIN_SHELL_TIMEOUT).await
+}
+
 impl LoginEnvironment {
-    /// Asked once a daemon, as the Swift app asked once a run.
-    pub(crate) async fn of_this_host() -> &'static LoginEnvironment {
-        static CAPTURED: OnceCell<LoginEnvironment> = OnceCell::const_new();
-        CAPTURED
-            .get_or_init(|| async {
-                let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-                LoginEnvironment::capture(&hook_shell(), &home, &[], LOGIN_SHELL_TIMEOUT).await
-            })
-            .await
+    /// Asked once a daemon, and again as the user refreshes what it found.
+    pub(crate) async fn of_this_host() -> Arc<LoginEnvironment> {
+        ANSWER_OF_THIS_HOST.get(ask_this_host()).await
+    }
+
+    pub(crate) async fn ask_this_host_again() {
+        ANSWER_OF_THIS_HOST.ask_again(ask_this_host()).await;
     }
 
     /// `extra` is laid over the daemon's own environment, as a test's
@@ -280,5 +308,45 @@ mod tests {
                 .map(String::as_str),
             Some("chosen")
         );
+    }
+
+    fn answer_on(path: &str) -> LoginEnvironment {
+        LoginEnvironment {
+            shell: PathBuf::from("/bin/zsh"),
+            variables: HashMap::from([("PATH".to_owned(), path.to_owned())]),
+            fallback_reason: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_shell_is_asked_once_and_again_only_when_told_to() {
+        let last = LastAnswer(Mutex::const_new(None));
+        let path = async |answer: LoginEnvironment| {
+            let answer = last.get(async { answer }).await;
+            answer.path().map(str::to_owned)
+        };
+        assert_eq!(path(answer_on("/first")).await.as_deref(), Some("/first"));
+        assert_eq!(path(answer_on("/unasked")).await.as_deref(), Some("/first"));
+
+        last.ask_again(async { answer_on("/second") }).await;
+
+        assert_eq!(
+            path(answer_on("/unasked")).await.as_deref(),
+            Some("/second")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_answer_before_serves_while_the_shell_is_asked_again() {
+        let last = LastAnswer(Mutex::const_new(None));
+        last.get(async { answer_on("/first") }).await;
+        let asking = last.ask_again(std::future::pending());
+        tokio::pin!(asking);
+        let has_answered = tokio::time::timeout(Duration::ZERO, &mut asking).await;
+        assert!(has_answered.is_err());
+
+        let answer = last.get(async { answer_on("/unasked") }).await;
+
+        assert_eq!(answer.path(), Some("/first"));
     }
 }

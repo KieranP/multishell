@@ -899,7 +899,11 @@ capture.sh does.
   - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
         lights.
   - [ ] What is left of panes and the switcher.
-  - [ ] Notifications.
+  - [x] Notifications, and which pane is seen while Settings or a field has the
+        keyboard.
+  - [x] The worker list under the pointer, the Mac's Help menu and About panel,
+        Copy and Paste greyed, actions beside a terminal's checkout, and Refresh
+        asking the login shell again.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
   - [x] The Files panel's and file tabs' look.

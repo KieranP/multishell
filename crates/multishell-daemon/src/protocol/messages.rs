@@ -566,6 +566,9 @@ pub(crate) enum RequestBody {
         agent: String,
         change: AgentHookChange,
     },
+    /// The host's login shell run again, as what it has installed is refreshed;
+    /// every later request finds its tools on the PATH it gives.
+    AskLoginShellAgain,
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.

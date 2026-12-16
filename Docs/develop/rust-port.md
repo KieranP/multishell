@@ -66,6 +66,10 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
     call them, and the objc2 crates bind no Carbon. AppKit turns it on by itself
     only for a focused `NSSecureTextField`, which would take the keys from the
     pane.
+  - `platform/standard_about_panel.rs`: AppKit's About panel with the commit
+    beside the build number. objc2's safe `orderFrontStandardAboutPanel` takes no
+    words of ours, CFBundleVersion allows digits and dots alone, and the options
+    call is `unsafe` as nothing checks what its dictionary holds.
 - **Programs start through `tokio::process`**: `pty-process` gives a session's
   program its own session with the replica as controlling terminal (setsid and
   `TIOCSCTTY` between fork and exec, no allocation), and `process-wrap`'s

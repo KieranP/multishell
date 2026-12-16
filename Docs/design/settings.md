@@ -185,8 +185,11 @@
   none, never show.
 - **What a page says of the host's tools is asked of that host's daemon as the
   page opens**: the shells, and `gh` and `circleci`'s version and login, which
-  cost a network call each and so are never polled. Refresh looks through the
-  PATH the login shell gave at launch and does not run that shell again.
+  cost a network call each and so are never polled.
+- **Refresh runs that host's login shell again** and looks for agents, shells
+  and editors on the PATH it gives, whichever page it is on, so a PATH changed in
+  an rc file needs no relaunch. The last answer serves meanwhile. Shells are
+  listed by name and then path, a host's `/etc/shells` being in no order.
 - **Which fonts are fixed-pitch is read from the font files**, GPUI not saying,
   once a run and on Refresh.
 - **Reviewed and left as is**:

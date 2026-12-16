@@ -14,6 +14,7 @@ use multishell_daemon::{
 };
 
 use crate::appearance::{Appearance, chosen_ui_font_family};
+use crate::clipboard;
 use crate::components::text_field;
 use crate::drops_directory;
 use crate::files;
@@ -316,6 +317,7 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
                 git_state::set_frontmost(window.is_window_active(), cx);
                 if window.is_window_active() {
                     platform::follow_reduce_motion(cx);
+                    clipboard::look(cx);
                 }
             })
             .detach();

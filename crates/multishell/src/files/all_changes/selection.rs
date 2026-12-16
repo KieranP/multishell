@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Window, px,
+    AnyElement, App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, Window, px,
 };
 
 use super::super::all_changes_view::rows_across;
@@ -22,6 +22,7 @@ use super::super::text_selection::{
     text_x,
 };
 use super::{AllChangesTab, Content, Item};
+use crate::clipboard::copy_text;
 use crate::metrics::Metrics;
 use crate::platform::selection_clipboard;
 use crate::terminal::AUTOSCROLL_INTERVAL;
@@ -422,7 +423,7 @@ impl AllChangesTab {
 
     pub(crate) fn copy_selection(&mut self, cx: &mut Context<AllChangesTab>) {
         if let Some(text) = self.selected_text() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            copy_text(text, cx);
         }
     }
 

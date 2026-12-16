@@ -173,7 +173,7 @@ pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
         terminal_groups.push(vec![MenuEntry::Submenu(actions)]);
     }
 
-    vec![
+    let mut menus = vec![
         menu(APP_NAME.to_owned(), app_groups),
         menu(t!("menu-file"), groups(SettingsSection::ShortcutsFile)),
         menu(t!("menu-edit"), edit_groups),
@@ -183,7 +183,12 @@ pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
             t!("menu-window"),
             vec![vec![item(MenuCommand::Minimize), item(MenuCommand::Zoom)]],
         ),
-    ]
+    ];
+    // Empty, as Swift's was: AppKit puts its search field in it.
+    if is_mac {
+        menus.push(menu(t!("menu-help"), Vec::new()));
+    }
+    menus
 }
 
 fn divided(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {

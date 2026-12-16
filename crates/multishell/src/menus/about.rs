@@ -5,6 +5,7 @@ use gpui::{App, Window};
 
 use crate::alerts::tell;
 use crate::app::APP_NAME;
+use crate::platform::show_about_panel;
 use crate::words::t;
 
 /// A bundle's own, the one in its Info.plist, else the crate's.
@@ -15,7 +16,11 @@ const VERSION: &str = match option_env!("MULTISHELL_VERSION") {
 /// From the bundle's build or build.rs; `None` in a build made without git.
 const COMMIT: Option<&str> = option_env!("MULTISHELL_COMMIT");
 
+/// The Mac's own panel where there is one, else an alert of the same words.
 pub(super) fn show(window: &mut Window, cx: &mut App) {
+    if show_about_panel() {
+        return;
+    }
     drop(tell(APP_NAME, &text(VERSION, COMMIT), window, cx));
 }
 

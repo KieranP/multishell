@@ -8,6 +8,7 @@ mod alert_words;
 mod alerts;
 mod app;
 mod appearance;
+mod clipboard;
 mod components;
 mod debug_tools;
 mod drops_directory;

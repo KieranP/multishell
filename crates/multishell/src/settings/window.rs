@@ -28,6 +28,7 @@ use super::shortcuts::{RecordedKeys, held_modifiers};
 use super::sidebar::SIDEBAR_WIDTH;
 use super::{action_keys, agent_hooks, app_pages, fonts, host_tools, project_pages, shortcuts};
 use crate::appearance::Appearance;
+use crate::clipboard;
 use crate::components::context_menu::{
     ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing, has_open_menu,
     scrolling_context_menu,
@@ -39,7 +40,7 @@ use crate::menus::shortcuts_in_force;
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::notifications::permission::read_permission_again;
 use crate::words::t;
-use crate::workspace::abbreviated_path;
+use crate::workspace::{abbreviated_path, settings_came_or_left};
 use crate::workspace_state::{change, saved_workspace};
 
 actions!(settings_window, [ShowPreviousSection, ShowNextSection]);
@@ -141,7 +142,9 @@ impl SettingsView {
             cx.notify();
         });
         let came_forward = cx.observe_window_activation(window, |view, window, cx| {
+            settings_came_or_left(cx);
             if window.is_window_active() {
+                clipboard::look(cx);
                 read_permission_for(view.location.section, cx);
             }
         });

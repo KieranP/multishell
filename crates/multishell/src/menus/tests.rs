@@ -10,6 +10,7 @@ use multishell_core::store::WorkspaceStore;
 use super::command::ListedTheme;
 use super::facts::can_act;
 use super::*;
+use crate::clipboard;
 use crate::files_panel::PanelPage;
 use crate::settings::shortcuts::combination_of;
 use crate::settings::write_global_setting;
@@ -576,6 +577,77 @@ fn the_bar_is_drawn_again_as_an_item_greys_or_ticks() {
 
     assert_eq!(opened.drawn("Terminal", "Focus Next Pane"), (true, false));
     assert_eq!(opened.drawn("View", "Show Hidden Files"), (true, false));
+}
+
+#[test]
+fn the_macs_bar_ends_in_a_help_menu_for_appkit_to_fill() {
+    let mut opened = opened(open_terminal);
+    let menus = opened.cx.update(|_, cx| cx.get_menus().unwrap());
+    let help = menus.last().unwrap();
+    assert_eq!(help.name.as_ref(), "Help");
+    assert!(help.items.is_empty());
+    assert_eq!(
+        menu_bar(&facts_on(ShortcutPlatform::Linux))
+            .last()
+            .unwrap()
+            .title,
+        "Window"
+    );
+}
+
+#[test]
+fn paste_is_greyed_with_its_keys_until_the_clipboard_holds_something_it_takes() {
+    let mut opened = opened(open_terminal);
+    opened.press("secondary-1");
+    let bar_greys_paste = |opened: &mut Opened| {
+        let menus = opened.cx.update(|_, cx| cx.get_menus().unwrap());
+        let edit = menus.iter().find(|it| it.name.as_ref() == "Edit").unwrap();
+        edit.items.iter().any(|item| match item {
+            OwnedMenuItem::Action { name, action, .. } => {
+                name == "Paste" && action.as_any().is::<GreyedMenuItem>()
+            }
+            _ => false,
+        })
+    };
+    let look = |opened: &mut Opened| {
+        opened.cx.update(|_, cx| clipboard::look(cx));
+        opened.cx.run_until_parked();
+    };
+
+    look(&mut opened);
+    assert!(bar_greys_paste(&mut opened));
+    let keys = greyed_shortcuts(&ShortcutOverrides::on(ShortcutPlatform::Mac), &[]);
+    assert!(keys.iter().any(|(keys, _)| keys == "cmd-v"));
+
+    opened
+        .cx
+        .update(|_, cx| clipboard::copy_text("word".to_owned(), cx));
+    opened.cx.run_until_parked();
+    assert!(!bar_greys_paste(&mut opened));
+    look(&mut opened);
+    assert!(!bar_greys_paste(&mut opened));
+}
+
+#[test]
+fn the_paste_keys_paste_what_another_app_copied_while_the_item_is_still_greyed() {
+    let mut opened = opened(open_terminal);
+    opened.cx.update(|_, cx| clipboard::look(cx));
+    opened.focus_sidebar_filter();
+    opened
+        .cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("demo".to_owned()));
+    assert!(
+        opened
+            .cx
+            .update(|_, cx| clipboard::has_nothing_to_paste(cx))
+    );
+
+    opened.press("secondary-v");
+    opened.cx.simulate_input("!");
+    opened.press("secondary-a secondary-c");
+
+    let copied = opened.cx.read_from_clipboard().unwrap().text();
+    assert_eq!(copied.as_deref(), Some("demo!"));
 }
 
 #[test]

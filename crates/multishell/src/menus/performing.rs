@@ -8,6 +8,7 @@ use super::command::MenuCommand;
 use super::facts::MenuFacts;
 use super::table::{ListedMenuItem, listed_items};
 use crate::agents;
+use crate::clipboard;
 use crate::components::text_field;
 use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
 use crate::editor_launch::open_worktree_in_editor;
@@ -23,11 +24,12 @@ use crate::workspace_state::{change, saved_workspace};
 
 /// Not from inside an update of the main window, which it reads.
 pub(crate) fn menu_items_now(cx: &mut App) -> Vec<ListedMenuItem> {
+    clipboard::look(cx);
     let mut items = listed_items(&facts_now(cx));
     in_front_window(cx, |window, cx| {
         for item in &mut items {
             if let Some(action) = keyboard_holders_action(&item.command) {
-                item.can_act = window.is_action_available(action.as_ref(), cx);
+                item.can_act &= window.is_action_available(action.as_ref(), cx);
             }
         }
     });

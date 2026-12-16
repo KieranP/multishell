@@ -28,7 +28,7 @@ pub(super) struct PaneFind {
     /// Reads on through a scrollback too long for one slice.
     searching: Option<Task<()>>,
     pub(super) slice: Duration,
-    _field_events: Vec<Subscription>,
+    _field_events: Option<Subscription>,
 }
 
 impl Default for PaneFind {
@@ -39,7 +39,7 @@ impl Default for PaneFind {
             taken_text: None,
             searching: None,
             slice: SEARCH_SLICE,
-            _field_events: Vec::new(),
+            _field_events: None,
         }
     }
 }
@@ -112,26 +112,18 @@ impl TerminalPane {
             return field;
         }
         let field = new_find_field(&self.find.text, window, cx);
-        let focus_handle = field.focus_handle(cx);
-        self.find._field_events = vec![
-            cx.subscribe_in(&field, window, |pane, _, event, window, cx| match event {
-                // Text set from code arrives here after its search already ran.
-                TextFieldEvent::Changed(text) if *text != pane.find.text => {
-                    pane.find.text.clone_from(text);
-                    pane.search(cx);
-                    cx.notify();
-                }
-                TextFieldEvent::Changed(_) => {}
-                TextFieldEvent::Commit(_) => pane.step_find(CycleDirection::Next, cx),
-                TextFieldEvent::Cancel => pane.close_find(window, cx),
-            }),
-            cx.on_focus(&focus_handle, window, |pane, window, cx| {
-                pane.update_seen(window, cx);
-            }),
-            cx.on_blur(&focus_handle, window, |pane, window, cx| {
-                pane.update_seen(window, cx);
-            }),
-        ];
+        let events = cx.subscribe_in(&field, window, |pane, _, event, window, cx| match event {
+            // Text set from code arrives here after its search already ran.
+            TextFieldEvent::Changed(text) if *text != pane.find.text => {
+                pane.find.text.clone_from(text);
+                pane.search(cx);
+                cx.notify();
+            }
+            TextFieldEvent::Changed(_) => {}
+            TextFieldEvent::Commit(_) => pane.step_find(CycleDirection::Next, cx),
+            TextFieldEvent::Cancel => pane.close_find(window, cx),
+        });
+        self.find._field_events = Some(events);
         self.find.field = Some(field.clone());
         field
     }
@@ -224,7 +216,7 @@ impl TerminalPane {
     fn take_down_find(&mut self, cx: &mut Context<Self>) {
         self.find.field = None;
         self.find.searching = None;
-        self.find._field_events.clear();
+        self.find._field_events = None;
         if let Some(screen) = &mut self.screen {
             screen.end_find();
         }

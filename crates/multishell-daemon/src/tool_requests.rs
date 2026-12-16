@@ -26,23 +26,27 @@ pub(crate) fn answer_later(
     let stand_in = stand_in.cloned();
     match body {
         RequestBody::FindEditors => Some(Box::pin(async {
-            Ok(ReplyBody::Editors(editors_on_path(
-                LoginEnvironment::of_this_host().await,
-            )))
+            let login = LoginEnvironment::of_this_host().await;
+            Ok(ReplyBody::Editors(editors_on_path(&login)))
         })),
         RequestBody::RunEditor(run) => {
             let run = run.clone();
             Some(Box::pin(async move {
                 let login = LoginEnvironment::of_this_host().await;
-                Ok(ReplyBody::EditorRan(run_editor(&run, login).await))
+                Ok(ReplyBody::EditorRan(run_editor(&run, &login).await))
             }))
         }
         RequestBody::FindShells => Some(Box::pin(async {
-            Ok(ReplyBody::Shells(host_shells(
-                LoginEnvironment::of_this_host().await,
-                &listed_shells(),
-            )))
+            let login = LoginEnvironment::of_this_host().await;
+            Ok(ReplyBody::Shells(host_shells(&login, &listed_shells())))
         })),
+        RequestBody::AskLoginShellAgain => {
+            let daemon = daemon.clone();
+            Some(Box::pin(async move {
+                daemon.ask_login_shell_again().await;
+                Ok(ReplyBody::Done)
+            }))
+        }
         RequestBody::ReadServiceTools if stand_in.is_some() => Some(Box::pin(async {
             Ok(ReplyBody::ServiceTools(stood_in_for()))
         })),
@@ -50,7 +54,7 @@ pub(crate) fn answer_later(
             let environment = LoginEnvironment::of_this_host().await;
             let has_git = git().await.is_ok();
             Ok(ReplyBody::ServiceTools(
-                service_tools(environment, has_git).await,
+                service_tools(&environment, has_git).await,
             ))
         })),
         RequestBody::FindWebPage { folder, page } => {

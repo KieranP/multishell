@@ -1107,6 +1107,7 @@ menu-focus-next-group = Focus Next Group
 menu-focus-next-pane = Focus Next Pane
 menu-focus-previous-group = Focus Previous Group
 menu-focus-previous-pane = Focus Previous Pane
+menu-help = Help
 menu-hide = Hide Multishell
 menu-hide-others = Hide Others
 menu-minimize = Minimize
