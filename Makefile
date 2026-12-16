@@ -40,9 +40,10 @@ install:
 signing-identity:
 	"$(ROOT)/Scripts/make-signing-identity.sh"
 
-# Cargo refuses where the manifest is not there, so a wrong root removes nothing.
+# Not by --target-dir: cargo then wants its tag there, which it leaves only in a
+# folder it made itself, and make-app.sh's lock may have made this one.
 clean:
-	cargo clean --manifest-path "$(ROOT)/Cargo.toml" --target-dir "$(ROOT)/target"
+	env -u CARGO_TARGET_DIR cargo clean --manifest-path "$(ROOT)/Cargo.toml"
 
 # TESTS="name other_name" runs only the tests whose names contain one of them.
 test:

@@ -228,10 +228,6 @@ fn clean_removes_the_build_output_of_the_makefiles_own_tree_from_any_folder() {
             "Cargo.toml",
             "[package]\nname = \"scratch\"\nedition = \"2024\"\n",
         ),
-        (
-            "target/CACHEDIR.TAG",
-            "Signature: 8a477f597d28d172789f06886806bc55",
-        ),
     ] {
         fs::write(tree.join(file), text).unwrap();
     }
@@ -242,6 +238,7 @@ fn clean_removes_the_build_output_of_the_makefiles_own_tree_from_any_folder() {
         .arg("-f")
         .arg(tree.join("Makefile"))
         .arg("clean")
+        .env("CARGO_TARGET_DIR", elsewhere.join("target"))
         .output()
         .unwrap();
 
