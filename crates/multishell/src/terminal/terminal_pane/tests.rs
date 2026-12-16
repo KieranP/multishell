@@ -14,6 +14,7 @@ mod paint_timing;
 mod pasted_images;
 mod program_clipboard;
 mod program_keys;
+mod reattached_panes;
 mod secure_entry;
 mod text_fonts;
 mod undrawn_panes;

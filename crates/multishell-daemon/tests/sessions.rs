@@ -73,8 +73,8 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
                 | SessionUpdate::AgentDirectoryMoved(_)
                 | SessionUpdate::ClipboardRequested(_)
                 | SessionUpdate::PasswordPrompt(_) => {}
-                SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
-                    text.push_str(&String::from_utf8_lossy(&bytes));
+                SessionUpdate::Snapshot(_) | SessionUpdate::Output(_) => {
+                    text.extend(update.text_for_tests());
                     if text.contains(wanted) {
                         return None;
                     }
@@ -91,15 +91,20 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
     }
 }
 
+async fn next_snapshot_text(attachment: &mut Attachment) -> String {
+    match attachment.updates.recv().await {
+        Some(snapshot @ SessionUpdate::Snapshot(_)) => snapshot.text_for_tests().unwrap(),
+        other => panic!("{other:?} came where a snapshot was due"),
+    }
+}
+
 #[tokio::test]
 async fn a_session_streams_its_programs_output_then_its_exit() {
     let (client, session, _home) = opened("printf hi; exit 3").await;
     let mut attachment = client.attach(session).await.unwrap();
-    let Some(SessionUpdate::Snapshot(snapshot)) = attachment.updates.recv().await else {
-        panic!("the first update was not a snapshot");
-    };
+    let snapshot = next_snapshot_text(&mut attachment).await;
     let (streamed, exit) = output_until(&mut attachment, "never printed").await;
-    let text = String::from_utf8_lossy(&snapshot).into_owned() + &streamed;
+    let text = snapshot + &streamed;
     assert!(text.contains("hi"), "{text:?}");
     assert_eq!(exit, Some(SessionExit::Code(3)));
     assert!(attachment.updates.recv().await.is_none());
@@ -112,10 +117,7 @@ async fn a_session_that_exits_before_the_attach_is_still_seen_to_exit() {
     let (_, exit) = output_until(&mut first, "never printed").await;
     assert_eq!(exit, Some(SessionExit::Code(0)));
     let mut attachment = client.attach(session).await.unwrap();
-    let Some(SessionUpdate::Snapshot(bytes)) = attachment.updates.recv().await else {
-        panic!("the first update was not a snapshot");
-    };
-    assert!(String::from_utf8_lossy(&bytes).contains("early"));
+    assert!(next_snapshot_text(&mut attachment).await.contains("early"));
     assert!(matches!(
         attachment.updates.recv().await,
         Some(SessionUpdate::Changed(_))
@@ -383,10 +385,7 @@ async fn an_attach_after_output_starts_with_a_snapshot_holding_it() {
     let mut first = client.attach(session).await.unwrap();
     output_until(&mut first, "before.").await;
     let mut second = client.attach(session).await.unwrap();
-    let Some(SessionUpdate::Snapshot(bytes)) = second.updates.recv().await else {
-        panic!("the first update was not a snapshot");
-    };
-    assert!(String::from_utf8_lossy(&bytes).contains("before."));
+    assert!(next_snapshot_text(&mut second).await.contains("before."));
     assert_eq!(second.size, size(80, 24));
 }
 

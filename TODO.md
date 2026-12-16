@@ -240,9 +240,9 @@ capture.sh does.
         protocol.
   - [x] Images a program names by file, temporary file or shared memory, in a
         local pane.
-  - [ ] A reattach keeping the main screen and scrollback under a full-screen
-        program, lost today: send libghostty's binary snapshot for every pane,
-        pixels dropped, and compressed for a remote host.
+  - [x] A reattach keeping the main screen and scrollback under a full-screen
+        program: libghostty's binary snapshot for every pane, pixels dropped,
+        and compressed for a remote host.
   - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
         app fills them from its old screen or asks for the pixels in pieces.
   - [x] Curly, double, dotted and dashed underlines, and overlines.

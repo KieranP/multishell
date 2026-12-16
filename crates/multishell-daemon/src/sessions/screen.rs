@@ -15,13 +15,13 @@ use libghostty_vt::effect::{
     SemanticPrompt, SemanticPromptKind,
 };
 use libghostty_vt::error::Error;
-use libghostty_vt::fmt::{Extras, Format, Formatter};
 use libghostty_vt::mode::Mode;
 use libghostty_vt::report::{ColorScheme, SizeReportSize};
 
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
 use crate::protocol::{ClipboardRequest, ColorReports, SessionColors, TerminalRules, TerminalSize};
+use crate::terminal_snapshot;
 
 pub(super) use clearing::{FORM_FEED, RESET};
 
@@ -224,6 +224,7 @@ pub(super) struct Screen {
 impl Screen {
     pub(super) fn new(size: TerminalSize) -> Result<Screen, Error> {
         let mut terminal = Terminal::new(size.columns, size.rows)?;
+        terminal_snapshot::allow_snapshots_of(&mut terminal)?;
         terminal
             .register_effects(Answers {
                 replies: Vec::new(),
@@ -337,16 +338,8 @@ impl Screen {
         Ok(())
     }
 
-    /// History and screen as VT text a fresh terminal replays to match. The
-    /// palette is left out: every entry would override the app's theme.
-    pub(super) fn snapshot(&self) -> Result<Vec<u8>, Error> {
-        let mut formatter = Formatter::new(&self.terminal)?;
-        formatter
-            .set_format(Format::Vt)?
-            .set_trim(false)?
-            .set_unwrap(false)?
-            .set_extras(Extras::ALL.difference(Extras::PALETTE))?;
-        Ok(formatter.format_alloc(None)?.to_vec())
+    pub(super) fn snapshot(&mut self) -> Result<Vec<u8>, Error> {
+        terminal_snapshot::taken_of(&mut self.terminal)
     }
 
     /// Registered when the screen is made, so never `None` in practice.
@@ -385,38 +378,6 @@ mod tests {
             cell_width: 8,
             cell_height: 16,
         }
-    }
-
-    fn plain_text(terminal: &Terminal<'_>) -> String {
-        let mut formatter = Formatter::new(terminal).unwrap();
-        formatter.set_format(Format::Plain).unwrap();
-        String::from_utf8(formatter.format_alloc(None).unwrap().to_vec()).unwrap()
-    }
-
-    fn restored(snapshot: &[u8], size: TerminalSize) -> Terminal<'static> {
-        let mut terminal = Terminal::new(size.columns, size.rows).unwrap();
-        terminal.vt_write(snapshot);
-        terminal
-    }
-
-    #[test]
-    fn a_snapshot_restores_the_history_screen_and_cursor_into_a_fresh_terminal() {
-        let size = size(20, 4);
-        let mut screen = Screen::new(size).unwrap();
-        for line in 1..=9 {
-            screen.write(format!("line {line}\r\n").as_bytes());
-        }
-        screen.write(b"\x1b[1;31mred\x1b[0m $ ");
-        let terminal = restored(&screen.snapshot().unwrap(), size);
-        assert_eq!(plain_text(&terminal), plain_text(&screen.terminal));
-        assert!(plain_text(&terminal).starts_with("line 1\n"));
-        assert_eq!(
-            (terminal.cursor_x().unwrap(), terminal.cursor_y().unwrap()),
-            (
-                screen.terminal.cursor_x().unwrap(),
-                screen.terminal.cursor_y().unwrap()
-            )
-        );
     }
 
     #[test]
@@ -662,14 +623,5 @@ mod tests {
         assert_eq!(screen.set_colors(&colors(false)).unwrap(), b"\x1b[?997;2n");
         assert!(screen.set_colors(&colors(false)).unwrap().is_empty());
         assert_eq!(screen.set_colors(&colors(true)).unwrap(), b"\x1b[?997;1n");
-    }
-
-    #[test]
-    fn a_snapshot_leaves_the_apps_colours_to_the_app() {
-        let mut screen = Screen::new(size(20, 4)).unwrap();
-        screen.write(b"text");
-        let before = screen.snapshot().unwrap();
-        screen.set_colors(&colors(true)).unwrap();
-        assert_eq!(screen.snapshot().unwrap(), before);
     }
 }

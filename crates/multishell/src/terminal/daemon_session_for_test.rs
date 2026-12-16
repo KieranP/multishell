@@ -112,11 +112,11 @@ impl DaemonSession {
         let read = async {
             let mut attachment = self.client.attach(self.id).await.unwrap();
             while echoed.matches(end).count() < times {
-                if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) =
-                    attachment.updates.recv().await.unwrap()
-                {
-                    echoed.push_str(&String::from_utf8_lossy(&bytes));
+                let update = attachment.updates.recv().await.unwrap();
+                if matches!(update, SessionUpdate::Snapshot(_)) {
+                    echoed.clear();
                 }
+                echoed.extend(update.text_for_tests());
             }
         };
         let limit = Duration::from_secs(10);

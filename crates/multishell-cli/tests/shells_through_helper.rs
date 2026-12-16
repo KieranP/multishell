@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use multishell_daemon::control::{ReportedState, SessionStateReport};
 use multishell_daemon::{
-    Attachment, Client, DaemonSetup, SessionId, SessionLaunch, SessionUpdate, TerminalRules,
-    TerminalSize, connect_in_process,
+    Attachment, Client, DaemonSetup, SessionId, SessionLaunch, TerminalRules, TerminalSize,
+    connect_in_process,
 };
 use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells;
@@ -119,13 +119,11 @@ impl ShellTab {
 
     /// What the pane shows so far, for a failure's message.
     fn shown(&mut self) -> String {
-        let mut shown = Vec::new();
+        let mut shown = String::new();
         while let Ok(update) = self.attachment.updates.try_recv() {
-            if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) = update {
-                shown.extend(bytes);
-            }
+            shown.extend(update.text_for_tests());
         }
-        String::from_utf8_lossy(&shown).escape_debug().to_string()
+        shown.escape_debug().to_string()
     }
 
     fn reports_once_there_are(&mut self, count: usize) -> Vec<SessionStateReport> {

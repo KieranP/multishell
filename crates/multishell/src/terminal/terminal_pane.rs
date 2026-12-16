@@ -62,6 +62,9 @@ pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
 
 const KEY_CONTEXT: &str = "Terminal";
+/// In place of what a session showed before, where its snapshot cannot be read.
+const NOT_RESTORED: &[u8] =
+    b"[Multishell could not bring back what this terminal showed before]\r\n";
 pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
@@ -593,7 +596,7 @@ impl TerminalPane {
         .detach();
     }
 
-    /// A fresh screen each attach, as the snapshot that follows redraws it whole.
+    /// Shown until the snapshot comes, which takes its place.
     fn open_screen(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
         match Screen::new(size, &self.settings, &self.colors) {
             Ok(screen) => self.screen = Some(screen),
@@ -603,13 +606,59 @@ impl TerminalPane {
         cx.notify();
     }
 
+    /// Starts the screen over: output that came first, for an earlier attach
+    /// on this connection, is in the snapshot too.
+    fn restore_screen(&mut self, snapshot: &[u8], cx: &mut Context<Self>) {
+        let Some(size) = self.screen.as_ref().map(Screen::size) else {
+            return;
+        };
+        match Screen::restored(snapshot, size, &self.settings, &self.colors) {
+            Ok(screen) => {
+                self.screen = Some(screen);
+                self.search(cx);
+            }
+            Err(error) => {
+                log_error("restoring a terminal from its session", &error);
+                self.open_screen(size, cx);
+                if let Some(screen) = &mut self.screen {
+                    screen.write(NOT_RESTORED);
+                }
+                self.ask_for_redraw(size, cx);
+            }
+        }
+        if self.screen.as_ref().is_some_and(Screen::reports_focus) {
+            self.report_focus();
+        }
+        self.blink.relight(Instant::now());
+    }
+
+    /// A program draws its screen again as its height changes.
+    fn ask_for_redraw(&self, size: TerminalSize, cx: &App) {
+        let (Some(session), Some(client)) = (self.session, self.client.clone()) else {
+            return;
+        };
+        let shorter = TerminalSize {
+            rows: size.rows.saturating_sub(1).max(1),
+            ..size
+        };
+        log_failure(
+            "asking a program to draw its screen again",
+            async move {
+                client.resize(session, shorter).await?;
+                client.resize(session, size).await
+            },
+            cx,
+        );
+    }
+
     fn apply(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
         let changes_nothing_drawn = updates
             .iter()
             .all(|update| matches!(update, SessionUpdate::AgentDirectoryMoved(_)));
         for update in updates {
             match update {
-                SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
+                SessionUpdate::Snapshot(snapshot) => self.restore_screen(&snapshot, cx),
+                SessionUpdate::Output(bytes) => {
                     let mut asks_for_focus = false;
                     if let Some(screen) = &mut self.screen {
                         let already_asked = screen.reports_focus();
