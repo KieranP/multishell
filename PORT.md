@@ -32,16 +32,16 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-16, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
+As of 2026-12-17, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**: images kept across a reattach, the Ghostty settings not
-  acted on yet, and secure keyboard entry.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h), started on
-  2026-12-16.
-- **14. Services**: reads, row marks and Create Pull Request are in. The pull
-  request and CI pages, sending feedback to an agent and their helper commands
-  are not.
+- **3. Terminals**: images kept across a reattach, and the Ghostty settings not
+  acted on yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
+  the fetching of its remote images are in; nothing draws it yet.
+- **14. Services**: reads, row marks, Create Pull Request and the pull request
+  page are in. That page's checks, review threads and merging, the CI page,
+  sending feedback to an agent and their helper commands are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.

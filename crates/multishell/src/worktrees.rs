@@ -367,11 +367,14 @@ pub(crate) fn worktree_description(
     if let Some(step) = git.base_update_step {
         description["baseUpdateStep"] = json!(base_update_step_word(step));
     }
-    if let Some(pull_request) = git.services.and_then(|it| it.pull_request.as_ref()) {
-        description["pullRequest"] = services::pull_request_record(pull_request);
-    }
-    if let Some(run) = git.services.and_then(|it| it.ci_run.as_ref()) {
-        description["ci"] = services::ci_run_record(run);
+    if let Some(services) = git.services {
+        if let Some(pull_request) = &services.pull_request {
+            let is_outgrown = services.is_pull_request_outgrown;
+            description["pullRequest"] = services::pull_request_record(pull_request, is_outgrown);
+        }
+        if let Some(run) = &services.ci_run {
+            description["ci"] = services::ci_run_record(run);
+        }
     }
     description
 }

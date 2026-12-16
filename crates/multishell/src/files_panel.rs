@@ -10,11 +10,13 @@ mod listings;
 mod pane_toggle;
 mod panel_header;
 mod panel_width;
+mod pull_request_page;
 mod review_page;
 mod review_rows;
 mod row_menu;
 mod search_page;
 mod search_rows;
+mod service_page;
 mod worktree_panel;
 
 use std::collections::{HashMap, HashSet};
@@ -48,6 +50,7 @@ use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::{SendAsked, SendFoot};
 use crate::hosts::Hosts;
 use crate::review_comments::{ReviewComments, pending_count, pending_counts, review_offer};
+use crate::services::{self, Services};
 use crate::tabs::OpenPanes;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -126,6 +129,7 @@ pub(crate) struct FilesPanel {
     search_list: ListState,
     /// Whether each row the list was last told of is a line, not a file.
     search_row_kinds: Vec<bool>,
+    pull_request_scroll: ScrollHandle,
     review_scroll: ScrollHandle,
     review_rows: Entity<ReviewRows>,
     review_foot: Entity<SendFoot>,
@@ -197,6 +201,7 @@ impl FilesPanel {
             cx.observe_global::<GitState>(FilesPanel::settle),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
             cx.observe_global::<BoardCover>(FilesPanel::settle),
+            cx.observe_global::<Services>(FilesPanel::settle),
             cx.observe_global::<ReviewComments>(FilesPanel::redraw_with_review_rows),
         ];
         cx.defer_in(window, |panel, _, cx| panel.settle(cx));
@@ -210,6 +215,7 @@ impl FilesPanel {
             list_scroll: UniformListScrollHandle::new(),
             search_list: ListState::new(0, ListAlignment::Top, px(SEARCH_LIST_OVERDRAW)),
             search_row_kinds: Vec::new(),
+            pull_request_scroll: ScrollHandle::new(),
             review_scroll: ScrollHandle::new(),
             review_rows,
             review_foot,
@@ -303,6 +309,7 @@ impl FilesPanel {
             self.row_menu = None;
             self.search_list.reset(0);
             self.search_row_kinds.clear();
+            self.pull_request_scroll.set_offset(Point::default());
             self.review_scroll.set_offset(Point::default());
             self.fill_fields(cx);
         }
@@ -348,9 +355,7 @@ impl FilesPanel {
     /// The page the panel shows, `None` while it is shut.
     fn shown_page(cx: &App) -> Option<PanelPage> {
         let workspace = saved_workspace(cx)?;
-        workspace
-            .shows_files_panel
-            .then(|| PanelPage::of(workspace.files_panel_mode))
+        workspace.shows_files_panel.then(|| saved_page(cx))
     }
 
     /// Reads the shown list where what it was read for has moved.
@@ -932,22 +937,34 @@ pub(crate) fn search_shortcuts() -> Vec<crate::app::Shortcut> {
     ]
 }
 
+/// The page kept for the panel, whether it shows or not.
+pub(crate) fn saved_page(cx: &App) -> PanelPage {
+    saved_workspace(cx).map_or(PanelPage::Files, |workspace| {
+        PanelPage::of(workspace.files_panel_mode, offers_pull_requests(cx))
+    })
+}
+
+fn offers_pull_requests(cx: &App) -> bool {
+    worktree_in_view(cx)
+        .and_then(|id| saved_workspace(cx)?.worktree(id))
+        .is_some_and(|it| services::offers_pull_request_page(&it.project_id, cx))
+}
+
 /// The View menu's pane items, as `pane_toggled` decides; Search's hands its
 /// field the keyboard.
 pub(crate) fn toggle_pane(asked: PanelPage, cx: &mut App) {
     let Some(workspace) = saved_workspace(cx) else {
         return;
     };
-    let shown = PanelPage::of(workspace.files_panel_mode);
     let (shows, page) = pane_toggled(
         workspace.shows_files_panel,
-        shown,
+        saved_page(cx),
         asked,
         worktree_in_view(cx).is_some(),
     );
     change(cx, |store| {
         store.set_shows_files_panel(shows);
-        if page != shown {
+        if shows {
             store.set_files_panel_mode(page.mode());
         }
     });
@@ -997,8 +1014,8 @@ pub(crate) fn show_panel_page(page: FilesPanelMode, cx: &mut App) {
 
 /// A page's glyph in the panel's header.
 fn set_page(page: PanelPage, cx: &mut App) {
-    let shown = saved_workspace(cx).map(|it| PanelPage::of(it.files_panel_mode));
-    if shown != Some(page) {
+    let saved = saved_workspace(cx).map(|it| it.files_panel_mode);
+    if saved != Some(page.mode()) {
         change(cx, |store| store.set_files_panel_mode(page.mode()));
     }
 }
@@ -1130,10 +1147,14 @@ impl Render for FilesPanel {
         let body = match page {
             PanelPage::Search => search_page::search_page(self, theme, metrics, window, cx),
             PanelPage::Review => review_page::review_page(self, theme, metrics, window, cx),
+            PanelPage::PullRequest => {
+                pull_request_page::pull_request_page(self, theme, metrics, window, cx)
+            }
             PanelPage::Files | PanelPage::Changes => {
                 file_rows::file_list_page(self, page, theme, metrics, window, cx)
             }
         };
+        let offers_pull_requests = offers_pull_requests(cx);
         let has_pending = self
             .worktree
             .as_ref()
@@ -1149,7 +1170,12 @@ impl Render for FilesPanel {
             .w(px(self.width))
             .h_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FilesPanel))
-            .child(panel_header::panel_header(page, has_pending, theme))
+            .child(panel_header::panel_header(
+                page,
+                has_pending,
+                offers_pull_requests,
+                theme,
+            ))
             .child(body)
             .children(self.row_menu_view(theme, metrics, cx))
     }
@@ -1192,16 +1218,13 @@ mod tests {
         cx.update(|cx| {
             let workspace = saved_workspace(cx).unwrap();
             assert!(workspace.shows_files_panel);
-            assert_eq!(
-                PanelPage::of(workspace.files_panel_mode),
-                PanelPage::Changes
-            );
+            assert_eq!(workspace.files_panel_mode, FilesPanelMode::Changes);
             assert_eq!(workspace.change_scope, ChangeScope::Modified);
         });
     }
 
     pub(super) const REPOSITORY: &str = "/repos/demo";
-    const FEATURE: &str = "/repos/feature";
+    pub(super) const FEATURE: &str = "/repos/feature";
 
     pub(super) struct PanelWindow {
         pub(super) cx: TestAppContext,

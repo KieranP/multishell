@@ -27,7 +27,10 @@ pub(crate) struct PullRequestMark {
 impl ServiceMarks {
     pub(super) fn of(services: &BranchServices) -> ServiceMarks {
         ServiceMarks {
-            pull_request: services.pull_request.as_ref().map(PullRequestMark::of),
+            pull_request: services
+                .pull_request
+                .as_ref()
+                .map(|it| PullRequestMark::of(it, InterfaceSection::ProjectsPanel)),
             ci_run: services.ci_run.as_ref().map(|run| run.status),
         }
     }
@@ -38,7 +41,8 @@ impl ServiceMarks {
 }
 
 impl PullRequestMark {
-    fn of(pull_request: &PullRequest) -> PullRequestMark {
+    /// `area` is where it is drawn, whose greys it takes.
+    pub(crate) fn of(pull_request: &PullRequest, area: InterfaceSection) -> PullRequestMark {
         use InterfaceColorKey::{Conflicts, Merged, Queued, TextSecondary, TextTertiary};
         let corner = if pull_request.blocker == Some(PullRequestBlocker::Conflicts) {
             Some((Conflicts, InterfaceSection::PullRequests))
@@ -48,10 +52,10 @@ impl PullRequestMark {
             None
         };
         let (color, corner) = match pull_request.state {
-            PullRequestState::Closed => ((TextSecondary, InterfaceSection::ProjectsPanel), None),
+            PullRequestState::Closed => ((TextSecondary, area), None),
             PullRequestState::Merged => ((Merged, InterfaceSection::Git), None),
-            PullRequestState::Draft => ((TextTertiary, InterfaceSection::ProjectsPanel), corner),
-            PullRequestState::Open => (open_color(pull_request), corner),
+            PullRequestState::Draft => ((TextTertiary, area), corner),
+            PullRequestState::Open => (open_color(pull_request, area), corner),
         };
         PullRequestMark {
             state: pull_request.state,
@@ -62,7 +66,7 @@ impl PullRequestMark {
 }
 
 /// Red for changes asked for whatever else holds, green only where it would merge now.
-fn open_color(pull_request: &PullRequest) -> ThemeColor {
+fn open_color(pull_request: &PullRequest, area: InterfaceSection) -> ThemeColor {
     use InterfaceColorKey::{ChangesRequested, ReadyToMerge, Text, TextSecondary};
     if pull_request.review == PullRequestReview::ChangesRequested {
         return (ChangesRequested, InterfaceSection::PullRequests);
@@ -76,7 +80,7 @@ fn open_color(pull_request: &PullRequest) -> ThemeColor {
         | PullRequestReview::NotRequired
         | PullRequestReview::ChangesRequested => Text,
     };
-    (key, InterfaceSection::ProjectsPanel)
+    (key, area)
 }
 
 pub(crate) fn ci_run_color(status: CiRunStatus) -> ThemeColor {
@@ -99,7 +103,9 @@ mod tests {
     use super::*;
 
     fn color(pull_request: &PullRequest) -> InterfaceColorKey {
-        PullRequestMark::of(pull_request).color.0
+        PullRequestMark::of(pull_request, InterfaceSection::Header)
+            .color
+            .0
     }
 
     #[test]
@@ -127,11 +133,12 @@ mod tests {
     #[test]
     fn a_settled_pull_request_has_no_corner_and_a_conflict_hides_a_queued_merge() {
         let cornered = |state, blocker| {
-            let mark = PullRequestMark::of(&PullRequest {
+            let cornered = PullRequest {
                 blocker,
                 auto_merges_when_ready: true,
                 ..pull_request(1, state)
-            });
+            };
+            let mark = PullRequestMark::of(&cornered, InterfaceSection::Header);
             mark.corner.map(|(key, _)| key)
         };
         let conflicts = Some(PullRequestBlocker::Conflicts);

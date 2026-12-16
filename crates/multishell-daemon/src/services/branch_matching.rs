@@ -1,21 +1,22 @@
 //! Each branch a worktree has out, matched to its pull request and run by the
 //! name it is published under. See Docs/design/services/branch-matching.md.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use multishell_core::model::settings::ServiceIntegration;
 
 use super::ci_run::CiRun;
 use super::ci_run_reads::CiRunReading;
-use super::pull_request::PullRequest;
+use super::merged_heads::MergedHeads;
+use super::pull_request::{PullRequest, PullRequestState};
 use super::pull_request_reads::PullRequestReading;
 use super::readings::{
     BranchServices, ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
     ServiceReading, ServiceStanding,
 };
 use super::remote_repository::pushed_repositories;
-use crate::git::{BranchUpstream, GitRemote};
+use crate::git::{BranchUpstream, ChangesPastHead, GitRemote};
 
 /// What the services last said of one project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,18 +31,20 @@ pub(super) fn match_branches(
     answers: &ServiceAnswers,
     upstreams: &HashMap<String, BranchUpstream>,
     tips: &HashMap<String, String>,
+    merged_heads: &MergedHeads,
     now: SystemTime,
 ) -> ProjectServices {
     let branches = tips
         .iter()
         .map(|(branch, tip)| {
             let upstream = upstreams.get(branch);
+            let pull_request = upstream.and_then(|it| pull_request_of(it, answers));
+            let past_head = changes_past_head(branch, tip, upstream, pull_request);
             let services = BranchServices {
                 upstream: upstream.cloned(),
                 local_tip: Some(tip.clone()),
-                pull_request: upstream
-                    .and_then(|it| pull_request_of(it, answers))
-                    .cloned(),
+                pull_request: pull_request.cloned(),
+                is_pull_request_outgrown: past_head.is_some_and(|it| merged_heads.is_outgrown(&it)),
                 ci_run: upstream.and_then(|it| run_of(it, answers)).cloned(),
                 read_problem: read_problem(answers, upstream, now),
             };
@@ -65,7 +68,41 @@ pub(super) fn match_branches(
             .map(pushed_owners)
             .unwrap_or_default(),
         branches,
+        ..ProjectServices::default()
     }
+}
+
+/// What git is to be asked of the shown merged pull requests.
+pub(super) fn merged_head_questions(
+    answers: &ServiceAnswers,
+    upstreams: &HashMap<String, BranchUpstream>,
+    tips: &HashMap<String, String>,
+) -> HashSet<ChangesPastHead> {
+    tips.iter()
+        .filter_map(|(branch, tip)| {
+            let upstream = upstreams.get(branch)?;
+            let pull_request = pull_request_of(upstream, answers);
+            changes_past_head(branch, tip, Some(upstream), pull_request)
+        })
+        .collect()
+}
+
+/// `None` where the branch is still at its merged head, or was not merged.
+fn changes_past_head(
+    branch: &str,
+    tip: &str,
+    upstream: Option<&BranchUpstream>,
+    pull_request: Option<&PullRequest>,
+) -> Option<ChangesPastHead> {
+    let (upstream, pull_request) = (upstream?, pull_request?);
+    (pull_request.state == PullRequestState::Merged && pull_request.head_commit != tip).then(|| {
+        ChangesPastHead {
+            head: pull_request.head_commit.clone(),
+            tip: tip.to_owned(),
+            own_remote_branch: format!("{}/{}", upstream.remote, upstream.branch),
+            own_branch: branch.to_owned(),
+        }
+    })
 }
 
 fn pushed_owners(reading: &PullRequestReading) -> HashMap<String, String> {
@@ -172,7 +209,7 @@ fn read_problem(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::{CiRunStatus, PullRequestReview, PullRequestState, RemoteRepository};
+    use crate::services::{CiRunStatus, PullRequestReview, RemoteRepository};
 
     fn repository(owner: &str) -> RemoteRepository {
         RemoteRepository {
@@ -210,6 +247,7 @@ mod tests {
             answers,
             &HashMap::from([("mine".to_owned(), upstream)]),
             &HashMap::from([("mine".to_owned(), "abc".to_owned())]),
+            &MergedHeads::default(),
             SystemTime::now(),
         )
         .branches
@@ -296,6 +334,7 @@ mod tests {
             &answers,
             &HashMap::new(),
             &HashMap::new(),
+            &MergedHeads::default(),
             SystemTime::now(),
         );
 

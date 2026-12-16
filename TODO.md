@@ -193,7 +193,11 @@ capture.sh does.
         protocol.
   - [x] Images a program names by file, temporary file or shared memory, in a
         local pane.
-  - [ ] Images kept across a reattach.
+  - [ ] A reattach keeping the main screen and scrollback under a full-screen
+        program, lost today: send libghostty's binary snapshot for every pane,
+        pixels dropped, and compressed for a remote host.
+  - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
+        app fills them from its old screen or asks for the pixels in pieces.
   - [x] Curly, double, dotted and dashed underlines, and overlines.
   - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
@@ -482,8 +486,8 @@ capture.sh does.
         conflicts or auto-merge.
   - [x] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
         its ring still under Reduce Motion.
-  - [x] A click opening the panel on that page, which shows Files until 14d and
-        14f draw the pages; a tooltip with the title, state, CI outcome and a
+  - [x] A click opening the panel on that page, the CI one showing Files
+        until 14f draws it; a tooltip with the title, state, CI outcome and a
         commit that is not the local tip.
   - [x] "Not updated since", "Not read yet" and "is not logged in" in the
         tooltip.
@@ -500,20 +504,20 @@ capture.sh does.
   - [x] Alerts: branch not pushed, no remote, remotes or unpushed commits
         unknown, the page not opened.
 - [ ] 14d. The pull request page:
-  - [ ] Its tab in the panel's header, only while `gh` is installed; a saved
+  - [x] Its tab in the panel's header, only while `gh` is installed; a saved
         page whose tool has gone showing Files.
-  - [ ] The card: number, title, state, branches and a link to the browser.
-  - [ ] Empty pages: no pull request (pushed or not, with Create), the trunk, no
+  - [x] The card: number, title, state, branches and a link to the browser.
+  - [x] Empty pages: no pull request (pushed or not, with Create), the trunk, no
         branch, not hosted, turned off, not read yet.
-  - [ ] Notes for a stale list, stale checks, unread comments, and commits made
-        since the pull request merged.
+  - [x] Notes for a stale list and commits made since the pull request merged.
+  - [ ] Notes for stale checks and unread comments.
   - [ ] The merge path: draft, conflicts, behind base, checks, review and rules,
         each with its hint, and Merge off while steps are left.
   - [ ] Checks with Required tags and "2 of 4" counts, in lists that collapse,
         each opening in the browser.
   - [ ] Review threads: author, file and line, Outdated and the comment's first
         lines, each opening in the browser.
-  - [ ] Its end: Remove Worktree once merged, Create Pull Request once closed or
+  - [x] Its end: Remove Worktree once merged, Create Pull Request once closed or
         outgrown.
   - [ ] The merge form: the repository's allowed methods, subject and message
         from GitHub's own, edits kept per method, Restore Default, rebase's
@@ -521,8 +525,8 @@ capture.sh does.
   - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
-      worktree removal; one outgrown by later commits, and `isOutgrown` in
-      `worktrees show`.
+      worktree removal. One outgrown by later commits, and `isOutgrown` in
+      `worktrees show`, came with 14d.
 - [ ] 14f. The CI page, through CircleCI:
   - [ ] Its tab in the panel's header, only while a new enough `circleci` is
         installed.

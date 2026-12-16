@@ -48,6 +48,7 @@ icons! {
     Document = "document.svg",
     DocumentMagnifyingGlass = "document-magnifying-glass.svg",
     EllipsisCircle = "ellipsis-circle.svg",
+    ExternalLink = "services/external-link.svg",
     FileTree = "file-tree.svg",
     Folder = "folder.svg",
     FolderPlus = "folder-plus.svg",

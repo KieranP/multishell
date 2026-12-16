@@ -5,6 +5,7 @@ mod branch_name;
 mod branch_scan;
 mod branch_upstreams;
 mod branches;
+mod changes_past_head;
 mod executable;
 mod fetch;
 mod file_listing;
@@ -46,6 +47,7 @@ pub(crate) use branches::{
     branch_blocking, branch_tip, current_branch_ref, default_branch_name, delete_branch,
     has_local_branch, new_worktree_branches, start_point_ref,
 };
+pub(crate) use changes_past_head::{ChangesPastHead, has_changes_past_head};
 #[cfg(test)]
 pub(crate) use executable::git_on_path;
 use executable::login_variables;

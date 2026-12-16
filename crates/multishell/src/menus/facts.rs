@@ -6,7 +6,7 @@ use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
 use crate::debug_tools::are_debug_tools_on;
-use crate::files_panel::PanelPage;
+use crate::files_panel::{PanelPage, saved_page};
 use crate::project_actions::{OfferedAction, actions_offered_in};
 use crate::theme::every_theme;
 use crate::workspace::{Workspace, worktree_in_view};
@@ -73,7 +73,7 @@ impl MenuFacts {
             shows_hidden_files: saved.is_some_and(|it| it.shows_ignored_files),
             shown_page: saved
                 .filter(|it| it.shows_files_panel)
-                .map(|it| PanelPage::of(it.files_panel_mode)),
+                .map(|_| saved_page(cx)),
             tab: workspace
                 .tab_area_in_view(cx)
                 .and_then(|area| area.read(cx).tab_in_view(cx)),
