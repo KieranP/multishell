@@ -753,8 +753,9 @@ capture.sh does.
   - [x] The debug variant from the worktree's name, with its own bundle id.
   - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
-- [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
-      runtime and entitlements.
+- [ ] 19b. Signing:
+  - [x] With a stable local identity, else ad hoc, under the hardened runtime
+        and with the entitlements.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [ ] 19c. The Linux binary and `multishell.desktop`.

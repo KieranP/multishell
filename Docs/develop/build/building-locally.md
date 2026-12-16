@@ -25,9 +25,12 @@
   copy runs under the same lock.
 - **`make clean` is `cargo clean` on this tree's `target`**, bundles included.
   Cargo refuses a folder with no manifest, so a wrong path removes nothing.
-- **`make signing-identity` is for once per Mac** (design/signing.md). The
-  bundles are signed ad hoc for now, so macOS asks for each permission again
-  after a rebuild.
+- **`make signing-identity` is for once per Mac** (design/signing.md). Without
+  its certificate a bundle is signed ad hoc, and macOS asks for each permission
+  again after a rebuild.
+- **`MULTISHELL_SIGN_IDENTITY` names another certificate**, for the build and
+  for `make signing-identity` alike, and `-` signs ad hoc without reading the
+  keychain.
 
 ## What a bundle says about itself
 
