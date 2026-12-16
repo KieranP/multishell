@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{BaseUpdate, BaseUpdateOutcome};
 use crate::git::{
     GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, UpdateMethod, fetch, held_index_lock, is_stop_from,
-    lines, output_of, run_with_variables, unfinished_update,
+    lines, output_of, run_with_variables, uncommitted_changes, unfinished_update,
 };
 use crate::protocol::RequestFailure;
 
@@ -68,8 +68,22 @@ pub(crate) async fn update_from_base(
         Ok(conflicted_paths) if !conflicted_paths.is_empty() => {
             Ok(BaseUpdateOutcome::Stopped { conflicted_paths })
         }
+        _ if forgot_empty_merge(git, update).await => {
+            Err(locked_or_refused(refusal, worktree).await)
+        }
         _ => Err(git_failure(refusal)),
     }
+}
+
+/// git 2.39 begins a merge and only then finds the index locked. Left there, the
+/// next commit would call the base merged with none of its changes.
+async fn forgot_empty_merge(git: &Path, update: &BaseUpdate) -> bool {
+    let worktree = &update.worktree;
+    update.method == UpdateMethod::Merge
+        && uncommitted_changes(git, worktree)
+            .await
+            .is_ok_and(|changes| changes.is_empty())
+        && output_of(git, worktree, &["merge", "--quit"]).await.is_ok()
 }
 
 /// Never autostashed: the stash stack is every worktree's. The rest stand
@@ -296,29 +310,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_locked_index_git_does_not_name_is_found_by_its_file() {
+    async fn a_merge_begun_with_nothing_merged_in_is_forgotten_and_a_lock_named_by_its_file() {
         let behind = idle();
         let scratch = behind.top.with_file_name("older-git");
         std::fs::create_dir(&scratch).unwrap();
-        let older = logging_git(
+        let like_git_2_39_under_a_lock = logging_git(
             &scratch,
-            "[ \"$1\" = merge ] && { echo 'error: Unable to write index.' >&2; exit 128; }\n\
+            "if [ \"$1\" = merge ] && [ \"$2\" != --quit ]; then\n\
+             \"$GIT\" update-ref ORIG_HEAD HEAD\n\
+             \"$GIT\" rev-parse refs/remotes/origin/main > \"$(\"$GIT\" rev-parse --git-dir)/MERGE_HEAD\"\n\
+             echo 'error: Unable to write index.' >&2\n\
+             exit 1\n\
+             fi\n\
              exec \"$GIT\" \"$@\"",
         );
         let update = update(&behind, UpdateMethod::Merge);
-        let unlocked = update_from_base(&older, &update).await;
+
+        let unlocked = update_from_base(&like_git_2_39_under_a_lock, &update).await;
+        assert_eq!(unfinished_update(&behind.feature).await, None);
+        let record = record_directory_from_git_file(&behind.feature).unwrap();
+        let lock = record.join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        let locked = update_from_base(&like_git_2_39_under_a_lock, &update).await;
+
         assert!(
             matches!(&unlocked, Err(RequestFailure::Git(_))),
             "{unlocked:?}"
         );
-        let record = record_directory_from_git_file(&behind.feature).unwrap();
-        let lock = record.join("index.lock");
-        std::fs::write(&lock, "").unwrap();
-
-        let locked = update_from_base(&older, &update).await;
-
         let words = format!("error: Unable to write index.\n{}", lock.display());
         assert_eq!(locked, Err(RequestFailure::IndexLocked(words)));
+        assert_eq!(unfinished_update(&behind.feature).await, None);
     }
 
     #[tokio::test]
