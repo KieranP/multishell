@@ -245,7 +245,7 @@ Docs/design/remote-hosts.md says what a user sees.
   probe over ssh prints `uname -s`, `uname -m` and the ids installed; a missing
   id is copied over the same ssh into a 0700 folder as `.partial` and renamed in
   whole. A rebuild is a new id, so a host never runs a build other than the
-  app's, and old ids stay until removed by hand.
+  app's. A daemon removes other ids unused for a month as it starts.
 - **Which build**: `multishell-<os>-<arch>` (Rust's names, `linux-aarch64`),
   else the app's own helper for a host of this machine's OS and architecture. A
   host with neither is unreachable, saying which system it lacks.
@@ -292,7 +292,7 @@ Docs/design/remote-hosts.md says what a user sees.
 
 ## Checking
 
-Local behaviour runs through the in-process daemon in every test. The Linux
-container doubles as a remote host: it runs sshd, and integration tests connect
-to it from macOS and from a second container. Each step after Remote hosts is
-checked on a local project and on a remote one.
+Local behaviour runs through the in-process daemon in every test, and a remote
+host's through a stand-in `ssh`. build/helper-builds.md has the check over a
+real sshd. Each step after Remote hosts is checked on a local project and on a
+remote one.

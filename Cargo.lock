@@ -3413,6 +3413,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "signal-hook",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "uuid",

@@ -768,7 +768,7 @@ capture.sh does.
 - [x] 19c. The Linux binary and `multishell.desktop`.
 - [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
-- [ ] 19e. The app installing those builds over ssh.
+- [x] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
@@ -847,6 +847,8 @@ capture.sh does.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.
+  - [ ] The static Linux helper against a glibc one on an idle machine, to settle
+        its allocator (develop/build/helper-builds.md).
 
 </details>
 

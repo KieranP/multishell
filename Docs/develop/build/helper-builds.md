@@ -28,8 +28,9 @@ it carries one per system: `multishell-linux-x86_64` and
 ## Size and the copy
 
 A host is given each app version once, over the user's ssh, before its first
-terminal there opens. The `helper` profile in `Cargo.toml` is for that. The
-helper for Apple silicon, the only one measured so far:
+terminal there opens. The `helper` profile in `Cargo.toml` is for that. It makes
+the aarch64 Linux build 9.1 MB, 4.1 MB compressed, and the x86_64 one 10.8 MB
+and 4.5 MB. The Apple silicon one, under each profile tried:
 
 | Profile                      | Size    | Compressed by ssh |
 | ---------------------------- | ------- | ----------------- |
@@ -38,9 +39,28 @@ helper for Apple silicon, the only one measured so far:
 | stripped, thin LTO           | 8.5 MB  | 3.5 MB            |
 | stripped, fat LTO (`helper`) | 8.1 MB  | 3.5 MB            |
 
-- **The copy alone turns ssh's compression on.** At 10 Mbit/s that is about 3
-  seconds in place of 6 and a half, or 10 for an unstripped release. It costs a
-  quarter second of one core. The daemon's connection goes without: a key and
-  its echo are too small to gain.
+- **The copy alone turns ssh's compression on.** At 10 Mbit/s the aarch64 Linux
+  build then takes about 3 seconds in place of 7. It costs a quarter second of
+  one core. The daemon's connection goes without: a key and its echo are too
+  small to gain.
+- **Whether to replace musl's own allocator is open.** Over three rounds on a
+  busy machine, eight terminals printing took the daemon 2.8, 4.5 and 3.3 s of
+  processor time, against glibc's 2.5, 3.0 and 3.2 s. Listing 20,000 files took
+  0.7 to 0.8 s against 0.6 s. The daemon held 6 MB where glibc's held 26 to 29.
+  Another allocator would spend some of that memory, so measure on an idle
+  machine first.
 - **Optimising for size is not used.** It would also build libghostty-vt as
   `ReleaseSmall`, and the host's daemon parses every byte its terminals print.
+
+## Checking one
+
+- **The copy over a real sshd**, in the Linux container with a key made there:
+  `Scripts/linux-run.sh Scripts/linux/ssh-install-check.sh`, after
+  `make helpers` in it. It connects to a host with no helper, with another
+  build's and with this one, then asks for a system no build is for.
+- **What builds cost as a host's daemon**: the ignored test
+  `what_each_build_costs_as_a_hosts_daemon`, given them as
+  `MULTISHELL_BUILDS_TO_COMPARE=musl=PATH,glibc=PATH`. It prints the time, the
+  daemon's processor time and its memory for terminals printing and for file
+  listings. Compare builds of one profile: a debug one takes half a minute to
+  parse a megabyte.
