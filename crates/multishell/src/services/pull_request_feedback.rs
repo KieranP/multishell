@@ -3,17 +3,19 @@
 
 use gpui::App;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
-use multishell_daemon::{CheckLog, CiRunStatus, PullRequest, PullRequestCheck, ReviewThread};
+use multishell_daemon::{
+    CheckLog, CiRunStatus, PullRequest, PullRequestCheck, PullRequestPageReading, ReviewThread,
+};
 
 use super::merge_path::{MergePath, MergeStep, MergeStepKind};
 use super::page_readings::{checks_of, threads_of};
 use super::pull_request_note::PullRequestFeedback;
 use super::pull_request_page::{PullRequestPage, pull_request_page};
 use crate::files_panel::PanelPage;
-use crate::handoff::choices::{ItemKey, ItemSource, SendableItem};
+use crate::handoff::choices::{ItemChoices, ItemKey, ItemSource, SendableItem};
 use crate::handoff::send_claim::send_phase;
 use crate::handoff::send_foot::SendOffer;
-use crate::handoff::worktree_choices::{change_choices, choices_of, items_offer};
+use crate::handoff::worktree_choices::{change_choices, items_offer};
 use crate::workspace_state::saved_workspace;
 
 /// `None` for a check that did not fail. Only a required one starts checked.
@@ -107,16 +109,19 @@ pub(crate) fn feedback_offer(worktree: &WorktreeId, cx: &App) -> SendOffer {
     items_offer(PanelPage::PullRequest, worktree, &items, cx)
 }
 
-/// What the page's checked items say, with no log read yet.
+/// What the checked items of `reading` say, with no log read yet. Its checks are
+/// of `pull_request`'s head.
 pub(super) fn checked_feedback(
     pull_request: &PullRequest,
-    worktree: &Worktree,
-    cx: &App,
+    reading: &PullRequestPageReading,
+    choices: &ItemChoices,
 ) -> Vec<(SendableItem, PullRequestFeedback)> {
-    let choices = choices_of(worktree.id(), cx);
-    let checks = listed_checks(pull_request, worktree, cx).unwrap_or_default();
-    let threads = listed_threads(pull_request, worktree, cx).unwrap_or_default();
-    let checks = checks.iter().filter_map(|check| {
+    let checks = reading.checks.as_ref().and_then(|it| it.checks.as_deref());
+    let threads = reading
+        .threads
+        .as_ref()
+        .and_then(|it| it.threads.as_deref());
+    let checks = checks.unwrap_or_default().iter().filter_map(|check| {
         let feedback = PullRequestFeedback::Check {
             check: check.clone(),
             head_commit: pull_request.head_commit.clone(),
@@ -124,11 +129,9 @@ pub(super) fn checked_feedback(
         };
         Some((check_item(pull_request, check)?, feedback))
     });
-    let threads = threads
-        .iter()
-        .map(|it| (thread_item(it), PullRequestFeedback::Thread(it.clone())));
+    let threads = threads.unwrap_or_default().iter();
     checks
-        .chain(threads)
+        .chain(threads.map(|it| (thread_item(it), PullRequestFeedback::Thread(it.clone()))))
         .filter(|(item, _)| choices.is_checked(item))
         .collect()
 }

@@ -10,6 +10,7 @@ pub(crate) mod note_text;
 pub(crate) mod recipients;
 pub(crate) mod send_claim;
 pub(crate) mod send_foot;
+pub(crate) mod send_outcome;
 pub(crate) mod worktree_choices;
 
 #[cfg(test)]
@@ -86,9 +87,12 @@ pub(crate) fn not_pasted_words(agent_name: &str) -> String {
 }
 
 /// For a page's Send, which says the rest over its foot.
-pub(crate) fn alert_if_not_written(sending: Task<Result<usize, HandoffFailure>>, cx: &mut App) {
+pub(crate) fn alert_if_not_written(
+    failure: impl Future<Output = Option<HandoffFailure>> + 'static,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| {
-        if let Err(HandoffFailure::NotWritten(words)) = sending.await {
+        if let Some(HandoffFailure::NotWritten(words)) = failure.await {
             cx.update(|cx| alert(&words, cx));
         }
     })

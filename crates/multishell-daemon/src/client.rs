@@ -31,8 +31,9 @@ use crate::protocol::{
 };
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    CheckLog, MergeOptions, PullRequestCheck, PullRequestWrite, PullRequestWriteEnd,
-    ServiceReadFailure, ServiceStandIn, ServiceWebPage,
+    CheckLog, MergeOptions, PullRequest, PullRequestCheck, PullRequestPageParts,
+    PullRequestPageReading, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure,
+    ServiceStandIn, ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -864,6 +865,31 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::MergeOptions(options) => Ok(options),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// The parts asked for of what its page lists, each with its answer or why not.
+    pub fn read_pull_request_page(
+        &self,
+        worktree: PathBuf,
+        pull_request: PullRequest,
+        parts: PullRequestPageParts,
+    ) -> impl Future<Output = Result<PullRequestPageReading, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadPullRequestPage {
+            worktree,
+            pull_request: Box::new(pull_request),
+            parts,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::PullRequestPage(reading)
+                    if reading.checks.is_some() == parts.checks
+                        && reading.threads.is_some() == parts.threads =>
+                {
+                    Ok(*reading)
+                }
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

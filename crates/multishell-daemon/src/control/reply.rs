@@ -55,6 +55,11 @@ pub enum ControlRefusal {
     BaseUpdateUnavailable {
         id: String,
     },
+    /// Nothing was sent; why, in the tool's words.
+    ChecksNotRead {
+        id: String,
+        reason: String,
+    },
     /// `None` where git could not count them.
     CommitsOnNoBranch {
         id: String,
@@ -90,6 +95,10 @@ pub enum ControlRefusal {
     FilesPanelListsNoFiles {},
     /// No git on the PATH of the login shell of the worktree's host.
     GitNotFound {},
+    /// A Send from the worktree's pull request page has not ended.
+    HandoffUnderWay {
+        id: String,
+    },
     InvalidBranchName {
         #[serde(rename = "_0")]
         name: String,
@@ -208,6 +217,12 @@ pub enum ControlRefusal {
     NothingInView {},
     /// No sheet or quick switcher is up to take down.
     NothingPresented {},
+    /// The page has nothing checked and not sent already.
+    NothingToHandoff {
+        #[serde(rename = "_0")]
+        page: ServicePage,
+        id: String,
+    },
     /// The worktree has no review comment waiting to be sent.
     NothingToSend {
         id: String,
@@ -309,6 +324,11 @@ pub enum ControlRefusal {
     TabShowsNoFile {
         #[serde(with = "wire_uuid")]
         id: Uuid,
+    },
+    /// Nothing was sent; why, in the tool's words.
+    ThreadsNotRead {
+        id: String,
+        reason: String,
     },
     /// Never stashed, so an update over them is refused; as status prints each.
     UncommittedChanges {
@@ -605,6 +625,33 @@ mod tests {
                 r#"{"refusal":{"nothingToSend":{"id":"w-1"}}}"#,
             ),
             (
+                ControlReply::refused(ControlRefusal::NothingToHandoff {
+                    page: ServicePage::PullRequest,
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"nothingToHandoff":{"_0":"pull-request","id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::HandoffUnderWay {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"handoffUnderWay":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ChecksNotRead {
+                    id: "w-1".to_owned(),
+                    reason: "x".to_owned(),
+                }),
+                r#"{"refusal":{"checksNotRead":{"id":"w-1","reason":"x"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ThreadsNotRead {
+                    id: "w-1".to_owned(),
+                    reason: "x".to_owned(),
+                }),
+                r#"{"refusal":{"threadsNotRead":{"id":"w-1","reason":"x"}}}"#,
+            ),
+            (
                 ControlReply::refused(ControlRefusal::FileNotOpenable {
                     path: "docs/a.pdf".to_owned(),
                 }),
@@ -621,7 +668,7 @@ mod tests {
     fn an_empty_answer_or_a_refusal_this_build_does_not_know_is_no_reply() {
         assert_eq!(ControlReply::parse(""), None);
         assert_eq!(
-            ControlReply::parse(r#"{"refusal":{"threadsNotRead":{"id":"w-1","reason":"x"}}}"#),
+            ControlReply::parse(r#"{"refusal":{"heldByAnotherApp":{"id":"w-1"}}}"#),
             None
         );
     }

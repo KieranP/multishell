@@ -11,7 +11,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 
 use super::HandoffFailure;
-use super::choices::ItemChoices;
+use super::choices::{ItemChoices, ItemKey};
 use super::recipients::{HandoffRecipient, ListedRecipient, recipient_shown};
 use super::send_claim::SendPhase;
 use crate::files_panel::PanelPage;
@@ -32,6 +32,8 @@ pub(crate) struct HandoffState {
     pub(super) receipts: HashMap<WorktreeId, HashMap<PanelPage, String>>,
     /// Alive while a Send of the worktree's items is under way.
     pub(super) sends: HashMap<WorktreeId, Weak<Cell<SendPhase>>>,
+    /// Alive while the items are written and pasted.
+    pub(super) held: HashMap<WorktreeId, Vec<Weak<Vec<ItemKey>>>>,
 }
 
 impl Global for HandoffState {}
@@ -115,7 +117,7 @@ pub(crate) fn note_pane_gone(page: PanelPage, worktree: &WorktreeId, cx: &mut Ap
 
 /// Nothing for a worktree removed meanwhile: one made again at its path would
 /// show the miss of the other.
-fn say_over_foot(page: PanelPage, worktree: &WorktreeId, miss: String, cx: &mut App) {
+pub(crate) fn say_over_foot(page: PanelPage, worktree: &WorktreeId, miss: String, cx: &mut App) {
     if saved_workspace(cx).is_none_or(|it| it.worktree(worktree).is_none()) {
         return;
     }
@@ -143,7 +145,8 @@ pub(crate) fn forget_handoffs_but(is_listed: impl Fn(&Path) -> bool, cx: &mut Ap
         .chain(state.misses.keys())
         .chain(state.choices.keys())
         .chain(state.receipts.keys())
-        .chain(state.sends.keys());
+        .chain(state.sends.keys())
+        .chain(state.held.keys());
     // Taking the global to write redraws every foot.
     if kept.all(|it| is_listed(it)) {
         return;
@@ -155,4 +158,5 @@ pub(crate) fn forget_handoffs_but(is_listed: impl Fn(&Path) -> bool, cx: &mut Ap
     state.choices.retain(|it, _| is_listed(it));
     state.receipts.retain(|it, _| is_listed(it));
     state.sends.retain(|it, _| is_listed(it));
+    state.held.retain(|it, _| is_listed(it));
 }

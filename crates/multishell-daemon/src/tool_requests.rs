@@ -10,7 +10,8 @@ use crate::login_environment::LoginEnvironment;
 use crate::protocol::{ReplyBody, RequestBody};
 use crate::service_tools::{service_tools, stood_in_for};
 use crate::services::{
-    ServiceStandIn, find_web_page, read_check_logs, read_merge_options, write_to_pull_request,
+    ServiceStandIn, find_web_page, read_check_logs, read_merge_options, read_pull_request_page,
+    write_to_pull_request,
 };
 use crate::shell_detection::{host_shells, listed_shells};
 use crate::worktree_requests::{Answering, git};
@@ -74,6 +75,19 @@ pub(crate) fn answer_later(
                 Ok(ReplyBody::MergeOptions(
                     read_merge_options(&project, &page, number, tools).await,
                 ))
+            }))
+        }
+        RequestBody::ReadPullRequestPage {
+            worktree,
+            pull_request,
+            parts,
+        } => {
+            let (worktree, pull_request, parts) = (worktree.clone(), pull_request.clone(), *parts);
+            let daemon = daemon.clone();
+            Some(Box::pin(async move {
+                let tools = daemon.service_tools(stand_in).await;
+                let reading = read_pull_request_page(&worktree, &pull_request, parts, tools).await;
+                Ok(ReplyBody::PullRequestPage(Box::new(reading)))
             }))
         }
         RequestBody::ReadCheckLogs {

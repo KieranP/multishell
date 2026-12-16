@@ -39,7 +39,8 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   helper. With no app connected the helper gets `noWindow`. A helper that hangs
   up first is told to the app as withdrawn, which stops a `worktrees add`: the
   hook or `git worktree add` running then, or the next one where none is. A
-  `worktrees update` stops once its fetch ends, before git writes to the branch.
+  `worktrees update` stops once its fetch ends, before git writes to the branch,
+  and a `pr send` wherever it is before its paste.
 
 The requests in this build are `open`, `info`, `quit`, `window` `size`,
 `full-screen`, `sidebar-width` and `panel-width`, `debug screenshot` (window,
@@ -56,13 +57,13 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui show`
 `pull-request` and `ci`, `ui menu`, `ui switcher`, `ui dismiss`, `files` `list`,
 `filter`, `expand`, `collapse` and `search`, `review` `list`, `add`, `send` and
-`clear`, `debug tools`, `debug samples` with `--last` alone, `debug memory`,
-`debug report`, `debug notifications` and `debug services`, and the hooks'
-`agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any other command
-or subcommand the Swift helper knew exits 2 with "X is not in this build of
-Multishell yet", a usage error, so a script sees the same code as for a typo. A
-refusal's hint keeps Swift's words even where it names such a command, since each
-lands with a later step.
+`clear`, `pr send`, `debug tools`, `debug samples` with `--last` alone, `debug
+memory`, `debug report`, `debug notifications` and `debug services`, and the
+hooks' `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any other
+command or subcommand the Swift helper knew exits 2 with "X is not in this build
+of Multishell yet", a usage error, so a script sees the same code as for a typo.
+A refusal's hint keeps Swift's words even where it names such a command, since
+each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -110,6 +111,9 @@ lands with a later step.
 - **`review send` while an earlier Send is still writing its file is refused**
   with `nothingToSend`, the comments being on their way. Swift wrote the file
   and pasted in one call, so no second Send could come between.
+- **Two `pr send --threads` at once do not both send a thread**: the second is
+  `handoffUnderWay` while the first writes its file. Swift wrote and pasted in
+  one call.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
   showed the "Not a git repository" alert in the window; the helper's caller is
   a script, which reads the refusal.

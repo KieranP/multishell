@@ -16,6 +16,7 @@ mod project_read;
 mod pull_request;
 mod pull_request_checks;
 mod pull_request_merge;
+mod pull_request_page_read;
 mod pull_request_reads;
 mod pull_request_writes;
 mod readings;
@@ -44,6 +45,8 @@ pub use pull_request_merge::{
     MergeMessage, MergeMethod, MergeOptions, PullRequestMerge, PullRequestWrite,
     PullRequestWriteEnd, WriteNumber,
 };
+pub use pull_request_page_read::PullRequestPageParts;
+pub(crate) use pull_request_page_read::read_pull_request_page;
 pub(crate) use pull_request_writes::{
     PullRequestWrites, read_merge_options, write_to_pull_request,
 };

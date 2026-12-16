@@ -86,9 +86,17 @@ issue.
 - **Escapes and control characters are taken out of the whole note**, as anyone
   who may comment writes some of it. A bare `\r` in a log becomes a space, since
   Markdown ends a line there and the rest would leave the quote.
-- **While logs read, Send is off**, so a second click sends nothing twice: every
-  Send is claimed before any read, and one of threads alone too, its note being
-  written off the main thread.
+- **While logs read, Send is off**, so a second click sends nothing twice: a
+  Send with checks is claimed before any read. `pr send --threads` goes
+  meanwhile, as no log holds it up.
+- **An item is held from the last look at the boxes to its mark**, its note being
+  written off the main thread. The Send reading logs leaves out a thread that
+  went or is on its way, and one with only held items is refused as under way.
+  Cost: where the holder's paste then fails, the thread waits checked for the
+  next Send.
+- **Ctrl-C on `pr send` stops it until the paste itself**: the page's Send is
+  offered again at once and nothing is marked. `gh` runs on to its end, and a
+  note half way to its file waits for the sweep.
 - **A Send off the PR page, or with the app in the background, reads its checks,
   their head and its threads first**, as the page reads them only while shown
   and frontmost, so none sent are stale. A box nobody has seen is not sent

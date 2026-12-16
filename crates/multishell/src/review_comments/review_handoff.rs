@@ -48,7 +48,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let sending = self.send_review_noting_miss(recipient, true, window, cx);
-        alert_if_not_written(sending, cx);
+        alert_if_not_written(async move { sending.await.err() }, cx);
     }
 
     /// As `send_review`, its miss said over the page's foot.

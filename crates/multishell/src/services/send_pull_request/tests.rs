@@ -1,3 +1,4 @@
+use std::future::pending;
 use std::path::PathBuf;
 
 use multishell_core::shared::id::SessionId;
@@ -6,8 +7,9 @@ use multishell_daemon::{
     PullRequestPageReading, PullRequestState, ReviewThread, ReviewThreads,
 };
 
-use super::fake_log_reads::{answer_logs_for_test, asked_logs_for_test};
+use super::fake_daemon_reads::{answer_logs_for_test, asked_logs_for_test};
 use super::*;
+use crate::git_state::set_frontmost_for_test;
 use crate::handoff::choices::ItemState;
 use crate::handoff::handoff_state::{forget_handoffs_but, miss_on};
 use crate::handoff::send_foot::SendOffer;
@@ -21,25 +23,30 @@ use crate::workspace_state::change;
 const REPOSITORY: &str = "/repos/demo";
 const CHECKS_BOX: &str = "merge-step-box 1";
 const THREADS_BOX: &str = "merge-step-box 2";
-const REQUIRED_BOX: &str = "merge-check-box 1";
+pub(crate) const REQUIRED_BOX: &str = "merge-check-box 1";
 const OPTIONAL_BOX: &str = "merge-check-box 2";
-const THREAD_BOX: &str = "merge-thread-box 0";
+pub(crate) const THREAD_BOX: &str = "merge-thread-box 0";
 
-struct Page {
-    sending: Sending,
-    shown: PullRequest,
+pub(crate) struct Page {
+    pub(crate) sending: Sending,
+    pub(crate) shown: PullRequest,
     local_tip: String,
 }
 
 /// The page of an open pull request with a passed check, a required and an
 /// optional failed one, and a thread, its worktree's pane running Claude Code.
-fn page() -> Page {
+pub(crate) fn page() -> Page {
+    page_over(one_comment_for("claude"))
+}
+
+pub(crate) fn page_over(sending: Sending) -> Page {
     let mut page = Page {
-        sending: one_comment_for("claude"),
+        sending,
         shown: pull_request(7, PullRequestState::Open),
         local_tip: "abc1234".to_owned(),
     };
     page.sending.cx.update(|cx| {
+        set_frontmost_for_test(true, cx);
         change(cx, |store| {
             store.set_files_panel_mode(PanelPage::PullRequest.mode());
         });
@@ -49,7 +56,7 @@ fn page() -> Page {
     page
 }
 
-fn checks() -> Vec<PullRequestCheck> {
+pub(crate) fn checks() -> Vec<PullRequestCheck> {
     let test = PullRequestCheck {
         has_log: true,
         ..check("test", CiRunStatus::Failed, true)
@@ -58,7 +65,7 @@ fn checks() -> Vec<PullRequestCheck> {
     vec![check("build", CiRunStatus::Passed, true), test, danger]
 }
 
-fn log(text: &str) -> CheckLog {
+pub(crate) fn log(text: &str) -> CheckLog {
     CheckLog::Read {
         text: text.to_owned(),
         cut_lines: 0,
@@ -86,11 +93,11 @@ impl Page {
         self.sending.cx.run_until_parked();
     }
 
-    fn hear(&mut self, checks: Vec<PullRequestCheck>, threads: Vec<ReviewThread>) {
+    pub(crate) fn hear(&mut self, checks: Vec<PullRequestCheck>, threads: Vec<ReviewThread>) {
         self.hear_answers(Some(checks), Some(threads));
     }
 
-    fn hear_answers(
+    pub(crate) fn hear_answers(
         &mut self,
         checks: Option<Vec<PullRequestCheck>>,
         threads: Option<Vec<ReviewThread>>,
@@ -116,11 +123,11 @@ impl Page {
         self.sending.cx.run_until_parked();
     }
 
-    fn offer(&self) -> SendOffer {
+    pub(crate) fn offer(&self) -> SendOffer {
         self.sending.cx.read(|cx| feedback_offer(&worktree(), cx))
     }
 
-    fn miss(&self) -> Option<String> {
+    pub(crate) fn miss(&self) -> Option<String> {
         self.sending
             .cx
             .read(|cx| miss_on(PAGE, &worktree(), cx).map(str::to_owned))
@@ -135,7 +142,7 @@ impl Page {
         self.spoken().labelled(label)[0].toggled.clone()
     }
 
-    fn asked(&self) -> Vec<(String, Vec<String>)> {
+    pub(crate) fn asked(&self) -> Vec<(String, Vec<String>)> {
         self.sending.cx.read(asked_logs_for_test)
     }
 
@@ -144,7 +151,7 @@ impl Page {
         self.sending.cx.run_until_parked();
     }
 
-    fn host_answers(&mut self, answer: Result<Vec<CheckLog>, ClientError>) {
+    pub(crate) fn host_answers(&mut self, answer: Result<Vec<CheckLog>, ClientError>) {
         self.sending
             .cx
             .update(|cx| answer_logs_for_test(answer, cx));
@@ -158,14 +165,14 @@ impl Page {
         });
     }
 
-    fn note(&self) -> String {
+    pub(crate) fn note(&self) -> String {
         let notes = self.sending.notes();
         assert_eq!(notes.len(), 1);
         assert!(notes[0].ends_with("pr-7-feat.md"), "{notes:?}");
         std::fs::read_to_string(&notes[0]).unwrap()
     }
 
-    fn close_pane(&mut self) {
+    pub(crate) fn close_pane(&mut self) {
         let pane: SessionId = self.sending.pane;
         self.sending
             .cx
@@ -178,7 +185,16 @@ fn worktree() -> PathBuf {
     PathBuf::from(REPOSITORY)
 }
 
-fn to_send(words: &str) -> SendOffer {
+fn sent_to(recipient: HandoffRecipient) -> PullRequestSend {
+    PullRequestSend {
+        worktree: worktree(),
+        target: SendTarget::Drawn(recipient),
+        parts: BOTH_PARTS,
+        takes_keyboard: true,
+    }
+}
+
+pub(crate) fn to_send(words: &str) -> SendOffer {
     SendOffer::ToSend(Some(words.to_owned()))
 }
 
@@ -309,11 +325,11 @@ fn a_second_press_while_the_logs_are_read_sends_nothing_twice() {
         .sending
         .window
         .update(&mut page.sending.cx, |workspace, window, cx| {
-            workspace.send_pull_request_feedback(recipient, true, window, cx)
+            workspace.send_pull_request_feedback(sent_to(recipient), pending(), window, cx)
         })
         .unwrap();
 
-    assert_eq!(page.sending.finish(second), Ok(0));
+    assert_eq!(page.sending.finish(second), Err(NotSent::AlreadySending));
     page.press_send();
     assert_eq!(page.asked().len(), 1);
 
@@ -331,7 +347,7 @@ fn a_send_of_threads_alone_is_claimed_until_its_note_is_pasted() {
         page.sending
             .window
             .update(&mut page.sending.cx, |workspace, window, cx| {
-                workspace.send_pull_request_feedback(recipient, true, window, cx)
+                workspace.send_pull_request_feedback(sent_to(recipient), pending(), window, cx)
             })
             .unwrap()
     };
@@ -341,8 +357,8 @@ fn a_send_of_threads_alone_is_claimed_until_its_note_is_pasted() {
     assert_eq!(page.offer(), reading);
     let second = begin(&mut page);
 
-    assert_eq!(page.sending.finish(second), Ok(0));
-    assert_eq!(page.sending.finish(first), Ok(1));
+    assert_eq!(page.sending.finish(second), Err(NotSent::AlreadySending));
+    assert_eq!(page.sending.finish(first).unwrap().item_count, 1);
     assert_eq!(page.asked(), []);
     assert_eq!(page.sending.notes().len(), 1);
 }
@@ -355,7 +371,7 @@ fn a_send_that_is_stopped_lets_the_next_one_go() {
         .sending
         .window
         .update(&mut page.sending.cx, |workspace, window, cx| {
-            workspace.send_pull_request_feedback(recipient, true, window, cx)
+            workspace.send_pull_request_feedback(sent_to(recipient), pending(), window, cx)
         })
         .unwrap();
     page.sending.cx.run_until_parked();
@@ -459,11 +475,11 @@ fn a_pane_closed_since_the_picker_drew_is_sent_nothing_and_no_log_is_read() {
         .sending
         .window
         .update(&mut page.sending.cx, |workspace, window, cx| {
-            workspace.send_pull_request_feedback(recipient, true, window, cx)
+            workspace.send_pull_request_feedback(sent_to(recipient), pending(), window, cx)
         })
         .unwrap();
 
-    assert_eq!(page.sending.finish(task), Err(HandoffFailure::NotPasted));
+    assert_eq!(page.sending.finish(task), Err(NotSent::NoRecipient));
     assert_eq!(page.asked(), []);
     let closed = "The pane picked has closed. Pick another.";
     assert_eq!(page.miss().as_deref(), Some(closed));
