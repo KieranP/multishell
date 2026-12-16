@@ -1,3 +1,5 @@
+mod page_reads;
+
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_test_support::scratch::write_script;
 use serde_json::{Value, json};
@@ -17,7 +19,8 @@ const NEVER: Duration = Duration::from_secs(3600);
 const QUIET_SPELL: Duration = Duration::from_millis(700);
 
 /// Each call is logged, held while its tool `waits`, and answered from a file a
-/// test writes: `fails` first, then the branch's own or the whole list.
+/// test writes: `fails` first, then the branch's own or the whole list. A list of
+/// checks exits 1, as `gh` does for a failing one.
 const STUB: &str = r#"
 here=${0%/*}; tool=${0##*/}
 echo "$tool $*" >> "$here/calls"
@@ -32,8 +35,18 @@ for word in "$@"; do
   case "$previous" in --head|--branch) answer="$here/$tool-$word" ;; esac
   previous=$word
 done
+exit_code=0
+case "$1 $2" in
+  "pr checks") answer="$here/gh-checks"; exit_code=1 ;;
+  "pr view") answer="$here/gh-head" ;;
+  "api graphql") answer="$here/gh-threads" ;;
+esac
+for word in "$@"; do
+  case "$word" in --required|after=*) answer="$answer-$word" ;; esac
+done
 if [ -e "$answer-fails" ]; then /bin/cat "$answer-fails" >&2; exit 1; fi
 if [ -e "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi
+exit $exit_code
 "#;
 
 const PACE: ServicePace = ServicePace {
@@ -112,7 +125,7 @@ impl Project {
         Project {
             scratch,
             top,
-            watch: GitWatchHandle::start_with(sender, setup, Arc::default()),
+            watch: GitWatchHandle::start(sender, setup, Arc::default()),
             frames,
             order,
         }
@@ -246,16 +259,16 @@ async fn a_merged_pull_request_is_outgrown_once_its_branch_has_a_commit_past_its
 }
 
 #[tokio::test]
-async fn an_installed_host_is_told_of_though_the_project_has_it_turned_off() {
+async fn an_installed_host_is_told_of_though_every_project_has_every_integration_off() {
     let mut project = Project::new();
-    project.order.projects[0].integrations = vec![ServiceIntegration::CircleCi];
+    project.order.projects[0].integrations = Vec::new();
     project.send_order();
 
     let services = project
         .services_where(|it| it.is_pull_request_host_installed)
         .await;
 
-    assert_eq!(services.pull_requests, None);
+    assert_eq!((services.pull_requests, services.ci_runs), (None, None));
     assert_eq!(project.calls("gh"), 0);
 }
 

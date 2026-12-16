@@ -499,12 +499,12 @@ capture.sh does.
   - [x] Empty pages: no pull request (pushed or not, with Create), the trunk, no
         branch, not hosted, turned off, not read yet.
   - [x] Notes for a stale list and commits made since the pull request merged.
-  - [ ] Notes for stale checks and unread comments.
-  - [ ] The merge path: draft, conflicts, behind base, checks, review and rules,
+  - [x] Notes for stale checks and unread comments.
+  - [x] The merge path: draft, conflicts, behind base, checks, review and rules,
         each with its hint, and Merge off while steps are left.
-  - [ ] Checks with Required tags and "2 of 4" counts, in lists that collapse,
+  - [x] Checks with Required tags and "2 of 4" counts, in lists that collapse,
         each opening in the browser.
-  - [ ] Review threads: author, file and line, Outdated and the comment's first
+  - [x] Review threads: author, file and line, Outdated and the comment's first
         lines, each opening in the browser.
   - [x] Its end: Remove Worktree once merged, Create Pull Request once closed or
         outgrown.

@@ -29,8 +29,16 @@ What a user sees is in Docs/design/services/.
   request, as git is asked aside. A scan asks only where a head or tip moved, and
   each services read asks again.
 - **`ProjectServices::is_pull_request_host_installed`** decides the page's tab,
-  by the host of the worktree in view. The daemon looks for no tool while every
-  project on it has every integration off, so the tab waits for one turned on.
+  by the host of the worktree in view. The daemon looks for the tools as a project
+  comes to it, as an integration is turned on and on the return to the front,
+  whatever the integrations say, as the tab shows with all of them off.
+- **`GitWatchOrder::panel`** names the worktree the files panel is on and whether
+  its pull request page shows. While it does, the daemon reads that pull
+  request's checks and review threads and sends `PullRequestPage`, which carries
+  each part as it lands. Only the panel's own worktree keeps its threads.
+- **`merge_blockers`** is here, not in the app, as the pace depends on it: a
+  blocked merge with nothing else to account for it, just after a push, is asked
+  about each minute as a running check is.
 - **`ProjectServices::pushed_owners`** gives each remote's owner today, which
   names the head of a new pull request once the host moved the repository.
 
@@ -49,9 +57,7 @@ while a Mac sleeps. A clock set back reads as the pace having passed.
 ## Later steps
 
 Each adds a request to the same module, answered off the read loop: a pull
-request's checks and threads, its merge options, the merge, a branch's earlier
-runs and a run's details. The page's own minute is the app's to keep, as only it
-knows which page shows.
+request's merge options, the merge, a branch's earlier runs and a run's details.
 
 ## Tests
 
@@ -59,4 +65,6 @@ The app's tests never ask the daemon for a page: its login environment is the
 account's, so `services/pages.rs` records the request instead.
 
 The watch's tests run scripts named `gh` and `circleci` from a scratch folder
-that is the whole PATH, so none can reach the account's own.
+that is the whole PATH, so none can reach the account's own. A daemon started
+in a test with `DaemonSetup::finds_tools_through_login_shell` off looks for them
+with no PATH at all, and starts no shell.

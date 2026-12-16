@@ -252,7 +252,11 @@ async fn answer(
                 .await;
             git_watch
                 .get_or_insert_with(|| {
-                    GitWatchHandle::start(outgoing.clone(), daemon.debug_counters.clone())
+                    GitWatchHandle::start(
+                        outgoing.clone(),
+                        daemon.service_watch_setup(),
+                        daemon.debug_counters.clone(),
+                    )
                 })
                 .order(order);
             Ok(ReplyBody::Done)

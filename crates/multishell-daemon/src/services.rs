@@ -11,9 +11,11 @@ mod merged_heads;
 mod own_upstreams;
 mod project_read;
 mod pull_request;
+mod pull_request_checks;
 mod pull_request_reads;
 mod readings;
 mod remote_repository;
+mod review_threads;
 mod tool_runner;
 mod watch;
 mod web_page;
@@ -24,11 +26,13 @@ use crate::git::GitRemote;
 
 pub use ci_run::{CiRun, CiRunStatus};
 pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
+pub use pull_request_checks::{MergeBlocker, PullRequestCheck, PullRequestChecks, merge_blockers};
 pub use readings::{
-    BranchServices, ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
-    ServiceReading, ServiceStanding,
+    BranchServices, ProjectServices, PullRequestPageReading, ServiceReadFailure,
+    ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
 };
 pub use remote_repository::RemoteRepository;
+pub use review_threads::{ReviewThread, ReviewThreads};
 pub(crate) use tool_runner::{ToolAnswer, first_line, run_tool};
 pub(crate) use watch::{ScannedBranches, ServiceWatchHandle, ServiceWatchSetup};
 pub use web_page::ServiceWebPage;

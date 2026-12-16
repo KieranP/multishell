@@ -1,4 +1,4 @@
-//! The pull request page: the card, what makes it old and where its merge ends,
+//! The pull request page: the card, what makes it old and the way to its merge,
 //! or why there is none. See Docs/design/services/marks-and-pages.md.
 
 use gpui::{
@@ -11,16 +11,17 @@ use multishell_daemon::PullRequest;
 
 use super::empty_page::empty_page;
 use super::file_rows::with_scroll_bar;
+use super::merge_path_rows::PathDrawing;
 use super::service_page::{
-    ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, corner_link, link_clearance,
-    page_button, page_card, page_note,
+    ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_button,
+    page_card, page_note,
 };
 use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{
-    self, MergePathEnd, PullRequestMark, PullRequestOffer, PullRequestPage, pull_request_glyph,
+    self, PullRequestMark, PullRequestOffer, PullRequestPage, pull_request_glyph,
 };
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -31,9 +32,6 @@ use crate::worktrees;
 const SCROLL_BAR: &str = "pull-request-scroll-bar";
 const CREATE_BUTTON: &str = "pull-request-create";
 const REMOVE_BUTTON: &str = "pull-request-remove-worktree";
-const PATH_TOP_GAP: f32 = 10.0;
-const HINT_GAP: f32 = 1.0;
-const END_BUTTON_GAP: f32 = 9.0;
 const EMPTY_PAGE_BUTTON_GAP: f32 = 4.0;
 
 pub(super) fn pull_request_page(
@@ -61,9 +59,16 @@ pub(super) fn pull_request_page(
     let PullRequestPage::PullRequest { shown, is_outgrown } = page else {
         return div().flex_1().into_any_element();
     };
-    let end = MergePathEnd::of(shown, is_outgrown)
-        .map(|end| end_row(end, shown, &worktree, theme, metrics, cx));
-    let notes = services::pull_request_notes(&worktree, cx)
+    let path = services::merge_path(shown, &worktree, is_outgrown, cx);
+    let drawing = PathDrawing {
+        path: &path,
+        worktree: &worktree,
+        collapsed: panel.collapsed_lists,
+        theme,
+        metrics,
+    };
+    let path_rows = drawing.rows(cx);
+    let notes = services::pull_request_notes(&path, &worktree, cx)
         .into_iter()
         .enumerate()
         .map(|(index, note)| page_note(index, note, theme, metrics));
@@ -79,7 +84,7 @@ pub(super) fn pull_request_page(
         .line_height(relative(TEXT_LINE_HEIGHT))
         .child(page_card(summary(shown, &worktree, theme, metrics), theme))
         .children(notes)
-        .children(end);
+        .child(path_rows);
     let scrolled = panel.pull_request_scroll.clone();
     with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
 }
@@ -162,71 +167,8 @@ fn summary(
         ))
 }
 
-/// What became of it, with what follows.
-fn end_row(
-    end: MergePathEnd,
-    pull_request: &PullRequest,
-    worktree: &Worktree,
-    theme: &Theme,
-    metrics: Metrics,
-    cx: &Context<FilesPanel>,
-) -> Div {
-    let color = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::FilesPanel);
-    let side = metrics.service_glyph_size();
-    let first_line = metrics.secondary() * TEXT_LINE_HEIGHT;
-    let button = match end {
-        MergePathEnd::Merged { is_outgrown: false } => remove_button(worktree, theme, metrics, cx),
-        MergePathEnd::Closed | MergePathEnd::Merged { is_outgrown: true } => {
-            create_button(worktree, theme, metrics, cx)
-        }
-    };
-    let (title, hint) = (end.title(pull_request), end.hint());
-    let spoken = [Some(title.clone()), hint.clone()];
-    let spoken: Vec<String> = spoken.into_iter().flatten().collect();
-    let mark = PullRequestMark::of(pull_request, InterfaceSection::FilesPanel);
-    div()
-        .flex_none()
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(PAGE_GLYPH_GAP))
-        .pt(px(PATH_TOP_GAP))
-        .px(px(PAGE_SIDE_INSET))
-        .child(
-            pull_request_glyph(mark, theme, side)
-                .flex_none()
-                .mt(px(((first_line - side) / 2.0).max(0.0))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .items_start()
-                .text_color(color)
-                .child(
-                    div()
-                        .id("merge-path-end")
-                        .reads_as(spoken.join(", "))
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(HINT_GAP))
-                        .child(
-                            div()
-                                .text_size(px(metrics.secondary()))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .children(hint.map(|it| div().text_size(px(metrics.caption())).child(it))),
-                )
-                .children(button.map(|it| it.mt(px(END_BUTTON_GAP)))),
-        )
-}
-
 /// Where a new one can be made of the branch, off while one is being made.
-fn create_button(
+pub(super) fn create_button(
     worktree: &Worktree,
     theme: &Theme,
     metrics: Metrics,
@@ -247,7 +189,7 @@ fn create_button(
 }
 
 /// The worktree menu's own item, here and greyed where it is there.
-fn remove_button(
+pub(super) fn remove_button(
     worktree: &Worktree,
     theme: &Theme,
     metrics: Metrics,
@@ -272,13 +214,16 @@ mod tests {
 
     use gpui::{Modifiers, VisualTestContext};
     use multishell_core::shared::files_panel::FilesPanelMode;
-    use multishell_daemon::{BranchServices, ProjectServices, PullRequestState};
+    use multishell_daemon::{
+        BranchServices, CiRunStatus, ProjectServices, PullRequestCheck, PullRequestChecks,
+        PullRequestPageReading, PullRequestState, ReviewThreads,
+    };
 
     use super::super::tests::{FEATURE, PanelWindow, REPOSITORY, panel_window};
     use super::super::{PanelPage, saved_page};
     use super::*;
     use crate::platform::opened_urls_for_test;
-    use crate::services::{hear, hear_branch_for_test, samples};
+    use crate::services::{hear, hear_branch_for_test, hear_page, samples};
     use crate::spoken::nodes_for_test::SpokenNodes;
     use crate::workspace::alerts_before_window_for_test;
     use crate::workspace_state::change;
@@ -369,6 +314,65 @@ mod tests {
         assert_eq!(offered(Merged, true), [false, true]);
         assert_eq!(offered(Closed, false), [false, true]);
         assert_eq!(offered(Open, false), [false, false]);
+    }
+
+    #[test]
+    fn its_checks_and_threads_open_their_pages_and_collapse_at_their_titles() {
+        let (panel, mut visual) = page_hearing(showing(PullRequestState::Open, false));
+        let unlinked = PullRequestCheck {
+            link: Some("file:///etc/hosts".to_owned()),
+            ..samples::check("lint", CiRunStatus::Failed, false)
+        };
+        let reading = PullRequestPageReading {
+            checks: Some(PullRequestChecks {
+                pull_request: 7,
+                head_commit: samples::pull_request(7, PullRequestState::Open).head_commit,
+                checks: Some(vec![
+                    samples::check("build", CiRunStatus::Passed, true),
+                    unlinked,
+                ]),
+                failure: None,
+            }),
+            threads: Some(ReviewThreads {
+                pull_request: 7,
+                threads: Some(vec![samples::review_thread("src/a.rs")]),
+                failure: None,
+            }),
+        };
+        panel
+            .cx
+            .update(|cx| hear_page(PathBuf::from(FEATURE), reading, cx));
+        panel.cx.update(|cx| cx.refresh_windows());
+        visual.run_until_parked();
+
+        let spoken = SpokenNodes::of(&mut visual);
+        let buttons = spoken.labels("Button");
+        for label in ["build, Required, passed", "octocat, src/a.rs:12, Guard it."] {
+            assert!(buttons.contains(&label), "{label} in {buttons:?}");
+        }
+        assert!(spoken.values("Label").contains(&"lint, failed"));
+        click("merge-check 0", &mut visual);
+        click("merge-check 1", &mut visual);
+        click("merge-thread 0", &mut visual);
+        assert_eq!(
+            panel.cx.update(|cx| opened_urls_for_test(cx)),
+            [
+                "https://github.com/octocat/app/runs/build",
+                "https://github.com/octocat/app/pull/7#discussion_r1",
+            ]
+        );
+
+        let rail = visual.debug_bounds("merge-rail 1").unwrap();
+        let last_check = visual.debug_bounds("merge-check 1").unwrap();
+        assert!(rail.top() < last_check.top() && rail.bottom() > last_check.bottom());
+
+        click("merge-path-checks", &mut visual);
+        assert!(visual.debug_bounds("merge-check 0").is_none());
+        assert!(visual.debug_bounds("merge-thread 0").is_some());
+        click("merge-path-threads", &mut visual);
+        assert!(visual.debug_bounds("merge-thread 0").is_none());
+        click("merge-path-checks", &mut visual);
+        assert!(visual.debug_bounds("merge-check 0").is_some());
     }
 
     #[test]

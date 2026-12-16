@@ -5,6 +5,7 @@ mod glyphs;
 mod marks;
 mod merge_path;
 mod new_pull_request;
+mod page_readings;
 mod pages;
 mod pull_request_page;
 mod wording;
@@ -27,11 +28,16 @@ use serde_json::{Value, json};
 
 use crate::words::t;
 
-pub(crate) use glyphs::{ci_run_glyph, pull_request_glyph};
-pub(crate) use marks::{PullRequestMark, ServiceMarks};
-pub(crate) use merge_path::MergePathEnd;
+pub(crate) use glyphs::{ci_run_glyph, merge_step_glyph, pull_request_glyph};
+pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
+pub(crate) use merge_path::{
+    MergePath, MergePathEnd, MergeStep, MergeStepKind, check_name, merge_path, spoken_check,
+};
 pub(crate) use new_pull_request::create_pull_request;
-pub(crate) use pages::{PullRequestOffer, open_ci_run, open_pull_request, pull_request_offer};
+pub(crate) use page_readings::{forget_pages_but, hear_page};
+pub(crate) use pages::{
+    PullRequestOffer, is_web_address, open_ci_run, open_page, open_pull_request, pull_request_offer,
+};
 pub(crate) use pull_request_page::{
     PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
 };
@@ -190,9 +196,32 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
 
 #[cfg(test)]
 pub(crate) mod samples {
-    use multishell_daemon::RemoteRepository;
+    use multishell_daemon::{PullRequestCheck, RemoteRepository, ReviewThread};
 
     use super::*;
+
+    pub(crate) fn check(name: &str, status: CiRunStatus, is_required: bool) -> PullRequestCheck {
+        PullRequestCheck {
+            name: name.to_owned(),
+            workflow: None,
+            status,
+            is_required,
+            link: Some(format!("https://github.com/octocat/app/runs/{name}")),
+            is_skipped: false,
+        }
+    }
+
+    pub(crate) fn review_thread(path: &str) -> ReviewThread {
+        ReviewThread {
+            path: path.to_owned(),
+            line: Some(12),
+            original_line: Some(10),
+            is_outdated: false,
+            author: Some("octocat".to_owned()),
+            text: "Guard it.".to_owned(),
+            url: Some("https://github.com/octocat/app/pull/7#discussion_r1".to_owned()),
+        }
+    }
 
     pub(crate) fn pull_request(number: u64, state: PullRequestState) -> PullRequest {
         PullRequest {

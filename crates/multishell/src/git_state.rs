@@ -13,9 +13,10 @@ use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{
     Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
-    WatchedProject, WatchedWorktree, WorktreeStatus,
+    WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
 };
 
 pub(crate) use badge::{
@@ -30,6 +31,7 @@ use crate::projects::{self, MissingProjects};
 use crate::services;
 use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
+use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees::{self, WorktreeStages, is_being_written};
 
@@ -162,6 +164,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
             shared_settings::hear_reading(project, reading, cx);
         }
         GitStateEvent::Services { project, services } => services::hear(project, services, cx),
+        GitStateEvent::PullRequestPage { worktree, reading } => {
+            services::hear_page(worktree, reading, cx);
+        }
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
         }
@@ -243,6 +248,7 @@ fn forget_gone(cx: &mut App) {
         .retain(|project, _| projects.contains(project));
     state.merges.retain(|project, _| projects.contains(project));
     services::forget_projects_but(|project| projects.contains(project), cx);
+    services::forget_pages_but(|worktree| worktrees.contains(worktree), cx);
     shared_settings::forget_projects_but(|project| projects.contains(project), cx);
 }
 
@@ -268,6 +274,7 @@ fn send_order(cx: &mut App) {
                     },
                 );
                 hold_back_written(&mut order, |folder| is_being_written(folder, cx));
+                order.panel = watched_panel(workspace, &order, worktree_in_view(cx));
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
@@ -283,6 +290,21 @@ fn hold_back_written(order: &mut GitWatchOrder, is_being_written: impl Fn(&Path)
     for worktree in order.projects.iter_mut().flat_map(|it| &mut it.worktrees) {
         worktree.is_wanted &= !is_being_written(&worktree.folder);
     }
+}
+
+/// The panel's worktree, where it is one of the order's own.
+fn watched_panel(
+    workspace: &SavedWorkspace,
+    order: &GitWatchOrder,
+    in_view: Option<&WorktreeId>,
+) -> Option<WatchedPanel> {
+    let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
+    let worktree = in_view.filter(|id| watched.any(|it| it.folder == **id))?;
+    Some(WatchedPanel {
+        worktree: worktree.clone(),
+        shows_pull_request: workspace.shows_files_panel
+            && workspace.files_panel_mode == FilesPanelMode::PullRequest,
+    })
 }
 
 /// This machine, each host a project names, and each one sent an order before,
@@ -380,6 +402,7 @@ fn watch_order(
             algorithm: workspace.diff_algorithm,
         },
         is_frontmost,
+        panel: None,
     }
 }
 

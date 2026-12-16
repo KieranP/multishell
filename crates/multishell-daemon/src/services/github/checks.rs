@@ -1,0 +1,230 @@
+//! A pull request's checks as `gh pr checks` lists them, and the head they are of.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use multishell_core::shared::decoding::lossy_elements;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::process::ProgramOutput;
+use crate::services::ci_run::CiRunStatus;
+use crate::services::pull_request_checks::PullRequestCheck;
+use crate::services::readings::ServiceReadFailure;
+use crate::services::tool_runner::InstalledTool;
+
+const FIELDS: &str = "name,workflow,bucket,link";
+const NO_CHECKS_PHRASES: [&str; 2] = ["no checks reported", "no required checks reported"];
+
+/// What a rerun keeps, and what `--required` names a check by.
+type CheckKey = (Option<String>, String);
+
+/// Two calls, `--required` being the only way `gh` says which are.
+pub(in crate::services) async fn checks(
+    gh: &InstalledTool,
+    worktree: &Path,
+    number: u64,
+) -> Result<Vec<PullRequestCheck>, ServiceReadFailure> {
+    let number = number.to_string();
+    let every = ["pr", "checks", &number, "--json", FIELDS];
+    let only_required = ["pr", "checks", &number, "--required", "--json", FIELDS];
+    let (every, required) = tokio::join!(
+        gh.read_where(&every, worktree, list_printed),
+        gh.read_where(&only_required, worktree, list_printed),
+    );
+    let required = records_in(&required?)?
+        .iter()
+        .filter_map(Record::key)
+        .collect();
+    Ok(newest_of_each(records_in(&every?)?, &required))
+}
+
+/// The commit it heads now, which a push since the list was read has moved.
+pub(in crate::services) async fn head_commit(
+    gh: &InstalledTool,
+    worktree: &Path,
+    number: u64,
+) -> Result<String, ServiceReadFailure> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Answer {
+        head_ref_oid: String,
+    }
+    let asked = ["pr", "view", &number.to_string(), "--json", "headRefOid"];
+    let json = gh.read(&asked, worktree).await?;
+    serde_json::from_slice::<Answer>(&json)
+        .map(|it| it.head_ref_oid)
+        .map_err(|_| ServiceReadFailure::UnreadableAnswer)
+}
+
+/// `gh` exits 1 for a failing check and 8 for a pending one, its list printed
+/// either way, and 1 with no list where there are no checks.
+fn list_printed(output: &ProgramOutput) -> Option<Vec<u8>> {
+    let printed = output.standard_output.trim_ascii_start();
+    if output.succeeded() || printed.starts_with(b"[") {
+        return Some(output.standard_output.clone());
+    }
+    let said = String::from_utf8_lossy(&output.standard_error);
+    let says_none = NO_CHECKS_PHRASES.iter().any(|it| said.contains(it));
+    says_none.then(|| b"[]".to_vec())
+}
+
+#[derive(Deserialize)]
+struct Record {
+    name: Option<String>,
+    workflow: Option<String>,
+    /// `gh`'s own sorting of the state.
+    bucket: Option<String>,
+    link: Option<String>,
+}
+
+fn records_in(json: &[u8]) -> Result<Vec<Record>, ServiceReadFailure> {
+    let answer: Vec<Value> =
+        serde_json::from_slice(json).map_err(|_| ServiceReadFailure::UnreadableAnswer)?;
+    Ok(lossy_elements(Value::Array(answer)))
+}
+
+impl Record {
+    fn workflow(&self) -> Option<String> {
+        let workflow = self.workflow.as_deref().map(str::trim);
+        workflow.filter(|it| !it.is_empty()).map(str::to_owned)
+    }
+
+    fn key(&self) -> Option<CheckKey> {
+        Some((self.workflow(), self.name.clone()?))
+    }
+
+    /// A rerun's job has the higher one in its link, `.../job/119668904437`.
+    fn job_number(&self) -> u64 {
+        let link = self.link.as_deref().unwrap_or_default();
+        let path = link.split(['?', '#']).next().unwrap_or_default();
+        let last = path.trim_end_matches('/').rsplit('/').next();
+        last.and_then(|it| it.parse().ok()).unwrap_or_default()
+    }
+
+    fn into_check(self, is_required: bool) -> Option<PullRequestCheck> {
+        let status = match self.bucket.as_deref()? {
+            "pass" => CiRunStatus::Passed,
+            "fail" => CiRunStatus::Failed,
+            "pending" => CiRunStatus::Running,
+            "skipping" | "cancel" => CiRunStatus::Cancelled,
+            _ => return None,
+        };
+        Some(PullRequestCheck {
+            workflow: self.workflow(),
+            status,
+            is_required,
+            is_skipped: self.bucket.as_deref() == Some("skipping"),
+            link: self.link,
+            name: self.name?,
+        })
+    }
+}
+
+/// `gh` lists a rerun beside the run it replaced.
+fn newest_of_each(records: Vec<Record>, required: &HashSet<CheckKey>) -> Vec<PullRequestCheck> {
+    let mut places: HashMap<CheckKey, usize> = HashMap::new();
+    let mut newest: Vec<(CheckKey, Record)> = Vec::new();
+    for record in records {
+        let Some(key) = record.key() else { continue };
+        match places.get(&key).and_then(|it| newest.get_mut(*it)) {
+            Some((_, kept)) if kept.job_number() >= record.job_number() => {}
+            Some((_, kept)) => *kept = record,
+            None => {
+                places.insert(key.clone(), newest.len());
+                newest.push((key, record));
+            }
+        }
+    }
+    newest
+        .into_iter()
+        .filter_map(|(key, record)| record.into_check(required.contains(&key)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::protocol::SessionExit;
+
+    fn read(records: &Value, required: &Value) -> Vec<PullRequestCheck> {
+        let required = records_in(required.to_string().as_bytes()).unwrap();
+        let required = required.iter().filter_map(Record::key).collect();
+        let records = records_in(records.to_string().as_bytes()).unwrap();
+        newest_of_each(records, &required)
+    }
+
+    #[test]
+    fn a_rerun_is_listed_once_as_its_newest_job_in_the_first_ones_place() {
+        let job =
+            |number: u64| format!("https://github.com/octocat/app/actions/runs/1/job/{number}");
+        let listed = read(
+            &json!([
+                {"name": "build", "workflow": "CI", "bucket": "fail", "link": job(11)},
+                {"name": "lint", "workflow": "CI", "bucket": "pass", "link": job(12)},
+                {"name": "build", "workflow": "CI", "bucket": "pass", "link": job(90)},
+                {"name": "lint", "workflow": "CI", "bucket": "fail", "link": job(9)},
+                {"name": "build", "workflow": "", "bucket": "pending", "link": ""},
+            ]),
+            &json!([{"name": "build", "workflow": "CI"}]),
+        );
+
+        let said: Vec<_> = listed
+            .iter()
+            .map(|it| {
+                (
+                    it.workflow.as_deref(),
+                    it.name.as_str(),
+                    it.status,
+                    it.is_required,
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Some("CI"), "build", CiRunStatus::Passed, true),
+                (Some("CI"), "lint", CiRunStatus::Passed, false),
+                (None, "build", CiRunStatus::Running, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_skipped_check_reads_as_cancelled_and_is_told_from_one_stopped() {
+        let listed = read(
+            &json!([
+                {"name": "a", "bucket": "skipping"},
+                {"name": "b", "bucket": "cancel"},
+                {"name": "c", "bucket": "unheard of"},
+            ]),
+            &json!([{"name": "a"}, {"name": "b"}]),
+        );
+
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|it| it.status == CiRunStatus::Cancelled));
+        assert!(!listed[0].fails_as_required() && listed[1].fails_as_required());
+    }
+
+    #[test]
+    fn a_list_counts_whatever_the_exit_and_no_checks_is_an_empty_one() {
+        let printed = |output: &str, error: &str| {
+            list_printed(&ProgramOutput {
+                standard_output: output.into(),
+                standard_error: error.into(),
+                exit: SessionExit::Code(1),
+            })
+        };
+
+        assert_eq!(printed("[{}]", "").unwrap(), b"[{}]");
+        for said in NO_CHECKS_PHRASES {
+            assert_eq!(
+                printed("", &format!("{said} on the 'feat' branch")).unwrap(),
+                b"[]"
+            );
+        }
+        assert_eq!(printed("", "error connecting to api.github.com"), None);
+    }
+}

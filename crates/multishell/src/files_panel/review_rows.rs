@@ -35,8 +35,8 @@ const LIST_VERTICAL_INSET: f32 = 4.0;
 const ROW_SIDE_INSET: f32 = PANEL_SIDE_INSET - LIST_SIDE_INSET;
 const FILE_GLYPH_GAP: f32 = 6.0;
 const COMMENT_VERTICAL_PADDING: f32 = 6.0;
-const COMMENT_LINE_GAP: f32 = 3.0;
-const COMMENT_ITEM_GAP: f32 = 6.0;
+pub(super) const COMMENT_LINE_GAP: f32 = 3.0;
+pub(super) const COMMENT_ITEM_GAP: f32 = 6.0;
 const COMMENT_TEXT_LINES: usize = 2;
 const COMMENT_LINE_HEIGHT: f32 = 1.3;
 pub(super) const SCROLL_BAR: &str = "review-scroll-bar";
@@ -249,7 +249,6 @@ fn comment_row(
             remove_comment(&worktree, id, cx);
         })
     });
-    let text_height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
     let selector = format!("review-row {id}");
     let worktree = worktree.clone();
     let heading = div()
@@ -295,17 +294,7 @@ fn comment_row(
             row.bg(color(InterfaceColorKey::SelectionBackground))
         })
         .child(heading)
-        .child(
-            div()
-                .max_h(px(text_height))
-                .overflow_hidden()
-                .text_ellipsis()
-                .line_clamp(COMMENT_TEXT_LINES)
-                .line_height(relative(COMMENT_LINE_HEIGHT))
-                .text_size(px(metrics.secondary()))
-                .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(row_text(comment.text()))),
-        )
+        .child(comment_excerpt(comment.text(), theme, metrics))
         .children(remove)
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(FilesPanelEvent::ShowComment {
@@ -319,6 +308,20 @@ fn comment_row(
                 panel.open_row_menu(RowMenuTarget::Comment(id), event.position, cx);
             }),
         )
+}
+
+pub(super) fn comment_excerpt(text: &str, theme: &Theme, metrics: Metrics) -> Div {
+    let height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
+    let color = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::FilesPanel);
+    div()
+        .max_h(px(height))
+        .overflow_hidden()
+        .text_ellipsis()
+        .line_clamp(COMMENT_TEXT_LINES)
+        .line_height(relative(COMMENT_LINE_HEIGHT))
+        .text_size(px(metrics.secondary()))
+        .text_color(color)
+        .child(SharedString::from(row_text(text)))
 }
 
 /// The comment's first lines: a long one would be laid out whole to be cut.

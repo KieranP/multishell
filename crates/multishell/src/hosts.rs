@@ -478,7 +478,7 @@ fn daemon_setup() -> DaemonSetup {
         helper: own_helper(),
         integration_folder: paths.as_ref().map(StatePaths::shell_integration_directory),
         drops_directory: None,
-        finds_git_through_login_shell: true,
+        finds_tools_through_login_shell: true,
     }
 }
 

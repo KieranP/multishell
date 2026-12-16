@@ -180,6 +180,9 @@ pub(super) fn failure_text(
             t!("services-exited", tool = tool, status = status.to_string())
         }
         ServiceReadFailure::UnreadableAnswer => t!("services-unreadable-answer"),
+        ServiceReadFailure::PageNamesNoRepository(page) => {
+            t!("services-page-names-no-threads", page = page.as_str())
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shared_settings::SharedSettingsReading;
 use crate::git::{MergeState, StatusCounting, WorktreeStatus};
-use crate::services::ProjectServices;
+use crate::services::{ProjectServices, PullRequestPageReading};
 
 /// Every project and worktree the app shows from this host; each order
 /// replaces the last.
@@ -18,6 +18,17 @@ pub struct GitWatchOrder {
     pub counting: StatusCounting,
     /// Status is read only while a window of the app is in front.
     pub is_frontmost: bool,
+    /// `None` where the panel is on no worktree of this host.
+    pub panel: Option<WatchedPanel>,
+}
+
+/// The worktree the files panel is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedPanel {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub worktree: PathBuf,
+    /// The panel is open on its pull request page, whose reads are its own.
+    pub shows_pull_request: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +117,12 @@ pub enum GitStateEvent {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         services: ProjectServices,
+    },
+    /// What the panel's pull request page read of a worktree.
+    PullRequestPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        reading: PullRequestPageReading,
     },
     /// git's worktree records moved, or a worktree's branch is not the one
     /// the order names: the app lists the project's worktrees again.

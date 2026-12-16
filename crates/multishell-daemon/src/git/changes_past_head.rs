@@ -58,7 +58,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::super::test_repository::{git_in, repository};
+    use super::super::test_repository::{git_for_tests, git_in, repository};
     use super::*;
 
     /// `feat` with one commit, merged as it then stood.
@@ -95,7 +95,7 @@ mod tests {
                 own_remote_branch: "origin/feat".to_owned(),
                 own_branch: "feat".to_owned(),
             };
-            has_changes_past_head(Path::new("git"), &self.top, &asked).await
+            has_changes_past_head(&git_for_tests(), &self.top, &asked).await
         }
     }
 
