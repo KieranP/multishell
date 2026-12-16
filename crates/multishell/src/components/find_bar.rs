@@ -4,10 +4,12 @@
 use gpui::{Entity, Hsla, IntoElement, Role, SharedString, div, prelude::*, px, svg};
 
 use super::ClickHandler;
+use super::screen_reader::ScreenReaderText;
 use super::text_field::TextField;
 use super::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::GLYPH_BUTTON_CORNER_RADIUS;
+use crate::spoken;
 
 const FIELD_WIDTH: f32 = 180.0;
 const BAR_HEIGHT: f32 = 28.0;
@@ -32,10 +34,27 @@ pub(crate) struct FindBarButton {
     pub(crate) on_click: ClickHandler,
 }
 
+/// The matches found, and which is selected, from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MatchCount {
+    pub(crate) selected: Option<usize>,
+    pub(crate) total: usize,
+}
+
+impl MatchCount {
+    /// `2/7`, or `-/7` with none selected.
+    pub(crate) fn label(self) -> String {
+        match self.selected {
+            Some(index) => format!("{}/{}", index + 1, self.total),
+            None => format!("-/{}", self.total),
+        }
+    }
+}
+
 pub(crate) struct FindBarParts {
     pub(crate) field: Entity<TextField>,
-    /// `2/7`; `None` before a find text.
-    pub(crate) count: Option<String>,
+    /// `None` before a find text.
+    pub(crate) count: Option<MatchCount>,
     pub(crate) previous: FindBarButton,
     pub(crate) next: FindBarButton,
     pub(crate) close: FindBarButton,
@@ -94,7 +113,12 @@ pub(crate) fn find_bar(
                 .flex_none()
                 .min_w(px(36.0))
                 .text_color(colors.text_secondary)
-                .children(parts.count),
+                .children(parts.count.map(|count| {
+                    div()
+                        .id("find-count")
+                        .reads_as(spoken::match_count(count))
+                        .child(count.label())
+                })),
         )
         .child(button("find-previous", Icon::ChevronUp, parts.previous))
         .child(button("find-next", Icon::ChevronDown, parts.next))

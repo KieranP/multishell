@@ -1525,6 +1525,17 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>adeaade6 Spoken labels for the Files panel and file tabs (17h, part 2)</summary>
+
+- A screen reader reads each Files, Changes and Search row with its change, line counts and matches, and each diff line in view with its number and staging
+- A step to a change says that change's first line, and the find bar says which match is selected
+- Review cards, the composer, notices, images and All changes headers are named
+- Two-way switches and search options tell the system which is on
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
 <summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
 
 - make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given

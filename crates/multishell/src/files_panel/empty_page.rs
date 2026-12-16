@@ -2,6 +2,7 @@
 
 use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
 
+use crate::components::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -35,6 +36,8 @@ pub(super) fn empty_page(
         )
         .child(
             div()
+                .id("empty-page-title")
+                .reads_as(title.clone())
                 .text_size(px(metrics.body_size()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color(InterfaceColorKey::Text))
@@ -42,6 +45,8 @@ pub(super) fn empty_page(
         )
         .children(detail.map(|detail| {
             div()
+                .id("empty-page-detail")
+                .reads_as(detail.clone())
                 .text_size(px(metrics.caption()))
                 .text_color(color(InterfaceColorKey::TextSecondary))
                 .child(SharedString::from(detail))

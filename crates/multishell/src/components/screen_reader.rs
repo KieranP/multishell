@@ -1,6 +1,7 @@
 //! What only a screen reader meets: drawn text it can read, and buttons the
 //! window does not draw. See Docs/design/appearance/screen-reader.md.
 
+use gpui::accesskit::Live;
 use gpui::{AccessibleAction, App, Div, Role, SharedString, Stateful, Window, div, prelude::*, px};
 
 pub(crate) trait ScreenReaderText: StatefulInteractiveElement + Sized {
@@ -32,4 +33,14 @@ pub(crate) fn undrawn_button(
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
             press(&(), window, cx);
         })
+}
+
+/// Said as it appears and each time `text` differs, wherever the reader is.
+pub(crate) fn announcement(id: &'static str, text: String) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .size(px(1.0))
+        .reads_as(text)
+        .a11y_synthetic_children(|node| node.parent_node().set_live(Live::Polite))
 }

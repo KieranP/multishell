@@ -22,6 +22,8 @@ mod image_copies;
 mod notice;
 mod review;
 mod row_gaps;
+#[cfg(test)]
+mod screen_reader_tests;
 mod scroll_place;
 mod side_spans;
 mod text_keys;

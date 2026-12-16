@@ -10,6 +10,8 @@ pub(crate) struct SpokenNode {
     pub(crate) label: String,
     pub(crate) description: String,
     pub(crate) value: String,
+    /// `True` or `False`, empty for what is neither on nor off.
+    pub(crate) toggled: String,
     pub(crate) actions: Vec<String>,
 }
 
@@ -30,6 +32,7 @@ impl SpokenNodes {
                 label: text("label"),
                 description: text("description"),
                 value: text("value"),
+                toggled: text("toggled"),
                 actions: aria["on_action"]
                     .as_array()
                     .into_iter()

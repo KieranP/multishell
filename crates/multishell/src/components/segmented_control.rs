@@ -1,6 +1,6 @@
 //! A row of joined buttons, one of them chosen, as a two-way mode switch.
 
-use gpui::{Div, Hsla, Role, SharedString, div, prelude::*, px};
+use gpui::{Div, Hsla, Role, SharedString, Toggled, div, prelude::*, px};
 
 use super::ClickHandler;
 use crate::metrics::HAIRLINE_THICKNESS;
@@ -41,7 +41,7 @@ pub(crate) fn segmented_control(
             .id((id, index))
             .role(Role::RadioButton)
             .aria_label(segment.label.clone())
-            .aria_selected(segment.is_chosen)
+            .aria_toggled(Toggled::from(segment.is_chosen))
             .flex_1()
             .flex()
             .items_center()

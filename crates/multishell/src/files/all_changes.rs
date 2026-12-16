@@ -1415,7 +1415,7 @@ mod tests {
         cx.simulate_input("needle");
         cx.run_until_parked();
 
-        let count = view.read_with(cx, |view, _| view.find.count_label());
+        let count = view.read_with(cx, |view, _| view.find.count().map(|it| it.label()));
         assert_eq!(count.as_deref(), Some("1/3"));
         assert_eq!(selected_place(&view, cx), Some((path(0), 0)));
 
@@ -1456,7 +1456,7 @@ mod tests {
 
         view.update(cx, |view, cx| view.toggle_collapsed(1, cx));
 
-        let count = view.read_with(cx, |view, _| view.find.count_label());
+        let count = view.read_with(cx, |view, _| view.find.count().map(|it| it.label()));
         assert_eq!(count.as_deref(), Some("1/1"));
     }
 
@@ -1480,7 +1480,7 @@ mod tests {
         });
 
         assert_eq!(selected_place(&view, cx), Some((path(1), 0)));
-        let count = view.read_with(cx, |view, _| view.find.count_label());
+        let count = view.read_with(cx, |view, _| view.find.count().map(|it| it.label()));
         assert_eq!(count.as_deref(), Some("4/4"));
     }
 

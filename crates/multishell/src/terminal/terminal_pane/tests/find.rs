@@ -168,7 +168,8 @@ fn a_bar_left_up_counts_what_is_printed_and_the_screen_a_reconnect_brings() {
 #[test]
 fn matches_are_numbered_down_the_scrollback() {
     let mut pane = FindingPane::printing("one\r\none\r\none");
-    let label = |pane: &mut FindingPane| pane.update(|pane, _, _| pane.find_count_label());
+    let label =
+        |pane: &mut FindingPane| pane.update(|pane, _, _| pane.find_count().map(|it| it.label()));
 
     pane.visual.simulate_keystrokes("cmd-f");
     assert_eq!(label(&mut pane), None);
