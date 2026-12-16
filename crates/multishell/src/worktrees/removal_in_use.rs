@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use multishell_daemon::{BranchDeletion, BranchServices, DefaultBranchName, PullRequestState};
+use multishell_daemon::{BranchDeletion, BranchServices, PullRequestState};
 
 use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, remove_worktree};
-use crate::git_state::hear_default_branch_for_test;
+use crate::git_state::{default_branch_for_test, hear_default_branch_for_test};
 use crate::scratch_project::{Scratch, git, git_output, scratch};
 use crate::services::{self, hear_branch_for_test};
 use crate::workspace_state::{change, saved_workspace};
@@ -70,10 +70,7 @@ impl SquashMerged {
         let project = self.scratch.repository.clone();
         let (worktree, services) = (self.worktree.clone(), self.services.clone());
         let removing = self.scratch.cx.update(|cx| {
-            let trunk = DefaultBranchName {
-                short_name: "main".to_owned(),
-                name_without_remote: "main".to_owned(),
-            };
+            let trunk = default_branch_for_test("main");
             hear_default_branch_for_test(project, Some(trunk), cx);
             let workspace = saved_workspace(cx).unwrap();
             let listed = workspace.worktree(&worktree).unwrap().clone();

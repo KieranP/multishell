@@ -1,8 +1,10 @@
 use multishell_core::model::settings::GitStatusIndicator;
-use multishell_daemon::{DefaultBranchName, FileMarks, WorktreeStatus};
+use multishell_daemon::{FileMarks, WorktreeStatus};
 
 use super::*;
-use crate::git_state::{hear_default_branch_for_test, hear_status_for_test};
+use crate::git_state::{
+    default_branch_for_test, hear_default_branch_for_test, hear_status_for_test,
+};
 use crate::scratch_project::{Scratch, git, scratch};
 
 struct ListedProject {
@@ -181,6 +183,20 @@ fn under_branch_a_project_with_no_base_lists_nothing_and_says_so() {
 }
 
 #[test]
+fn branch_counts_from_the_base_though_a_tag_has_its_name() {
+    let mut project = ListedProject::over(PanelPage::Changes, |repository| {
+        git(repository, &["checkout", "-q", "-b", "feature"]);
+        commit(repository, "own.txt", "one\n");
+        git(repository, &["tag", "main"]);
+    });
+    project.until_settled(PanelPage::Changes, &[]);
+
+    project.set_scope(ChangeScope::Branch);
+
+    project.until_settled(PanelPage::Changes, &["own.txt"]);
+}
+
+#[test]
 fn before_its_projects_first_scan_branch_lists_nothing_and_claims_no_missing_base() {
     let mut project = ListedProject::over(PanelPage::Changes, |repository| {
         std::fs::write(repository.join("notes.txt"), "a\n").unwrap();
@@ -235,10 +251,7 @@ fn a_failure_against_the_last_base_is_not_said_of_the_new_one() {
     let mut project = ListedProject::over(PanelPage::Changes, |_| {});
     let repository = project.scratch.repository.clone();
     let hear_base = |project: &mut ListedProject, name: &str| {
-        let base = DefaultBranchName {
-            short_name: name.to_owned(),
-            name_without_remote: name.to_owned(),
-        };
+        let base = default_branch_for_test(name);
         project.scratch.cx.update(|cx| {
             hear_default_branch_for_test(repository.clone(), Some(base), cx);
         });
@@ -260,10 +273,7 @@ fn a_failure_against_the_last_base_is_not_said_of_the_new_one() {
 fn a_list_is_read_again_for_what_it_draws_and_not_for_the_rest_of_a_status() {
     let panel = panel_window();
     let worktree = PathBuf::from(REPOSITORY);
-    let base = DefaultBranchName {
-        short_name: "main".to_owned(),
-        name_without_remote: "main".to_owned(),
-    };
+    let base = default_branch_for_test("main");
     let marked = |listing, contents| WorktreeStatus {
         marks: FileMarks { listing, contents },
         ..WorktreeStatus::default()

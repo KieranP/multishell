@@ -9,9 +9,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::git::UpdateMethod;
+use crate::git::{UnfinishedUpdate, UpdateMethod};
 
-pub(crate) use abort::{abort_update, read_unfinished_update};
+pub(crate) use abort::{abort_update, read_update_conflicts};
 pub(crate) use checks::check_base_update;
 pub(crate) use run::{fetch_base, update_from_base};
 
@@ -74,16 +74,12 @@ pub enum BaseUpdateOutcome {
     },
 }
 
-/// A merge or rebase stopped partway, whoever began it.
+/// A stop and the paths it left unmerged.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnfinishedUpdate {
-    pub method: UpdateMethod,
-    /// What tells it from a later one of its kind.
-    pub mark: String,
-    /// The branch a rebase will put back, which git lists the worktree without.
-    pub rebased_branch: Option<String>,
+pub struct UpdateConflicts {
+    pub stop: UnfinishedUpdate,
     /// Empty where a hook, not a conflict, stopped it, or each is resolved.
-    pub conflicted_paths: Vec<String>,
+    pub paths: Vec<String>,
 }
 
 /// An abort of the one stop it names.

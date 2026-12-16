@@ -4,24 +4,19 @@
 use std::path::Path;
 
 use super::run::{conflicted_paths, git_failure, locked_or_refused};
-use super::{UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome};
+use super::{UpdateAbort, UpdateAbortOutcome, UpdateConflicts};
 use crate::git::{output_of, update_stop};
 use crate::protocol::RequestFailure;
 
-pub(crate) async fn read_unfinished_update(
+pub(crate) async fn read_update_conflicts(
     git: &Path,
     worktree: &Path,
-) -> Result<Option<UnfinishedUpdate>, RequestFailure> {
+) -> Result<Option<UpdateConflicts>, RequestFailure> {
     let Some(stop) = update_stop(worktree).await else {
         return Ok(None);
     };
-    let conflicted_paths = conflicted_paths(git, worktree).await.map_err(git_failure)?;
-    Ok(Some(UnfinishedUpdate {
-        method: stop.method,
-        mark: stop.mark,
-        rebased_branch: stop.rebased_branch,
-        conflicted_paths,
-    }))
+    let paths = conflicted_paths(git, worktree).await.map_err(git_failure)?;
+    Ok(Some(UpdateConflicts { stop, paths }))
 }
 
 /// The stop is read again, as an agent may have finished it and begun another
@@ -54,8 +49,8 @@ mod tests {
 
     const METHODS: [UpdateMethod; 2] = [UpdateMethod::Merge, UpdateMethod::Rebase];
 
-    async fn stop(behind: &Behind) -> Option<UnfinishedUpdate> {
-        read_unfinished_update(&git_for_tests(), &behind.feature)
+    async fn conflicts(behind: &Behind) -> Option<UpdateConflicts> {
+        read_update_conflicts(&git_for_tests(), &behind.feature)
             .await
             .unwrap()
     }
@@ -63,7 +58,7 @@ mod tests {
     async fn stopped(method: UpdateMethod) -> (Behind, UpdateAbort) {
         let behind = conflicting();
         try_git(&behind.feature, &[method.subcommand(), "main"]);
-        let mark = stop(&behind).await.unwrap().mark;
+        let mark = update_stop(&behind.feature).await.unwrap().mark;
         let abort = UpdateAbort {
             worktree: behind.feature.clone(),
             method,
@@ -83,14 +78,14 @@ mod tests {
             (UpdateMethod::Rebase, Some("feature")),
         ] {
             let behind = conflicting();
-            assert_eq!(stop(&behind).await, None);
+            assert_eq!(conflicts(&behind).await, None);
             try_git(&behind.feature, &[method.subcommand(), "main"]);
 
-            let stop = stop(&behind).await.unwrap();
+            let UpdateConflicts { stop, paths } = conflicts(&behind).await.unwrap();
 
             assert_eq!(stop.method, method);
             assert_eq!(stop.rebased_branch.as_deref(), rebased_branch);
-            assert_eq!(stop.conflicted_paths, ["readme.txt"]);
+            assert_eq!(paths, ["readme.txt"]);
         }
     }
 
@@ -100,7 +95,7 @@ mod tests {
         git_in(&behind.feature, &["checkout", "-q", "--detach"]);
         try_git(&behind.feature, &["rebase", "main"]);
 
-        let stop = stop(&behind).await.unwrap();
+        let stop = update_stop(&behind.feature).await.unwrap();
 
         assert_eq!(stop.method, UpdateMethod::Rebase);
         assert_eq!(stop.rebased_branch, None);
@@ -161,15 +156,15 @@ mod tests {
         let behind = conflicting();
         commit_file(&behind.feature, "readme.txt", "from feature again\n");
         try_git(&behind.feature, &["rebase", "main"]);
-        let mark = stop(&behind).await.unwrap().mark;
+        let mark = update_stop(&behind.feature).await.unwrap().mark;
         std::fs::write(behind.feature.join("readme.txt"), "settled\n").unwrap();
         git_in(&behind.feature, &["add", "readme.txt"]);
         try_git(&behind.feature, &["rebase", "--continue"]);
 
-        let again = stop(&behind).await.unwrap();
+        let again = conflicts(&behind).await.unwrap();
 
-        assert_eq!(again.conflicted_paths, ["readme.txt"]);
-        assert_eq!(again.mark, mark);
+        assert_eq!(again.paths, ["readme.txt"]);
+        assert_eq!(again.stop.mark, mark);
     }
 
     #[tokio::test]

@@ -47,6 +47,13 @@ pub enum MergeState {
     Unmerged,
 }
 
+/// A branch's verdict, and the commit the branch was at when it was reached.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeVerdict {
+    pub state: MergeState,
+    pub branch_tip: String,
+}
+
 /// A branch's verdict and what it cost; `None` where a read failed, so no
 /// verdict is reached rather than a wrong one recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]

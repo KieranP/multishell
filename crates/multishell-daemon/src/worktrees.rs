@@ -16,15 +16,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::{default_branch_name, lines, run, untracked_files};
 
-pub use crate::git::UpdateMethod;
+pub use crate::git::{UnfinishedUpdate, UpdateMethod};
 pub(crate) use addition::{AddFailure, add_worktree};
 pub use addition::{StartPoint, WorktreeAddition};
 pub use base_update::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, CheckedBaseUpdate,
-    LISTED_CHANGES, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    LISTED_CHANGES, UpdateAbort, UpdateAbortOutcome, UpdateConflicts,
 };
 pub(crate) use base_update::{
-    abort_update, check_base_update, fetch_base, read_unfinished_update, update_from_base,
+    abort_update, check_base_update, fetch_base, read_update_conflicts, update_from_base,
 };
 pub(crate) use branch_push::check_branch_push;
 pub use branch_push::{

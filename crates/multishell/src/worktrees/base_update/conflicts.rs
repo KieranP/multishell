@@ -7,7 +7,7 @@ use gpui::{App, AsyncApp, Context, Task, Window};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::text::lines_of_any_break;
-use multishell_daemon::worktrees::{BaseUpdateOutcome, UpdateMethod};
+use multishell_daemon::worktrees::{BaseUpdateOutcome, UpdateConflicts, UpdateMethod};
 
 use super::{AskedUpdate, BaseUpdateStep, EndedUpdate, Target, wording};
 use crate::agent_launch::{open_agent_tab, preferred_agent};
@@ -194,14 +194,14 @@ impl Target {
     /// meanwhile is sent to no one and its row read again.
     async fn read_conflicts(&self, cx: &mut AsyncApp) -> Option<Conflicts> {
         let read = match self.client() {
-            Ok(client) => client.read_unfinished_update(self.worktree.clone()).await,
+            Ok(client) => client.read_update_conflicts(self.worktree.clone()).await,
             Err(error) => Err(error),
         };
         match read {
-            Ok(Some(stop)) if !stop.conflicted_paths.is_empty() => Some(Conflicts {
+            Ok(Some(UpdateConflicts { stop, paths })) if !paths.is_empty() => Some(Conflicts {
                 method: stop.method,
                 worktree_name: cx.update(|cx| self.name(stop.rebased_branch, cx)),
-                paths: stop.conflicted_paths,
+                paths,
             }),
             Ok(_) => {
                 self.read_again(cx).await;

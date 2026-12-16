@@ -157,6 +157,10 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
   not both, as a `rebase -r` writes `MERGE_HEAD` at each merge step. A confirm
   that finds another stop says nothing was aborted. A click from a menu one poll
   stale is held to its label the same way.
+- **An abort never lists the conflicts**: a `git ls-files` that failed stopped
+  one that needed no path. Only Send Conflicts To reads them.
+- **A refusal over a switched branch lists the project again first**, so the row
+  names the branch its alert does, on a share too, where no event says so.
 - **A stop the row had not read is named, not called uncommitted changes**: its
   `UU` paths would have steered the user to commit mid-rebase. The refusal reads
   the status, which brings the stop's menu. A stopped cherry-pick, revert or

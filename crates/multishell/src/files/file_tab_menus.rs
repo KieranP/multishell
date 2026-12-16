@@ -147,7 +147,7 @@ mod tests {
     use multishell_core::model::tabs::TabId;
     use multishell_core::model::worktree::Worktree;
     use multishell_core::store::{StateFile, WorkspaceStore};
-    use multishell_daemon::{DefaultBranchName, DiffLine, LineKind};
+    use multishell_daemon::{DiffLine, LineKind};
     use tempfile::TempDir;
 
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
@@ -156,7 +156,7 @@ mod tests {
     use super::super::file_tab_view::BAR_HEIGHT;
     use super::*;
     use crate::appearance::{Appearance, ui_font_family};
-    use crate::git_state::hear_default_branch_for_test;
+    use crate::git_state::{default_branch_for_test, hear_default_branch_for_test};
     use crate::metrics::DEFAULT_UI_FONT_SIZE;
     use crate::theme::default_theme;
     use crate::workspace_state::set_store_for_test;
@@ -236,10 +236,7 @@ mod tests {
                 metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
                 ui_font_family: ui_font_family(cx),
             });
-            let main = DefaultBranchName {
-                short_name: "origin/main".to_owned(),
-                name_without_remote: "main".to_owned(),
-            };
+            let main = default_branch_for_test("origin/main");
             hear_default_branch_for_test(repository.to_path_buf(), Some(main), cx);
         });
         let (view, cx) = cx.add_window_view(|_, cx| {

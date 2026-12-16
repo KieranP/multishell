@@ -6,11 +6,11 @@ use std::path::Path;
 
 use gpui::{App, Context, Global, Subscription};
 use multishell_core::model::project::HostName;
-use multishell_core::model::worktree::WorktreeId;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::agents::{Agent, agent};
 use multishell_daemon::{
-    ClientError, MergeEvidence, MergeState, RenameFailure, RenameOutcome, RenameRun,
-    RequestFailure, SessionState, StateNews, WorktreeStatus,
+    ClientError, DefaultBranch, MergeEvidence, MergeState, MergeVerdict, RenameFailure,
+    RenameOutcome, RenameRun, RequestFailure, SessionState, StateNews, WorktreeStatus,
 };
 use uuid::Uuid;
 
@@ -105,26 +105,39 @@ pub(crate) fn can_auto_rename(worktree: &Path, cx: &App) -> bool {
     planned_run(worktree, cx).is_some()
 }
 
-/// A branch with nothing beyond its base: nothing staged, and landed whole, or
-/// the trunk level with `trunk_base`, its tracked base such as `origin/main`.
-fn holds_nothing_to_name(
+/// Nothing staged, and no commit of its own: at `base`'s tip, landed on it, or
+/// the trunk with nothing unpushed. What is not read yet says nothing.
+fn is_known_to_hold_nothing_to_name(
+    worktree: &Worktree,
+    base: &DefaultBranch,
     status: Option<&WorktreeStatus>,
-    merge_state: Option<&MergeState>,
-    trunk_base: Option<&str>,
+    branch_tip: Option<&str>,
+    verdict: Option<&MergeVerdict>,
 ) -> bool {
-    let Some(status) = status else {
+    let Some(status) = status.filter(|it| it.staged == 0) else {
         return false;
     };
+    let Some(branch) = &worktree.branch else {
+        return worktree.head == base.tip;
+    };
+    branch_tip == Some(base.tip.as_str())
+        || verdict.is_some_and(|it| has_landed_whole(it, branch_tip, base))
+        || (*branch == base.name_without_remote
+            && status.upstream.as_ref() == Some(&base.short_name)
+            && status.ahead == 0)
+}
+
+/// A verdict counts only for the tip and base it was read at: a read may wait rounds.
+fn has_landed_whole(
+    verdict: &MergeVerdict,
+    branch_tip: Option<&str>,
+    base: &DefaultBranch,
+) -> bool {
     let is_on_base = matches!(
-        merge_state,
-        Some(MergeState::Merged {
-            evidence: MergeEvidence::Ancestor,
-            ..
-        })
-    ) || (trunk_base.is_some()
-        && status.upstream.as_deref() == trunk_base
-        && status.ahead == 0);
-    status.staged == 0 && is_on_base
+        &verdict.state,
+        MergeState::Merged { evidence: MergeEvidence::Ancestor, into } if *into == base.short_name
+    );
+    is_on_base && branch_tip == Some(verdict.branch_tip.as_str())
 }
 
 /// The failure has been read, or a new run makes it old news; its banner goes too.
@@ -151,11 +164,10 @@ fn planned_run(worktree: &Path, cx: &App) -> Option<(RenameRun, &'static str)> {
         return None;
     }
     let base = git_state::default_branch_of(project.id(), cx)?;
-    let trunk_base = (listed.branch.as_ref() == Some(&base.name_without_remote))
-        .then_some(base.short_name.as_str());
     let status = git_state::status_of(worktree, cx);
-    let merge_state = git_state::merge_state_of(listed, cx);
-    if holds_nothing_to_name(status, merge_state.as_deref(), trunk_base) {
+    let branch_tip = git_state::branch_tip_of(listed, cx);
+    let verdict = git_state::merge_verdict_of(listed, cx);
+    if is_known_to_hold_nothing_to_name(listed, base, status, branch_tip, verdict) {
         return None;
     }
     let choice = rename_choice(
@@ -384,6 +396,7 @@ fn failure_message(failure: &RenameFailure, agent: &str) -> String {
                 reason = reason.clone()
             )
         }
+        RenameFailure::NoDefaultBranch => t!("auto-rename-no-default-branch"),
         RenameFailure::NoName => t!("auto-rename-no-name", agent = agent),
         RenameFailure::NoSharedHistory { base } => {
             t!("auto-rename-no-shared-history", base = base.clone())
@@ -412,14 +425,15 @@ mod tests {
 
     use gpui::TestAppContext;
     use multishell_core::model::settings::NotificationPreference;
-    use multishell_core::model::worktree::Worktree;
     use multishell_core::shared::agents::CUSTOM_ID;
     use multishell_core::shared::session_state::SessionState as SavedState;
     use multishell_core::store::{StateFile, WorkspaceStore};
-    use multishell_daemon::DefaultBranchName;
     use tempfile::TempDir;
 
     use super::*;
+    use crate::git_state::{
+        default_branch_for_test, hear_branches_for_test, hear_merge_for_test, hear_status_for_test,
+    };
     use crate::notifications::hear_worktree_news;
 
     const PROJECT: &str = "/repos/acme";
@@ -448,10 +462,7 @@ mod tests {
             cx.set_app_identity("multishell.test", "Multishell");
             crate::notifications::init(cx);
             crate::workspace_state::set_store_for_test(store, cx);
-            let base = DefaultBranchName {
-                short_name: "origin/main".to_owned(),
-                name_without_remote: "main".to_owned(),
-            };
+            let base = default_branch_for_test("origin/main");
             git_state::hear_default_branch_for_test(project.to_path_buf(), Some(base), cx);
             let operation = Uuid::new_v4();
             let run = Run {
@@ -537,6 +548,96 @@ mod tests {
         assert_eq!(banners[0].title, "search · acme › search");
     }
 
+    /// The item over a worktree on `branch` whose files are all committed.
+    struct Item {
+        _folder: TempDir,
+        cx: TestAppContext,
+        worktree: Worktree,
+    }
+
+    impl Item {
+        fn over(branch: Option<&str>, head: &str) -> Item {
+            let (folder, mut store) = crate::workspace::tests::store_with_one_project();
+            let project = Path::new(PROJECT);
+            store.add_project(project, None);
+            let mut worktree =
+                Worktree::new(Path::new(FEATURE), project.to_path_buf(), head.to_owned());
+            worktree.branch = branch.map(str::to_owned);
+            store.replace_worktrees(vec![worktree.clone()], project, &BTreeSet::new());
+            store.set_preferred_agent(Some("claude"));
+            let cx = TestAppContext::single();
+            cx.update(|cx| {
+                crate::workspace_state::set_store_for_test(store, cx);
+                hear_status_for_test(FEATURE.into(), WorktreeStatus::default(), cx);
+            });
+            Item {
+                _folder: folder,
+                cx,
+                worktree,
+            }
+        }
+
+        fn scan(&self, base: &str, tips: &[(&str, &str)]) {
+            let base = default_branch_for_test(base);
+            self.cx
+                .update(|cx| hear_branches_for_test(PROJECT.into(), Some(base), tips, cx));
+        }
+
+        fn lands_on(&self, base: &str) {
+            let merged = MergeState::Merged {
+                evidence: MergeEvidence::Ancestor,
+                into: base.to_owned(),
+            };
+            self.cx
+                .update(|cx| hear_merge_for_test(&self.worktree, merged, cx));
+        }
+
+        fn is_offered(&self) -> bool {
+            self.cx.update(|cx| can_auto_rename(Path::new(FEATURE), cx))
+        }
+    }
+
+    #[test]
+    fn a_verdict_read_against_another_base_does_not_hold_the_item_back() {
+        let item = Item::over(Some("search"), "a1");
+        item.scan("origin/main", &[("search", "a1")]);
+        item.lands_on("origin/main");
+        assert!(!item.is_offered());
+
+        item.scan("origin/develop", &[("search", "a1")]);
+
+        assert!(item.is_offered());
+    }
+
+    #[test]
+    fn a_landed_branch_that_moves_again_is_offered_though_its_merge_read_waits() {
+        let item = Item::over(Some("search"), "a1");
+        item.scan("origin/main", &[("search", "a1")]);
+        item.lands_on("origin/main");
+        assert!(!item.is_offered());
+
+        item.scan("origin/main", &[("search", "b2")]);
+
+        assert!(item.is_offered());
+    }
+
+    #[test]
+    fn a_branch_or_a_detached_head_at_its_bases_tip_has_nothing_to_name() {
+        let at_tip = "tip-of-origin/main";
+        let branch = Item::over(Some("search"), "a1");
+        let detached = Item::over(None, at_tip);
+        branch.scan("origin/main", &[("search", at_tip)]);
+        detached.scan("origin/main", &[]);
+        assert!(!branch.is_offered());
+        assert!(!detached.is_offered());
+
+        branch.scan("origin/main", &[("search", "b2")]);
+        detached.scan("origin/develop", &[]);
+
+        assert!(branch.is_offered());
+        assert!(detached.is_offered());
+    }
+
     fn resolve(
         agent: Option<&str>,
         model: Option<&str>,
@@ -595,50 +696,61 @@ mod tests {
 
     #[test]
     fn a_branch_landed_whole_on_its_base_with_nothing_staged_has_nothing_to_name() {
-        let merged = MergeState::Merged {
+        let feature = listed_on("search");
+        let base = default_branch_for_test("origin/main");
+        let read_as = |state| MergeVerdict {
+            state,
+            branch_tip: "a1".to_owned(),
+        };
+        let merged = read_as(MergeState::Merged {
             evidence: MergeEvidence::Ancestor,
             into: "origin/main".to_owned(),
+        });
+        let holds_nothing = |status: Option<&WorktreeStatus>, verdict: Option<&MergeVerdict>| {
+            is_known_to_hold_nothing_to_name(&feature, &base, status, Some("a1"), verdict)
         };
         let clean = WorktreeStatus::default();
-        assert!(holds_nothing_to_name(Some(&clean), Some(&merged), None));
         let staged = WorktreeStatus {
             staged: 1,
             ..WorktreeStatus::default()
         };
-        assert!(!holds_nothing_to_name(Some(&staged), Some(&merged), None));
-        assert!(!holds_nothing_to_name(None, Some(&merged), None));
-        assert!(!holds_nothing_to_name(
+
+        assert!(holds_nothing(Some(&clean), Some(&merged)));
+        assert!(!holds_nothing(Some(&staged), Some(&merged)));
+        assert!(!holds_nothing(None, Some(&merged)));
+        assert!(!holds_nothing(
             Some(&clean),
-            Some(&MergeState::Unmerged),
-            None
+            Some(&read_as(MergeState::Unmerged))
         ));
+        assert!(!holds_nothing(Some(&clean), None));
     }
 
     #[test]
-    fn the_trunk_level_with_its_upstream_has_nothing_to_name() {
+    fn the_trunk_with_nothing_past_its_upstream_has_nothing_to_name() {
+        let main = listed_on("main");
+        let holds_nothing = |status: &WorktreeStatus, base: &str| {
+            let base = default_branch_for_test(base);
+            is_known_to_hold_nothing_to_name(&main, &base, Some(status), Some("a1"), None)
+        };
         let level = WorktreeStatus {
             upstream: Some("origin/main".to_owned()),
+            behind: 3,
             ..WorktreeStatus::default()
         };
-        assert!(holds_nothing_to_name(
-            Some(&level),
-            None,
-            Some("origin/main")
-        ));
-        assert!(!holds_nothing_to_name(
-            Some(&level),
-            None,
-            Some("fork/main")
-        ));
         let ahead = WorktreeStatus {
             ahead: 2,
             ..level.clone()
         };
-        assert!(!holds_nothing_to_name(
-            Some(&ahead),
-            None,
-            Some("origin/main")
-        ));
+
+        assert!(holds_nothing(&level, "origin/main"));
+        assert!(!holds_nothing(&level, "fork/main"));
+        assert!(!holds_nothing(&ahead, "origin/main"));
+    }
+
+    fn listed_on(branch: &str) -> Worktree {
+        let mut worktree = Worktree::new(Path::new(FEATURE), PROJECT.into(), "a1".to_owned());
+        worktree.branch = Some(branch.to_owned());
+        worktree
     }
 
     #[test]
@@ -655,6 +767,14 @@ mod tests {
         assert_eq!(late.state, SessionState::Failed);
         assert_eq!(late.message.as_deref(), Some("gave no name"));
         assert_eq!(failure_news(&RenameFailure::NothingToName, "nothing"), None);
+    }
+
+    #[test]
+    fn a_project_with_no_default_branch_is_said_to_have_none() {
+        assert_eq!(
+            failure_message(&RenameFailure::NoDefaultBranch, "Codex"),
+            "This project has no default branch, so there is nothing to compare this branch with."
+        );
     }
 
     #[test]

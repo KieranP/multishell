@@ -16,7 +16,7 @@ use multishell_daemon::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, CheckedBaseUpdate,
     UpdateMethod,
 };
-use multishell_daemon::{Client, ClientError, DefaultBranchName};
+use multishell_daemon::{Client, ClientError, DefaultBranch};
 
 use super::refresh_project;
 use super::stages::stage_of;
@@ -78,10 +78,7 @@ pub(crate) fn update_stop(worktree: &Path, cx: &App) -> Option<UpdateStop> {
 
 /// The base its menu names, `None` where it offers neither item: detached,
 /// bare, on the base itself, or in a project with none resolved.
-pub(crate) fn updatable_base<'a>(
-    worktree: &Worktree,
-    cx: &'a App,
-) -> Option<&'a DefaultBranchName> {
+pub(crate) fn updatable_base<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a DefaultBranch> {
     let branch = worktree.branch.as_deref()?;
     default_branch_of(&worktree.project_id, cx)
         .filter(|base| !worktree.is_bare && base.name_without_remote != branch)
@@ -215,9 +212,13 @@ impl Target {
 
     /// A stopped rebase leaves the branch detached, which only the list says.
     async fn read_again(&self, cx: &mut AsyncApp) {
+        self.list_again(cx).await;
+        self.read_status(cx).await;
+    }
+
+    async fn list_again(&self, cx: &mut AsyncApp) {
         let listing = cx.update(|cx| refresh_project(self.project.clone(), cx));
         listing.await;
-        self.read_status(cx).await;
     }
 
     async fn read_status(&self, cx: &mut AsyncApp) {
@@ -361,17 +362,21 @@ impl AskedUpdate {
             default_branch_override,
             method: self.method,
         };
-        let CheckedBaseUpdate {
-            base_ref,
-            rewrites_pushed_branch,
-        } = self
+        let checked = self
             .target
             .client()
             .map_err(failed_during(BaseUpdateStep::Checking))?
             .check_base_update(check)
             .await
-            .map_err(failed_during(BaseUpdateStep::Checking))?
-            .map_err(NotUpdated::Refused)?;
+            .map_err(failed_during(BaseUpdateStep::Checking))?;
+        if let Err(BaseUpdateRefusal::BranchMoved { .. }) = checked {
+            // The row then names the branch the alert does.
+            self.target.list_again(cx).await;
+        }
+        let CheckedBaseUpdate {
+            base_ref,
+            rewrites_pushed_branch,
+        } = checked.map_err(NotUpdated::Refused)?;
         let question = Question {
             working_agent: cx.update(|cx| working_agent_in(&self.target.worktree, cx)),
             rewrites_pushed_branch,

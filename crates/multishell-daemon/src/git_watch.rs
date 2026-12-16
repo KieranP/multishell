@@ -21,8 +21,8 @@ use tokio::time::Instant;
 
 use crate::debug_counts::DebugCounters;
 use crate::git::{
-    BranchScan, MergeState, PublishedBranches, UntrackedLineMemo, WorktreeStatus, branch_refs,
-    git_executable, merge_read_slots, read_merges, read_status, scan_refs,
+    BranchScan, MergeState, MergeVerdict, PublishedBranches, UntrackedLineMemo, WorktreeStatus,
+    branch_refs, git_executable, merge_read_slots, read_merges, read_status, scan_refs,
 };
 use crate::protocol::{Event, Frame};
 use crate::services::{ScannedBranches, ServiceStandIn, ServiceWatchHandle, ServiceWatchSetup};
@@ -31,9 +31,7 @@ use folder_watcher::reported_paths;
 pub use folder_watcher::{FolderWatcher, WatcherBatch};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
-pub use order::{
-    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject, WatchedWorktree,
-};
+pub use order::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject, WatchedWorktree};
 pub use shared_settings::SharedSettingsReading;
 use shared_settings::{MovedSharedSettings, SharedSettingsStamp, read_if_moved};
 use status_read_log::{ReadTicket, StatusReadLog, StatusReadPace};
@@ -183,7 +181,7 @@ impl Row {
 struct MergeBasis {
     base: String,
     base_tip: String,
-    branch_tip: Option<String>,
+    branch_tip: String,
     is_upstream_gone: bool,
 }
 
@@ -200,9 +198,9 @@ struct ProjectWatch {
     is_scanning: bool,
     scans_again: bool,
     scan: Option<BranchScan>,
-    reported_branches: Option<(Option<DefaultBranchName>, HashMap<String, i64>)>,
+    reported_branches: Option<GitStateEvent>,
     merge_bases: HashMap<String, MergeBasis>,
-    merges: HashMap<String, MergeState>,
+    merges: HashMap<String, MergeVerdict>,
     is_reading_merges: bool,
     reads_merges_again: bool,
     /// Its next merge reads draw on the round's budget, not one of their own.
@@ -472,6 +470,9 @@ impl GitWatch {
         self.arm_watcher().await;
         if counting_changed || came_to_front {
             self.read_everything();
+            if came_to_front {
+                self.check_every_projects_records().await;
+            }
             return;
         }
         let read_behind = self.order.worktree_read_behind().map(Path::to_path_buf);
@@ -866,19 +867,14 @@ impl GitWatch {
         if let Some(scan) = scan {
             let base_moved =
                 watch.scan.as_ref().map(|it| &it.default_branch) != Some(&scan.default_branch);
-            let branches = (
-                scan.default_branch.as_ref().map(|base| DefaultBranchName {
-                    short_name: base.short_name.clone(),
-                    name_without_remote: base.name_without_remote.clone(),
-                }),
-                scan.last_commits.clone(),
-            );
+            let branches = GitStateEvent::Branches {
+                project: project.to_path_buf(),
+                default_branch: scan.default_branch.clone(),
+                last_commits: scan.last_commits.clone(),
+                tips: tips_of_worktrees(&watch.order, &scan),
+            };
             if watch.reported_branches.as_ref() != Some(&branches) {
-                self.outbox.push(GitStateEvent::Branches {
-                    project: project.to_path_buf(),
-                    default_branch: branches.0.clone(),
-                    last_commits: branches.1.clone(),
-                });
+                self.outbox.push(branches.clone());
                 watch.reported_branches = Some(branches);
             }
             watch.scan = Some(scan);
@@ -916,7 +912,7 @@ impl GitWatch {
     }
 
     /// Reads the verdicts whose basis moved, and drops those of branches no
-    /// longer badgeable: the trunk, primary, bare and detached worktrees.
+    /// longer badgeable: gone, the trunk, primary, bare and detached worktrees.
     fn read_merges(&mut self, project: &Path) {
         let Some(watch) = self.projects.get_mut(project) else {
             return;
@@ -947,7 +943,7 @@ impl GitWatch {
         if watch.merges.len() != before {
             self.outbox.push(GitStateEvent::Merges {
                 project: project.to_path_buf(),
-                states: watch.merges.clone(),
+                verdicts: watch.merges.clone(),
             });
         }
         let is_sharing_round = std::mem::take(&mut watch.merges_share_round);
@@ -1013,14 +1009,18 @@ impl GitWatch {
         watch.is_reading_merges = false;
         let mut is_changed = false;
         for (branch, (state, basis)) in states {
-            is_changed |= watch.merges.get(&branch) != Some(&state);
-            watch.merges.insert(branch.clone(), state);
+            let verdict = MergeVerdict {
+                state,
+                branch_tip: basis.branch_tip.clone(),
+            };
+            is_changed |= watch.merges.get(&branch) != Some(&verdict);
+            watch.merges.insert(branch.clone(), verdict);
             watch.merge_bases.insert(branch, basis);
         }
         if is_changed {
             self.outbox.push(GitStateEvent::Merges {
                 project: project.to_path_buf(),
-                states: watch.merges.clone(),
+                verdicts: watch.merges.clone(),
             });
         }
         if std::mem::take(&mut watch.reads_merges_again) {
@@ -1062,9 +1062,12 @@ impl GitWatch {
             .map(|row| row.real_folder.as_path())
             .collect();
         let targets = ChangeTargets::new(&changed, &git_directories, &real_folders);
-        for project in &targets.projects_with_git_directory_changes {
-            self.check_records(project).await;
-        }
+        let moved: Vec<PathBuf> = targets
+            .projects_with_git_directory_changes
+            .iter()
+            .cloned()
+            .collect();
+        self.check_records(moved).await;
         for row in self.rows.values() {
             if targets.projects_with_git_changes.contains(&row.project)
                 || targets
@@ -1118,20 +1121,38 @@ impl GitWatch {
         }
     }
 
-    async fn check_records(&mut self, project: &Path) {
-        let Some(common) = self.projects.get(project).and_then(|it| it.common.clone()) else {
-            return;
-        };
-        let records = read_records(Some(common)).await;
-        let Some(watch) = self.projects.get_mut(project) else {
-            return;
-        };
-        if records != watch.records {
-            watch.records = records;
-            self.outbox.push(GitStateEvent::WorktreesChanged {
-                project: project.to_path_buf(),
-            });
+    async fn check_records(&mut self, projects: Vec<PathBuf>) {
+        let known: Vec<(PathBuf, PathBuf)> = projects
+            .into_iter()
+            .filter_map(|project| {
+                let common = self.projects.get(&project)?.common.clone()?;
+                Some((project, common))
+            })
+            .collect();
+        let read = off_the_runtime(move || {
+            known
+                .into_iter()
+                .map(|(project, common)| (project, WorktreeRecords::read(&common)))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for (project, records) in read {
+            if let Some(watch) = self.projects.get_mut(&project)
+                && watch.records != records
+            {
+                watch.records = records;
+                self.outbox
+                    .push(GitStateEvent::WorktreesChanged { project });
+            }
         }
+    }
+
+    /// Another machine adding a worktree on a share raises no event here.
+    async fn check_every_projects_records(&mut self) {
+        let present = self.projects.iter().filter(|(_, watch)| !watch.is_missing);
+        let projects = present.map(|(folder, _)| folder.clone()).collect();
+        self.check_records(projects).await;
     }
 
     /// A project that comes back is a new folder, so its watches are armed
@@ -1280,6 +1301,9 @@ impl GitWatch {
             // The global excludes file raises no event.
             self.forget_ignore_answers();
             self.check_git_directories().await;
+            if self.order.is_frontmost {
+                self.check_every_projects_records().await;
+            }
             self.read_everything();
             return;
         }
@@ -1298,6 +1322,17 @@ impl GitWatch {
     }
 }
 
+fn tips_of_worktrees(project: &WatchedProject, scan: &BranchScan) -> HashMap<String, String> {
+    project
+        .worktrees
+        .iter()
+        .filter_map(|worktree| {
+            let branch = worktree.branch.as_ref()?;
+            Some((branch.clone(), scan.tips.get(branch)?.clone()))
+        })
+        .collect()
+}
+
 /// Each badgeable worktree's branch and what its verdict rests on.
 fn merge_bases(project: &WatchedProject, scan: &BranchScan) -> HashMap<String, MergeBasis> {
     let Some(base) = &scan.default_branch else {
@@ -1309,14 +1344,14 @@ fn merge_bases(project: &WatchedProject, scan: &BranchScan) -> HashMap<String, M
         .filter(|worktree| !worktree.is_primary && !worktree.is_bare)
         .filter_map(|worktree| worktree.branch.clone())
         .filter(|branch| *branch != base.name_without_remote)
-        .map(|branch| {
+        .filter_map(|branch| {
             let basis = MergeBasis {
                 base: base.full_name.clone(),
                 base_tip: base.tip.clone(),
-                branch_tip: scan.tips.get(&branch).cloned(),
+                branch_tip: scan.tips.get(&branch)?.clone(),
                 is_upstream_gone: scan.gone_upstreams.contains(&branch),
             };
-            (branch, basis)
+            Some((branch, basis))
         })
         .collect()
 }

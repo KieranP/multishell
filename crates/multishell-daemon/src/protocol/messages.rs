@@ -28,7 +28,8 @@ use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
     BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
     FilePlacing, FilesNotPlaced, FoundAtPath, HookFailure, HookRun, RemovalFacts, RemovalRefusal,
-    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
+    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, UpdateConflicts, WorktreeAddition,
+    WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -400,6 +401,10 @@ pub(crate) enum RequestBody {
         #[serde(with = "crate::protocol::wire_path")]
         worktree: PathBuf,
     },
+    ReadUpdateConflicts {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+    },
     AbortUpdate(UpdateAbort),
     /// What a new pull request needs pushed first, the remote asked too.
     CheckBranchPush(BranchPushCheck),
@@ -612,6 +617,7 @@ pub(crate) enum ReplyBody {
     BaseUpdateChecked(Result<CheckedBaseUpdate, BaseUpdateRefusal>),
     BaseUpdateRan(BaseUpdateOutcome),
     UnfinishedUpdate(Option<UnfinishedUpdate>),
+    UpdateConflicts(Option<UpdateConflicts>),
     UpdateAbortRan(UpdateAbortOutcome),
     BranchPushChecked(Result<CheckedBranchPush, BranchPushRefusal>),
     RemovalFacts(RemovalFacts),

@@ -937,7 +937,7 @@ pub(super) fn read_order(worktree: &WorktreeId, cx: &App) -> Option<FileReadOrde
     let project = &workspace.worktree(worktree)?.project_id;
     let base = git_state::default_branch_of(project, cx);
     let since = match (workspace.change_scope, base) {
-        (ChangeScope::Branch, Some(base)) => ChangesSince::BranchedFrom(base.short_name.clone()),
+        (ChangeScope::Branch, Some(base)) => ChangesSince::BranchedFrom(base.full_name.clone()),
         _ => ChangesSince::Head,
     };
     Some(FileReadOrder {
@@ -1088,6 +1088,24 @@ pub(super) mod tests {
         for (bytes, expected) in cases {
             assert_eq!(byte_size(bytes), expected);
         }
+    }
+
+    #[test]
+    fn under_branch_a_file_is_read_against_the_bases_full_name_which_no_tag_ties_with() {
+        let (_folder, mut store) = crate::workspace::tests::store_with_one_project();
+        store.set_change_scope(ChangeScope::Branch);
+        let repository = WorktreeId::from("/repos/demo");
+        let cx = gpui::TestAppContext::single();
+
+        let order = cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            let base = git_state::default_branch_for_test("main");
+            git_state::hear_default_branch_for_test(repository.clone(), Some(base), cx);
+            read_order(&repository, cx).unwrap()
+        });
+
+        let full_name = "refs/heads/main".to_owned();
+        assert_eq!(order.since, ChangesSince::BranchedFrom(full_name));
     }
 
     fn appearance(cx: &mut App) {

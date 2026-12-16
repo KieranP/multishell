@@ -139,7 +139,7 @@ mod tests {
     use multishell_core::model::tabs::TabId;
     use multishell_core::model::worktree::Worktree;
     use multishell_core::store::{StateFile, WorkspaceStore};
-    use multishell_daemon::{ChangeKind, DefaultBranchName};
+    use multishell_daemon::ChangeKind;
     use tempfile::TempDir;
 
     use super::super::all_changes::{AllChangesTab, ChangedFile, Content};
@@ -148,7 +148,7 @@ mod tests {
     use super::*;
     use crate::appearance::{Appearance, ui_font_family};
     use crate::files_panel::ListedChange;
-    use crate::git_state::hear_default_branch_for_test;
+    use crate::git_state::{default_branch_for_test, hear_default_branch_for_test};
     use crate::metrics::DEFAULT_UI_FONT_SIZE;
     use crate::platform::text_editor_opens_for_test;
     use crate::theme::default_theme;
@@ -304,10 +304,7 @@ mod tests {
         let shown = empty_all_changes(cx);
         assert_eq!(shown.debug_bounds(SHOW_BRANCH_SELECTOR), None);
         shown.update(|window, cx| {
-            let base = DefaultBranchName {
-                short_name: "origin/main".to_owned(),
-                name_without_remote: "main".to_owned(),
-            };
+            let base = default_branch_for_test("origin/main");
             hear_default_branch_for_test(PathBuf::from(REPOSITORY), Some(base), cx);
             window.refresh();
         });

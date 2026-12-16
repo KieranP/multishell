@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use super::{lines, output_of};
 
 pub(crate) const LOCAL_PREFIX: &str = "refs/heads/";
@@ -102,16 +104,16 @@ pub(crate) fn parse_branch_refs(output: &[u8]) -> Vec<BranchRef> {
 }
 
 /// The ref a project's merges are measured against, and where it points now.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct DefaultBranch {
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DefaultBranch {
     /// As git prints it short: `origin/main`, `main`, `upstream/trunk`.
-    pub(crate) short_name: String,
+    pub short_name: String,
     /// What a worktree sitting on the default branch has as its own branch.
-    pub(crate) name_without_remote: String,
-    pub(crate) tip: String,
+    pub name_without_remote: String,
+    pub tip: String,
     /// What git is handed: a tag named `main` or `origin/main` ties with the
     /// short form and wins it.
-    pub(crate) full_name: String,
+    pub full_name: String,
 }
 
 impl DefaultBranch {
