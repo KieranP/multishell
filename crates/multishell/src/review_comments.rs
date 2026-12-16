@@ -17,7 +17,7 @@ use multishell_core::store::{ReviewFile, ReviewSaveError, UnreadableReviewFile};
 use crate::app::{log_error, state_paths};
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
-use crate::workspace_state::saved_workspace;
+use crate::workspace_state::{saved_workspace, yields_to_running_copy};
 
 struct Review {
     file: Arc<ReviewFile>,
@@ -129,7 +129,16 @@ pub(crate) fn start(cx: &mut App) {
     let Some(paths) = state_paths() else {
         return;
     };
-    cx.set_global(ReviewComments::new(paths.reviews_directory()));
+    start_in(paths.reviews_directory(), cx);
+}
+
+/// Nothing beside a running copy, whose files these are: one that will not read
+/// is moved aside, and a comment is saved as it is written.
+fn start_in(directory: PathBuf, cx: &mut App) {
+    if yields_to_running_copy(cx) {
+        return;
+    }
+    cx.set_global(ReviewComments::new(directory));
     cx.on_app_quit(|cx| {
         for review in cx.global::<ReviewComments>().by_worktree.values() {
             if let Err(error) = review.write_unsaved() {
@@ -377,6 +386,25 @@ mod tests {
             read_review_files_of_new_worktrees(cx);
         });
         assert_eq!(texts_of(REPOSITORY, &mut cx), ["main"]);
+    }
+
+    #[test]
+    fn a_copy_beside_the_running_one_leaves_an_unreadable_file_where_it_is() {
+        let reviews = tempfile::tempdir().unwrap();
+        write(&[comment("feature")], FEATURE, &reviews);
+        let named = names_in(&reviews);
+        fs::write(reviews.path().join(&named[0]), "{").unwrap();
+        let (_folder, store) = store_with_one_project();
+        let (cx, _) = window_over(store);
+
+        cx.update(|cx| {
+            crate::workspace_state::yield_to_running_copy(cx);
+            start_in(reviews.path().to_owned(), cx);
+        });
+        cx.run_until_parked();
+
+        assert_eq!(names_in(&reviews), named);
+        assert!(!cx.has_pending_prompt());
     }
 
     #[test]

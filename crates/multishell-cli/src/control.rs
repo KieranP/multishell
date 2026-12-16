@@ -47,7 +47,7 @@ pub(crate) fn reply(
     reply_within(request_to_send, environment, Some(ANSWER_TIMEOUT))
 }
 
-fn reply_within(
+pub(crate) fn reply_within(
     request_to_send: &ControlRequest,
     environment: &Environment,
     timeout: Option<Duration>,
@@ -118,7 +118,7 @@ fn answered(answer: Result<Option<ControlReply>, SocketError>) -> Result<Control
         Ok(answer) => answer,
         Err(SocketError::Failure(failure)) => {
             return Err(Failure::Said(format!(
-                "could not reach Multishell, is it running? {failure}"
+                "could not reach Multishell, is it running? `multishell open` starts it. {failure}"
             )));
         }
         Err(no_answer @ SocketError::NoAnswer(_)) => {

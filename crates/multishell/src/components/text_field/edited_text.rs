@@ -17,6 +17,9 @@ pub(crate) struct EditedText {
     keeps_line_breaks: bool,
 }
 
+/// The range selected and whether the caret is at its start.
+pub(crate) type Selection = (Range<usize>, bool);
+
 impl EditedText {
     /// Opens with every character selected, as a field the app focuses does,
     /// so typing replaces the name and an arrow keeps it.
@@ -55,6 +58,19 @@ impl EditedText {
 
     pub(crate) fn is_reversed(&self) -> bool {
         self.is_reversed
+    }
+
+    pub(crate) fn selection_and_side(&self) -> Selection {
+        (self.selection(), self.is_reversed)
+    }
+
+    /// `text` as it was once held over `range`, and the selection of the time.
+    pub(crate) fn put_back(&mut self, range: Range<usize>, text: &str, selection: Selection) {
+        let range = self.clamped(range);
+        self.text.replace_range(range, text);
+        self.selection = self.clamped(selection.0);
+        self.is_reversed = selection.1;
+        self.marked = None;
     }
 
     pub(crate) fn marked(&self) -> Option<Range<usize>> {

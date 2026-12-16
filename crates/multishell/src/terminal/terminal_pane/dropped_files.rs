@@ -3,14 +3,18 @@
 
 use std::path::PathBuf;
 
-use gpui::{ClipboardEntry, Context, ExternalPaths, IntoElement, Window, div, prelude::*};
+use gpui::{
+    ClipboardEntry, ClipboardItem, Context, ExternalPaths, IntoElement, Window, div, prelude::*,
+};
 use multishell_core::shared::{agents, id};
 
 use super::TerminalPane;
 use super::keyboard::InputSource;
 use crate::agents::agent_at_prompt;
 use crate::appearance::Appearance;
+use crate::platform::copied_images::copied_images;
 use crate::terminal::file_path_text::{FileMentions, file_path_text};
+use crate::terminal::pasted_images;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::workspace_state::saved_workspace;
 
@@ -54,17 +58,17 @@ impl TerminalPane {
         }
     }
 
-    /// Copied files, else the text. Files all left out are nothing: a file
-    /// manager puts a file's name beside it as text.
+    /// Copied files, else text, else images as files of their own. Files all left
+    /// out are nothing: a file manager puts a file's name beside it as text.
     pub(super) fn clipboard_text(
         &self,
         source: InputSource,
         cx: &mut Context<Self>,
     ) -> Option<String> {
-        let item = cx.read_from_clipboard()?;
+        let item = cx.read_from_clipboard();
         let files: Vec<PathBuf> = item
-            .entries()
             .iter()
+            .flat_map(|item| item.entries())
             .filter_map(|entry| match entry {
                 ClipboardEntry::ExternalPaths(files) => Some(files.paths()),
                 _ => None,
@@ -72,14 +76,46 @@ impl TerminalPane {
             .flatten()
             .cloned()
             .collect();
-        if files.is_empty() {
-            return item.text();
+        if !files.is_empty() {
+            return self.copied_files_text(&files, source, cx);
         }
+        let text = item.as_ref().and_then(ClipboardItem::text);
+        let is_text_to_paste = text.as_deref().is_some_and(|text| !is_blank(text));
+        if is_text_to_paste || !self.has_shell() {
+            return text;
+        }
+        let Some(copied) = copied_images(item.as_ref()) else {
+            return text;
+        };
+        match source {
+            InputSource::User => {
+                let Some(pasted) = pasted_images::save(copied, cx) else {
+                    return text;
+                };
+                let words = self.copied_files_text(&pasted.files, source, cx);
+                if words.is_none() {
+                    pasted_images::discard(&pasted, cx);
+                }
+                words
+            }
+            InputSource::Helper => match pasted_images::already_saved(&copied, cx) {
+                Some(files) => self.copied_files_text(&files, source, cx),
+                None => text,
+            },
+        }
+    }
+
+    fn copied_files_text(
+        &self,
+        files: &[PathBuf],
+        source: InputSource,
+        cx: &Context<Self>,
+    ) -> Option<String> {
         let mentions = match source {
             InputSource::User => self.file_mentions(cx),
             InputSource::Helper => None,
         };
-        file_path_text(&files, mentions.as_ref())
+        file_path_text(files, mentions.as_ref())
     }
 
     /// `None` at a shell's prompt, or that of an agent that reads no mentions.
@@ -98,4 +134,12 @@ impl TerminalPane {
             relative_to,
         })
     }
+}
+
+/// A Mac's text view writes U+FFFC as the text of a selection that is only an
+/// attachment, such as an image.
+fn is_blank(text: &str) -> bool {
+    const ATTACHMENT: char = '\u{FFFC}';
+    text.chars()
+        .all(|it| it.is_whitespace() || it == ATTACHMENT)
 }

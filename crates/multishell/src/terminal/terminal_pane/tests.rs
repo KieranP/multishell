@@ -1,6 +1,7 @@
 mod dropped_files;
 mod find;
 mod helper_input;
+mod pasted_images;
 
 use std::borrow::Cow;
 use std::sync::Arc;

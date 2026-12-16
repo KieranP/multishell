@@ -88,7 +88,7 @@ fn draw(facts: MenuFacts, cx: &mut App) {
     cx.set_global(DrawnMenuBar(facts));
 }
 
-/// The keys the table gives a command, but the clipboard's four, which each
+/// The keys the table gives a command, but the Edit menu's own six, which each
 /// view binds for itself: over every view they would take a pane's own.
 fn commands_with_keys(shortcuts: &ShortcutOverrides) -> Vec<(String, MenuCommand)> {
     let facts = MenuFacts {
@@ -101,7 +101,7 @@ fn commands_with_keys(shortcuts: &ShortcutOverrides) -> Vec<(String, MenuCommand
         .map(|item| item.command)
         // macOS adds the item itself, which AppKit's own key alone would run.
         .chain(is_mac.then_some(MenuCommand::FullScreen))
-        .filter(|command| !command.is_clipboard())
+        .filter(|command| !command.is_for_keyboard_holder())
         .filter_map(|command| Some((keystroke_text(command.keys(shortcuts)?), command)))
         .collect()
 }
@@ -156,6 +156,12 @@ fn drawn_entry(entry: MenuEntry) -> MenuItem {
         }
         MenuCommand::Shortcut(ShortcutCommand::SelectAll) => {
             MenuItem::os_action(item.title, text_field::SelectAll, OsAction::SelectAll)
+        }
+        MenuCommand::Shortcut(ShortcutCommand::Undo) => {
+            MenuItem::os_action(item.title, text_field::Undo, OsAction::Undo)
+        }
+        MenuCommand::Shortcut(ShortcutCommand::Redo) => {
+            MenuItem::os_action(item.title, text_field::Redo, OsAction::Redo)
         }
         command if item.can_act => MenuItem::action(item.title, RunMenuCommand { command }),
         command => MenuItem::action(item.title, GreyedMenuItem { command }),

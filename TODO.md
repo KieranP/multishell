@@ -176,13 +176,13 @@ capture.sh does.
   - [x] A beep for a refused link.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
-- [ ] 3i. Files and images dropped or pasted on a pane:
+- [x] 3i. Files and images dropped or pasted on a pane:
   - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
   - [x] A border on the pane under the drag. Promised files are left out: GPUI
         0.3.0 registers its window only for file names, so a drag of promises
         never reaches the app.
-  - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
+  - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
   - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
@@ -438,8 +438,7 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
-      is in file and diff tabs; All changes has none of them yet:
+- [x] 13b. Comments on lines in file, diff and All changes tabs:
   - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
@@ -449,7 +448,7 @@ capture.sh does.
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
   - [x] A removed line's comment shown only under the scope it was written in.
-  - [ ] All of it in All changes, its folds held open two lines around a
+  - [x] All of it in All changes, its folds held open two lines around a
         comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
@@ -645,7 +644,7 @@ capture.sh does.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] Edit: Undo and Redo, with 17g.
+  - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
   - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
         Tools, with 18a.
@@ -670,8 +669,7 @@ capture.sh does.
         link whose target is away at launch or goes later, and saves failing.
   - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] A second copy bringing the running one forward and quitting, where it
-        now alerts and saves nothing.
+  - [x] A second copy bringing the running one forward and quitting.
   - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
   - [x] Worktree alerts: no port block left, and a repository with no commits.
@@ -690,7 +688,7 @@ capture.sh does.
   - [x] Files, from panel rows, tabs and the notices of files a tab cannot
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
-- [ ] 17g. Undo and redo in text fields.
+- [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the
         find bar's match count.
@@ -760,7 +758,7 @@ capture.sh does.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
-- [ ] 19f. Launch: a second launch brings the running app forward; the app hands
+- [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
 - [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
@@ -789,14 +787,16 @@ capture.sh does.
 - [ ] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
-  - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
+  - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
-  - [ ] Abort, asking where an agent is working.
+  - [x] Abort, asking where an agent is working.
   - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
         pane then shown, and an alert where the paste fails.
   - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
         a new tab by itself, global and per project, which saves but does nothing
         today.
+        With both, the row's tooltip takes Swift's words for a stop on conflicts:
+        "The worktree's menu sends them to an agent or aborts."
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

@@ -15,6 +15,7 @@ use super::super::diff_rows::{DiffRow, FileRows};
 use super::super::diff_view::row_height;
 use super::super::file_font;
 use super::super::file_tab_selection::{DragSelecting, SelectionPointer, column_rows, offset_at_x};
+use super::super::review::comment_items;
 use super::super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::super::text_selection::{
     SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
@@ -73,6 +74,7 @@ fn landing(items: &[Item], pointed: usize, file: usize) -> Option<Landing> {
         Some(Item::Row { row, .. }) => Landing::Across(*row),
         Some(Item::Fold { rows, .. }) if rows.end <= last => Landing::Before(rows.end),
         Some(Item::Header { .. }) => Landing::Before(first),
+        Some(Item::Cards { after_row, .. }) => Landing::After(*after_row),
         _ => Landing::After(last),
     })
 }
@@ -142,7 +144,7 @@ impl AllChangesTab {
 
     /// The first item laid out at or past `y`; above the list, its top item,
     /// and below it, the last laid out.
-    fn item_at(&self, y: Pixels) -> usize {
+    pub(super) fn item_at(&self, y: Pixels) -> usize {
         let top = self.list.logical_scroll_top().item_ix;
         let mut last = top;
         for index in top..self.items.len() {
@@ -155,6 +157,13 @@ impl AllChangesTab {
             last = index;
         }
         last
+    }
+
+    /// The row of `file` a pointer at `y` is on, or the nearest of those shown.
+    pub(super) fn nearest_row_in(&self, file: usize, y: Pixels) -> Option<usize> {
+        landing(&self.items, self.item_at(y), file).map(|landing| match landing {
+            Landing::Across(row) | Landing::Before(row) | Landing::After(row) => row,
+        })
     }
 
     /// The column and place under `position` in `file`; in `column` where
@@ -210,6 +219,9 @@ impl AllChangesTab {
         cx: &mut Context<AllChangesTab>,
     ) {
         window.focus(&self.focus_handle, cx);
+        if self.press_gutter(event.position, cx) {
+            return;
+        }
         let Some(Item::Row { file, .. }) = self.items.get(item) else {
             return;
         };
@@ -294,7 +306,13 @@ impl AllChangesTab {
     ) -> Option<AnyElement> {
         let menu_of: fn(&mut AllChangesTab) -> &mut Option<TextMenu> = |view| &mut view.text_menu;
         let can_copy = self.selected_text().is_some();
-        let items = text_menu_items(can_copy, AllChangesTab::copy_selection, menu_of, cx);
+        let mut items = comment_items(self.lines_to_comment_on(), menu_of, cx);
+        items.extend(text_menu_items(
+            can_copy,
+            AllChangesTab::copy_selection,
+            menu_of,
+            cx,
+        ));
         Some(text_menu(
             self.text_menu?,
             items,
@@ -489,11 +507,19 @@ impl DragSelecting for AllChangesTab {
         &self.pointer
     }
 
+    fn is_dragging(&self) -> bool {
+        self.pointer.is_selecting || self.is_dragging_gutter()
+    }
+
     fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A release the tab never heard, as when it was not drawn, ends the drag here.
         if event.pressed_button != Some(MouseButton::Left) {
+            self.forget_gutter();
             self.end_selecting(cx);
             return;
+        }
+        if self.is_dragging_gutter() {
+            return self.drag_gutter(event.position.y, cx);
         }
         self.pointer.position = Some(event.position);
         self.extend_to_pointer(window, cx);
@@ -501,8 +527,13 @@ impl DragSelecting for AllChangesTab {
         cx.notify();
     }
 
-    fn release_rows(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.button == MouseButton::Left {
+    fn release_rows(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left {
+            return;
+        }
+        if self.is_dragging_gutter() {
+            self.release_gutter(window, cx);
+        } else {
             self.end_selecting(cx);
         }
     }

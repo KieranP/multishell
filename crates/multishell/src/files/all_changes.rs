@@ -2,8 +2,10 @@
 //! order, each read as a file tab reads it. See Docs/design/files/all-changes-tab.md.
 
 mod bar_menu;
+pub(super) mod cards;
 mod find;
 mod folds;
+mod gutter;
 mod items;
 mod layout_switch;
 mod read_queue;
@@ -13,7 +15,7 @@ mod top_file;
 mod wheel_axis;
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -38,17 +40,21 @@ use super::file_tab::{client_of, highlighted_rows, read_order};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::notice::Notice;
+use super::review::{PlacedCard, ReviewComposer};
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
 use crate::app::log_error;
 use crate::components::text_field::TextField;
 use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_order};
 use crate::git_state::GitState;
+use crate::review_comments::ReviewComments;
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use bar_menu::OpenBarMenu;
+use cards::holds_open;
 use find::{FileMatches, FoundPlace};
 use folds::stretches;
+use gutter::FileGutter;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
 use read_queue::ReadQueue;
@@ -142,6 +148,7 @@ pub(super) type ColumnsKey = (u32, u32, bool);
 enum ItemKey {
     Header,
     Row(usize),
+    Cards(usize),
     Fold(usize),
     Notice,
     Bottom,
@@ -161,6 +168,7 @@ fn key_of(item: &Item) -> ItemKey {
     match item {
         Item::Header { .. } => ItemKey::Header,
         Item::Row { row, .. } => ItemKey::Row(*row),
+        Item::Cards { after_row, .. } => ItemKey::Cards(*after_row),
         Item::Fold { rows, .. } => ItemKey::Fold(rows.start),
         Item::Notice { .. } => ItemKey::Notice,
         Item::Bottom { .. } => ItemKey::Bottom,
@@ -184,7 +192,8 @@ pub(crate) struct AllChangesTab {
     last_list_end: Option<Instant>,
     pub(super) files: Vec<ChangedFile>,
     collapsed: HashSet<String>,
-    opened_folds: HashSet<(String, u32)>,
+    /// The lines of each fold the reader opened, by its file.
+    opened_folds: HashMap<String, Vec<RangeInclusive<u32>>>,
     read_queue: ReadQueue,
     reads: HashMap<String, Task<()>>,
     near: HashSet<String>,
@@ -213,6 +222,12 @@ pub(crate) struct AllChangesTab {
     /// Where the last Shift and arrow left the selection's caret.
     last_caret: Option<Caret>,
     text_menu: Option<TextMenu>,
+    gutter: FileGutter,
+    /// Each file's review cards, as the items were built with.
+    cards: Vec<Vec<PlacedCard>>,
+    composer: Option<ReviewComposer>,
+    composer_item: Option<usize>,
+    reveals_composer: bool,
     /// The selection Cmd+F last put in the field.
     taken_find_text: Option<String>,
     pub(super) focus_handle: FocusHandle,
@@ -230,6 +245,7 @@ impl AllChangesTab {
             }),
             cx.observe_global::<WorkspaceState>(AllChangesTab::follow_settings),
             cx.observe_global::<GitState>(AllChangesTab::follow_settings),
+            cx.observe_global::<ReviewComments>(AllChangesTab::rebuild),
         ];
         AllChangesTab {
             worktree,
@@ -246,7 +262,7 @@ impl AllChangesTab {
             last_list_end: None,
             files: Vec::new(),
             collapsed: HashSet::new(),
-            opened_folds: HashSet::new(),
+            opened_folds: HashMap::new(),
             read_queue: ReadQueue::default(),
             reads: HashMap::new(),
             near: HashSet::new(),
@@ -269,6 +285,11 @@ impl AllChangesTab {
             pointer: SelectionPointer::default(),
             last_caret: None,
             text_menu: None,
+            gutter: FileGutter::default(),
+            cards: Vec::new(),
+            composer: None,
+            composer_item: None,
+            reveals_composer: false,
             taken_find_text: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -525,10 +546,13 @@ impl AllChangesTab {
             let task = cx.spawn(async move |view, cx| {
                 let read = reading.await;
                 let content = match read {
-                    Ok(read) => Some(
-                        cx.background_spawn(async move { content_of(read, &for_build) })
-                            .await,
-                    ),
+                    Ok(read) => {
+                        let is_file_gone = read.is_file_gone;
+                        let built = cx
+                            .background_spawn(async move { content_of(read, &for_build) })
+                            .await;
+                        Some((built, is_file_gone))
+                    }
                     Err(error) => {
                         log_error("reading a file for All changes", &error);
                         None
@@ -536,8 +560,8 @@ impl AllChangesTab {
                 };
                 let _gone = view.update(cx, |view, cx| {
                     view.reads.remove(&for_landing);
-                    if let Some(content) = content {
-                        view.land_file(&for_landing, content, cx);
+                    if let Some((content, is_file_gone)) = content {
+                        view.land_file(&for_landing, content, is_file_gone, cx);
                     }
                     view.pump_reads(cx);
                 });
@@ -546,7 +570,13 @@ impl AllChangesTab {
         }
     }
 
-    fn land_file(&mut self, path: &str, content: Content, cx: &mut Context<AllChangesTab>) {
+    fn land_file(
+        &mut self,
+        path: &str,
+        content: Content,
+        is_file_gone: bool,
+        cx: &mut Context<AllChangesTab>,
+    ) {
         let held: usize = self
             .files
             .iter()
@@ -578,6 +608,8 @@ impl AllChangesTab {
             Content::Unread | Content::Notice(_) => None,
         };
         self.carry_selection(path, previous_rows);
+        self.forget_gutter_of(path);
+        self.follow_quotes(path, previous_rows, is_file_gone, cx);
         let is_stepped_file = self
             .stepped_file()
             .is_some_and(|file| file.change.path == path);
@@ -610,36 +642,54 @@ impl AllChangesTab {
         }
     }
 
-    /// The item at `key` in `path`'s file, and whether it is that key's own:
-    /// a row's key finds the fold hiding the row.
+    /// The item at `key` in `path`'s file, and whether it is that key's own: a
+    /// row's key finds the fold hiding the row, a fold's the row a comment or
+    /// the reader opened it at, and gone cards' what follows their row.
     fn item_of(&self, path: &str, key: &ItemKey) -> Option<(usize, bool)> {
         let own = file_items(&self.items, self.file_of(path)?);
         let items = self.items.get(own.clone())?;
         if let Some(at) = items.iter().position(|item| key_of(item) == *key) {
             return Some((own.start + at, true));
         }
-        let ItemKey::Row(row) = key else {
-            return None;
+        let shows = |item: &Item, sought: usize| match item {
+            Item::Row { row, .. } => *row == sought,
+            Item::Fold { rows, .. } => rows.contains(&sought),
+            _ => false,
         };
-        items
-            .iter()
-            .position(|item| matches!(item, Item::Fold { rows, .. } if rows.contains(row)))
-            .map(|at| (own.start + at, false))
+        let at = match key {
+            ItemKey::Row(row) | ItemKey::Fold(row) => {
+                items.iter().position(|item| shows(item, *row))?
+            }
+            ItemKey::Cards(row) => {
+                let under = items.iter().position(|item| shows(item, *row))?;
+                let is_folded = matches!(items.get(under), Some(Item::Fold { .. }));
+                under + usize::from(!is_folded)
+            }
+            ItemKey::Header | ItemKey::Notice | ItemKey::Bottom => return None,
+        };
+        Some((own.start + at, false))
     }
 
     fn lay_out(&mut self, held: HeldPlaces, cx: &mut Context<AllChangesTab>) {
+        self.cards = (0..self.files.len())
+            .map(|file| self.placed_cards_of(file, cx))
+            .collect();
         let layouts: Vec<FileLayout> = self
             .files
             .iter()
-            .map(|file| {
+            .zip(&self.cards)
+            .map(|(file, cards)| {
                 let is_change = file.drawn_is_change(self.shows_split);
+                let opened = self.opened_folds.get(&file.change.path);
+                let is_opened = |row| {
+                    opened.is_some_and(|opened| {
+                        let line = file.line_number(row, self.shows_split);
+                        line.is_some_and(|line| opened.iter().any(|lines| lines.contains(&line)))
+                    })
+                };
                 let body = match &file.content {
-                    Content::Rows(_) => Body::Stretches(stretches(&is_change, |rows| {
-                        file.line_number(rows.start, self.shows_split)
-                            .is_some_and(|line| {
-                                self.opened_folds
-                                    .contains(&(file.change.path.clone(), line))
-                            })
+                    Content::Rows(_) => Body::Stretches(stretches(&is_change, |row| {
+                        cards.iter().any(|card| holds_open(card, row)) || is_opened(row)
                     })),
                     Content::Unread | Content::Notice(_) => Body::Notice,
                 };
@@ -647,6 +697,7 @@ impl AllChangesTab {
                     is_collapsed: self.collapsed.contains(&file.change.path),
                     body,
                     is_change,
+                    rows_with_cards: cards.iter().map(|it| it.placement.after_row).collect(),
                     is_unread: matches!(file.content, Content::Unread),
                 }
             })
@@ -655,6 +706,7 @@ impl AllChangesTab {
         self.items = Arc::new(built);
         self.stops = stops;
         self.list.reset(self.items.len());
+        self.note_composer_item(cx);
         if let Some(path) = self.reveal.clone()
             && let Some(header) = self.header_of(&path)
         {
@@ -889,9 +941,10 @@ impl AllChangesTab {
         let Some(changed) = self.files.get(file) else {
             return;
         };
-        if let Some(line) = changed.line_number(rows.start, self.shows_split) {
-            self.opened_folds
-                .insert((changed.change.path.clone(), line));
+        let line_of = |row| changed.line_number(row, self.shows_split);
+        if let (Some(first), Some(last)) = (line_of(rows.start), line_of(rows.end - 1)) {
+            let opened = self.opened_folds.entry(changed.change.path.clone());
+            opened.or_default().push(first..=last);
         }
         self.stepped = None;
         self.rebuild(cx);
@@ -1032,8 +1085,9 @@ mod tests {
     use crate::find::FindBarReport;
     use multishell_daemon::ChangeKind;
 
-    use super::super::all_changes_view::SCROLL_BAR;
+    use super::super::all_changes_view::{SCROLL_BAR, rows_across};
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
+    use super::super::diff_view::row_height;
     use super::super::file_tab_view::BAR_HEIGHT;
     use crate::components::scroll_bar::drag_thumb_for_test;
 
@@ -1045,7 +1099,7 @@ mod tests {
         });
     }
 
-    fn path(index: usize) -> String {
+    pub(super) fn path(index: usize) -> String {
         format!("f{index:03}.rs")
     }
 
@@ -1206,7 +1260,7 @@ mod tests {
         assert!(!near.contains(&path(0)));
     }
 
-    fn held_after_scrolling_to(
+    pub(super) fn held_after_scrolling_to(
         item_ix: usize,
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,
@@ -1276,7 +1330,7 @@ mod tests {
         );
     }
 
-    fn added_rows(texts: &[&str]) -> Content {
+    pub(super) fn added_rows(texts: &[&str]) -> Content {
         let lines: Vec<multishell_daemon::DiffLine> = (1..)
             .zip(texts)
             .map(|(line, text)| {
@@ -1320,7 +1374,7 @@ mod tests {
         });
     }
 
-    fn tab_of(
+    pub(super) fn tab_of(
         contents: Vec<Content>,
         cx: &mut gpui::TestAppContext,
     ) -> (gpui::Entity<AllChangesTab>, &mut gpui::VisualTestContext) {
@@ -1416,7 +1470,12 @@ mod tests {
         cx.run_until_parked();
 
         view.update(cx, |view, cx| {
-            view.land_file(&path(0), added_rows(&["needle", "needle", "needle"]), cx);
+            view.land_file(
+                &path(0),
+                added_rows(&["needle", "needle", "needle"]),
+                false,
+                cx,
+            );
         });
 
         assert_eq!(selected_place(&view, cx), Some((path(1), 0)));
@@ -1478,10 +1537,10 @@ mod tests {
         assert!(is_tab_focused);
     }
 
-    type WindowPoint = gpui::Point<gpui::Pixels>;
+    pub(super) type WindowPoint = gpui::Point<gpui::Pixels>;
 
-    /// The middle of `file`'s `row` gutter, in the window.
-    fn in_gutter(
+    /// On the line number of `file`'s `row`, right of the +, in the window.
+    pub(super) fn in_gutter(
         view: &gpui::Entity<AllChangesTab>,
         file: usize,
         row: usize,
@@ -1494,11 +1553,12 @@ mod tests {
                 .position(|item| *item == Item::Row { file, row })
                 .unwrap_or_default();
             let bounds = view.list.bounds_for_item(item).unwrap_or_default();
-            gpui::point(bounds.left() + px(16.0), bounds.center().y)
+            let (left, _) = rows_across(view.list.viewport_bounds());
+            gpui::point(px(left + row_height(12.0) + 2.0), bounds.center().y)
         })
     }
 
-    fn drag(from: WindowPoint, to: WindowPoint, cx: &mut gpui::VisualTestContext) {
+    pub(super) fn drag(from: WindowPoint, to: WindowPoint, cx: &mut gpui::VisualTestContext) {
         cx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
@@ -1678,7 +1738,7 @@ mod tests {
         cx.simulate_mouse_up(on_beta, gpui::MouseButton::Left, gpui::Modifiers::none());
 
         view.update(cx, |view, cx| {
-            view.land_file(&path(0), added_rows(&["new", "alpha", "beta"]), cx);
+            view.land_file(&path(0), added_rows(&["new", "alpha", "beta"]), false, cx);
         });
         cx.simulate_keystrokes("cmd-c");
 
@@ -1696,7 +1756,7 @@ mod tests {
         assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 
-    fn land(
+    pub(super) fn land(
         paths: &[String],
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,
@@ -1719,11 +1779,11 @@ mod tests {
         }
     }
 
-    fn since_branch(name: &str) -> multishell_daemon::ChangesSince {
+    pub(super) fn since_branch(name: &str) -> multishell_daemon::ChangesSince {
         multishell_daemon::ChangesSince::BranchedFrom(name.to_owned())
     }
 
-    fn land_by(
+    pub(super) fn land_by(
         paths: &[String],
         since: multishell_daemon::ChangesSince,
         view: &gpui::Entity<AllChangesTab>,
@@ -1838,7 +1898,7 @@ mod tests {
         step_down(&view, cx);
 
         view.update(cx, |view, cx| {
-            view.land_file(&path(0), added_rows(&["a", "b", "c"]), cx);
+            view.land_file(&path(0), added_rows(&["a", "b", "c"]), false, cx);
         });
 
         assert_eq!(stepped_box(&view, cx), Some((1, 0..2)));
@@ -1851,7 +1911,7 @@ mod tests {
         let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["c"])], cx);
         step_down(&view, cx);
         let land = |content, cx: &mut gpui::VisualTestContext| {
-            view.update(cx, |view, cx| view.land_file(&path(0), content, cx));
+            view.update(cx, |view, cx| view.land_file(&path(0), content, false, cx));
             cx.run_until_parked();
             stepped_box(&view, cx)
         };
@@ -1945,14 +2005,14 @@ mod tests {
         });
         assert_eq!(stepped_box(&view, cx), None);
         view.update(cx, |view, cx| {
-            view.land_file(&path(0), added_rows(&["a"]), cx);
-            view.land_file(&path(1), added_rows(&["c"]), cx);
+            view.land_file(&path(0), added_rows(&["a"]), false, cx);
+            view.land_file(&path(1), added_rows(&["c"]), false, cx);
         });
         assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
 
         land_by(&[path(0), path(1)], since_branch("main"), &view, cx);
         view.update(cx, |view, cx| {
-            view.land_file(&path(1), added_rows(&["c"]), cx);
+            view.land_file(&path(1), added_rows(&["c"]), false, cx);
         });
         assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
     }
@@ -2077,7 +2137,7 @@ mod tests {
         assert_eq!(lit_file(&view, cx), at_top);
     }
 
-    fn item_at_top(
+    pub(super) fn item_at_top(
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,
     ) -> Option<Item> {
@@ -2088,7 +2148,7 @@ mod tests {
         })
     }
 
-    fn switch_layout(
+    pub(super) fn switch_layout(
         shows_split: bool,
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,

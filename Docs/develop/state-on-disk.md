@@ -68,9 +68,8 @@ Under `~/Library/Application Support/Multishell`.
   installed, so two builds do not take it from each other.
 - **The integration directory is generated at launch** from the scripts bundled
   in MultishellCore, so an edit there lasts until the next launch.
-- **The drops directory holds files a drag promised rather than handed over,
-  images pasted from the clipboard and the notes sent to an agent**, swept at
-  launch once a week old.
+- **The drops directory holds images pasted from the clipboard and the notes
+  sent to an agent**, swept at launch once a week old.
 - **The reviews directory holds a file per worktree of its review comments**,
   named by a digest of the worktree's path, removed with the worktree. Not in
   `state.json` (design/files/review-comments.md).

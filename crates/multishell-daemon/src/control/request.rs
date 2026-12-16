@@ -22,6 +22,8 @@ pub const CONTROL_PROTOCOL_VERSION: u32 = 1;
 #[serde(rename_all = "camelCase")]
 pub enum ControlRequest {
     Info {},
+    /// Rust's own: what a second copy asks of the running one before it quits.
+    BringForward {},
     Quit {
         force: bool,
     },
@@ -636,6 +638,10 @@ mod tests {
     fn each_request_is_written_as_the_swift_helper_wrote_it() {
         let lines = [
             (ControlRequest::Info {}, r#"{"request":{"info":{}},"v":1}"#),
+            (
+                ControlRequest::BringForward {},
+                r#"{"request":{"bringForward":{}},"v":1}"#,
+            ),
             (
                 ControlRequest::Quit { force: true },
                 r#"{"request":{"quit":{"force":true}},"v":1}"#,

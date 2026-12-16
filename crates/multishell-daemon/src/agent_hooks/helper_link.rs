@@ -8,19 +8,31 @@ use std::path::{Path, PathBuf};
 use crate::agent_hooks::integration::home_directory;
 use crate::state_paths::{HELPER_NAME, StatePaths};
 
-/// Points this build's link beside the socket at `helper` and answers it; a
-/// failure is reported and left, as the terminals work without hooks.
-pub(crate) fn point_beside_socket(socket: &Path, helper: &Path) -> Option<PathBuf> {
-    let directory = socket.parent()?;
-    let link = StatePaths::for_this_build_in(directory.to_path_buf()).helper_link();
-    if let Err(error) = point(&link, helper) {
-        eprintln!(
-            "multishell: pointing {} at the helper: {error}",
-            link.display()
-        );
-        return None;
+/// The link hook lines name, in the folder the socket is in.
+pub(crate) fn link_beside_socket(socket: &Path) -> Option<PathBuf> {
+    Some(paths_beside_socket(socket)?.helper_link())
+}
+
+/// Points this build's links beside the socket at `helper`. A failure is
+/// reported and left, as the terminals work without hooks.
+pub(crate) fn point_beside_socket(socket: &Path, helper: &Path) {
+    let Some(paths) = paths_beside_socket(socket) else {
+        return;
+    };
+    for link in [paths.helper_link(), paths.installed_tool_link()] {
+        if let Err(error) = point(&link, helper) {
+            eprintln!(
+                "multishell: pointing {} at the helper: {error}",
+                link.display()
+            );
+        }
     }
-    Some(link)
+}
+
+fn paths_beside_socket(socket: &Path) -> Option<StatePaths> {
+    Some(StatePaths::for_this_build_in(
+        socket.parent()?.to_path_buf(),
+    ))
 }
 
 /// Where a pane finds `multishell`. Cargo's `multishell-cli` goes by its link:
@@ -86,12 +98,14 @@ mod tests {
     }
 
     #[test]
-    fn the_daemon_links_its_helper_in_the_folder_its_socket_is_in() {
+    fn the_daemon_links_its_helper_for_hooks_and_the_installed_tool_where_its_socket_is() {
         let root = scratch_dir("helper-link");
         let socket = root.path().join("multishell.sock");
         point_beside_socket(&socket, Path::new("/bin/helper"));
-        let link = StatePaths::for_this_build_in(root.path().to_path_buf()).helper_link();
-        assert_eq!(fs::read_link(link).unwrap(), Path::new("/bin/helper"));
+        let paths = StatePaths::for_this_build_in(root.path().to_path_buf());
+        for link in [paths.helper_link(), paths.installed_tool_link()] {
+            assert_eq!(fs::read_link(link).unwrap(), Path::new("/bin/helper"));
+        }
     }
 
     #[test]

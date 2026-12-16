@@ -1073,13 +1073,16 @@ mod tests {
     }
 
     fn file_tab_view(id: TabId, visual: &mut gpui::VisualTestContext) -> Entity<FileTab> {
+        tab_area(visual).read_with(visual, |area, _| area.file_tab(id).unwrap().clone())
+    }
+
+    fn tab_area(visual: &mut gpui::VisualTestContext) -> Entity<TabArea> {
         visual.update(|window, cx| {
             let workspace = window
                 .root::<crate::workspace::Workspace>()
                 .flatten()
                 .unwrap();
-            let area = workspace.read(cx).tab_areas().next().unwrap().1.clone();
-            area.read(cx).file_tab(id).unwrap().clone()
+            workspace.read(cx).tab_areas().next().unwrap().1.clone()
         })
     }
 
@@ -1113,6 +1116,32 @@ mod tests {
         visual.simulate_keystrokes("cmd-w");
         visual.run_until_parked();
 
+        assert!(!visual.has_pending_prompt());
+        assert_eq!(strips(&mut visual), [vec![terminal]]);
+    }
+
+    #[test]
+    fn closing_all_changes_asks_first_over_a_comment_being_written_and_not_over_an_empty_one() {
+        let (_folder, mut visual, terminal, in_front) =
+            window_with_a_tab_in_front(open_all_changes);
+        let view = tab_area(&mut visual).read_with(&visual, |area, _| {
+            area.all_changes_tab(in_front).unwrap().clone()
+        });
+        crate::files::open_all_changes_composer_for_test(&view, &mut visual);
+        visual.simulate_input("Guard it.");
+
+        visual.simulate_keystrokes("cmd-w");
+        let (_, message) = visual.pending_prompt().unwrap();
+        assert!(message.contains("review comment"), "{message}");
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        assert_eq!(strips(&mut visual), [vec![terminal, in_front]]);
+
+        let cancel = visual.debug_bounds("review-composer-cancel").unwrap();
+        visual.simulate_click(cancel.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+        visual.simulate_keystrokes("cmd-w");
+        visual.run_until_parked();
         assert!(!visual.has_pending_prompt());
         assert_eq!(strips(&mut visual), [vec![terminal]]);
     }

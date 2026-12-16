@@ -79,9 +79,11 @@ impl MenuCommand {
         reserved.combination(shortcuts.platform())
     }
 
-    /// Cut, Copy, Paste and Select All act on whatever holds the keyboard.
-    pub(super) fn is_clipboard(self) -> bool {
-        matches!(self, MenuCommand::Shortcut(command) if command.surface_keeps_binding())
+    /// The Edit menu's own six, which act on whatever holds the keyboard.
+    pub(super) fn is_for_keyboard_holder(self) -> bool {
+        use ShortcutCommand::{Redo, Undo};
+        matches!(self, MenuCommand::Shortcut(command)
+            if command.surface_keeps_binding() || matches!(command, Undo | Redo))
     }
 }
 

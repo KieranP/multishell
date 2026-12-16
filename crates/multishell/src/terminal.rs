@@ -9,6 +9,7 @@ mod grid_geometry;
 mod input;
 mod link_clicks;
 mod links;
+mod pasted_images;
 mod path_links;
 mod pointer_routing;
 mod row_layout;

@@ -44,6 +44,10 @@ enum WorktreeMenuEntry {
         method: UpdateMethod,
         is_enabled: bool,
     },
+    AbortUpdate {
+        method: UpdateMethod,
+        is_enabled: bool,
+    },
     NewShellTab {
         is_enabled: bool,
     },
@@ -65,6 +69,7 @@ struct WorktreeMenuFacts {
     is_hideable: bool,
     is_hidden: bool,
     is_on_this_machine: bool,
+    stopped_update: Option<UpdateMethod>,
     has_updatable_base: bool,
     can_update_now: bool,
     is_busy: bool,
@@ -96,8 +101,10 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
         entries.push(RevealInFileBrowser);
     }
     entries.extend([CopyPath, CopyBranch, Separator]);
-    if facts.has_updatable_base {
-        let is_enabled = facts.can_update_now;
+    let is_enabled = facts.can_update_now;
+    if let Some(method) = facts.stopped_update {
+        entries.extend([AbortUpdate { method, is_enabled }, Separator]);
+    } else if facts.has_updatable_base {
         entries.extend(
             [UpdateMethod::Merge, UpdateMethod::Rebase]
                 .map(|method| UpdateFromBase { method, is_enabled }),
@@ -140,6 +147,7 @@ impl Sidebar {
             is_hideable: worktree.is_hideable(),
             is_hidden: workspace.hidden_worktree_ids.contains(id),
             is_on_this_machine: crate::hosts::host_of_project(&worktree.project_id, cx).is_none(),
+            stopped_update: worktrees::update_stop(id, cx).map(|stop| stop.method),
             has_updatable_base: base.is_some(),
             can_update_now: worktrees::can_update(id, cx),
             is_busy: worktrees::stage_of(id, cx).is_some(),
@@ -240,6 +248,13 @@ impl Sidebar {
                 },
                 Box::new(move |_, window, cx| {
                     worktrees::ask_to_update(&id, method, window.window_handle(), cx);
+                }),
+            )
+            .disabled(!is_enabled),
+            WorktreeMenuEntry::AbortUpdate { method, is_enabled } => item(
+                worktrees::abort_label(method),
+                Box::new(move |_, window, cx| {
+                    worktrees::ask_to_abort(&id, method, window.window_handle(), cx);
                 }),
             )
             .disabled(!is_enabled),
@@ -442,6 +457,32 @@ mod tests {
                 Separator,
                 update(UpdateMethod::Merge),
                 update(UpdateMethod::Rebase),
+                Separator,
+                NewShellTab { is_enabled: true },
+            ];
+            assert!(entries.ends_with(&expected), "{entries:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_offers_its_abort_in_place_of_the_updates_greyed_while_a_step_runs() {
+        for can_update_now in [true, false] {
+            let facts = WorktreeMenuFacts {
+                stopped_update: Some(UpdateMethod::Rebase),
+                has_updatable_base: true,
+                can_update_now,
+                ..WorktreeMenuFacts::default()
+            };
+
+            let entries = worktree_menu_entries(facts);
+
+            let expected = [
+                CopyBranch,
+                Separator,
+                AbortUpdate {
+                    method: UpdateMethod::Rebase,
+                    is_enabled: can_update_now,
+                },
                 Separator,
                 NewShellTab { is_enabled: true },
             ];

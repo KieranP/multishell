@@ -33,7 +33,7 @@ use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
-use super::review::{GutterPointer, ReviewComposer, follow_comments};
+use super::review::{GutterPointer, ReviewComposer, follow_comments, scope_read_against};
 use super::scroll_place::rows_in_view;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
@@ -470,16 +470,10 @@ impl FileTab {
         }
     }
 
-    /// What the rows were read against: Branch falls back to Modified where
-    /// the project has no base.
+    /// What the rows were read against.
     pub(super) fn scope_of_read(&self, cx: &App) -> ChangeScope {
-        match self.read_key.clone().or_else(|| self.read_key(cx)) {
-            Some(ReadKey {
-                since: ChangesSince::BranchedFrom(_),
-                ..
-            }) => ChangeScope::Branch,
-            _ => ChangeScope::Modified,
-        }
+        let key = self.read_key.clone().or_else(|| self.read_key(cx));
+        key.map_or(ChangeScope::Modified, |key| scope_read_against(&key.since))
     }
 
     /// The rows Unified or Split shows, the find and the arrows working on

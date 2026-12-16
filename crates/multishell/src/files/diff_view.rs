@@ -322,7 +322,7 @@ impl FileTab {
             .on_mouse_move(cx.listener(FileTab::hover_gutter))
             .on_hover(cx.listener(|view, is_hovered: &bool, _, cx| {
                 if !is_hovered {
-                    view.set_hovered_gutter(None, cx);
+                    view.leave_gutter(cx);
                 }
             }))
             .child(list)
@@ -427,13 +427,21 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
 
 /// One slot of the list, each column's cell in it or left blank.
 fn across(cells: impl ExactSizeIterator<Item = Option<AnyElement>>, look: &RowsLook) -> Div {
+    side_by_side(cells, look).h(px(look.row_height))
+}
+
+/// Each column's content, as tall as the tallest, a split's divider between.
+pub(super) fn side_by_side(
+    cells: impl ExactSizeIterator<Item = Option<AnyElement>>,
+    look: &RowsLook,
+) -> Div {
     let count = cells.len();
     let cells = cells.enumerate().map(|(position, cell)| {
         div()
+            .debug_selector(|| format!("diff-column {position}"))
             .relative()
             .flex_1()
             .min_w_0()
-            .h_full()
             .overflow_hidden()
             .children(cell)
             .when(position + 1 < count, |cell| {
@@ -445,7 +453,6 @@ fn across(cells: impl ExactSizeIterator<Item = Option<AnyElement>>, look: &RowsL
         .flex()
         .flex_row()
         .w_full()
-        .h(px(look.row_height))
         .font_family(look.font_family.clone())
         .text_size(px(look.font_size))
         .line_height(px(look.row_height))
