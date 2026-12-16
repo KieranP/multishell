@@ -54,7 +54,7 @@ The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-sc
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
+`search`, `review` `list`, `add`, `send` and `clear`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
 `install-agent-hooks` and `remove-agent-hooks`. Any other command or subcommand
 the Swift helper knew exits 2 with "X is not in this build of Multishell yet", a
 usage error, so a script sees the same code as for a typo. A refusal's hint
@@ -105,6 +105,9 @@ later step.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.
+- **`review send` while an earlier Send is still writing its file is refused**
+  with `nothingToSend`, the comments being on their way. Swift wrote the file
+  and pasted in one call, so no second Send could come between.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
   showed the "Not a git repository" alert in the window; the helper's caller is
   a script, which reads the refusal.
@@ -113,7 +116,8 @@ later step.
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` and `full-screen` cannot refuse
-  `windowMinimized`, nor `tabs step` `windowMinimized` or `windowCovered`.
+  `windowMinimized`, nor `tabs step` and `review add` `windowMinimized` or
+  `windowCovered`.
   `areDebugToolsEnabled` is false until those land.
 - **`window size` moves no window**: GPUI only sizes one, so a window grown past
   its screen's edge runs off it, where Swift slid it back on. The size is still

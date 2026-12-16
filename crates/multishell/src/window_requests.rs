@@ -50,6 +50,7 @@ mod pane_requests;
 mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
+mod review_requests;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
@@ -234,6 +235,19 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::SearchFiles { query } => {
             return files_requests::search_files(query, ask, client, cx);
         }
+        ControlRequest::ListReviewComments { worktree } => {
+            review_requests::list_comments(worktree.as_deref(), cx)
+        }
+        ControlRequest::AddReviewComment { order } => {
+            return review_requests::add_comment(order, ask, client, cx);
+        }
+        ControlRequest::SendReview { worktree, to } => {
+            return review_requests::send_review(worktree, to, ask, client, cx);
+        }
+        ControlRequest::ClearReviewComments {
+            worktree,
+            sent_only,
+        } => review_requests::clear_comments(worktree.as_deref(), sent_only, cx),
         ControlRequest::ListMenuItems {} => menu_requests::list_menu_items(cx),
         ControlRequest::PerformMenuItem { path } => menu_requests::perform_menu_item(&path, cx),
         ControlRequest::QuickSwitcher { order } => {

@@ -140,6 +140,22 @@ pub enum ControlRefusal {
     NoProjectHolding {
         path: String,
     },
+    /// The worktree has no pane with an agent to send to, or not the one named.
+    NoRecipient {
+        id: String,
+    },
+    /// `--removed` on lines none of which the file has lost.
+    NoRemovedLines {
+        path: String,
+    },
+    /// The file's tab holds no such lines on that side.
+    NoReviewLines {
+        path: String,
+    },
+    /// No file tab of the worktree shows the file.
+    NoReviewTab {
+        path: String,
+    },
     /// The tab's pane tree has no split at that path.
     NoSplit {
         #[serde(with = "wire_uuid")]
@@ -171,6 +187,10 @@ pub enum ControlRefusal {
     NothingInView {},
     /// No sheet or quick switcher is up to take down.
     NothingPresented {},
+    /// The worktree has no review comment waiting to be sent.
+    NothingToSend {
+        id: String,
+    },
     /// Move Tab to New Group on a group's only tab, which has no group to leave.
     OnlyTabInGroup {
         #[serde(with = "wire_uuid")]
@@ -497,6 +517,36 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::FileTabShowsNotice { id }),
                 r#"{"refusal":{"fileTabShowsNotice":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoRecipient {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"noRecipient":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoRemovedLines {
+                    path: "a.rs".to_owned(),
+                }),
+                r#"{"refusal":{"noRemovedLines":{"path":"a.rs"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoReviewLines {
+                    path: "a.rs".to_owned(),
+                }),
+                r#"{"refusal":{"noReviewLines":{"path":"a.rs"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoReviewTab {
+                    path: "a.rs".to_owned(),
+                }),
+                r#"{"refusal":{"noReviewTab":{"path":"a.rs"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NothingToSend {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"nothingToSend":{"id":"w-1"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::FileNotOpenable {

@@ -163,9 +163,8 @@ panel's Review page (issue #6). Newest at the bottom.
   exists, rather than listing the directory first.
 - **The composer's label and a comment's line label each switch on side and
   count.** The words differ, and a helper taking four keys is longer than both.
-- **`review send` refuses a failed handoff write as the pane not being live**,
-  but the write's alert answers in its place, a request's alert replacing its
-  refusal (agents/command-line.md), so `sendReview` keeps its Bool.
+- **`review send` answers a failed handoff write with the words of the alert**
+  the page's Send would raise, and no window shows it (agents/command-line.md).
 - **A tab hidden while its top cuts a card shows the row after the card** when
   shown again: the saved scroll is a row. Counting a point in a gap as its own
   row would move find, the change steps and the drift tests with it.
@@ -232,8 +231,9 @@ panel's Review page (issue #6). Newest at the bottom.
 - **A composer whose first focus fails keeps asking for the keyboard**, so a
   later layout switch takes it. No case was found where the card has no window
   on the turn it asks.
-- **`review add` resolves a link on the main actor**: one stat per command, as
-  `tabs open-file` would cost the click it stands for.
+- **`review add` asks the worktree's host where a link leads**, as
+  `tabs open-file` does: one more question per command, the file being the
+  host's. A host that cannot say leaves the path as named.
 - **A `review add` the command line gave up on may still add its comment**, so a
   retry adds it twice. It waits on one read of one file, which would have to run
   past the 30 s ask timeout.
@@ -245,5 +245,3 @@ panel's Review page (issue #6). Newest at the bottom.
 - **The handoff's mention is absolute, a drop's relative**, the drops directory
   being outside every worktree. Both take the agent's prefix from
   `fileMentionPrefix(ofAgent:)` and the wording from `FilePathText`.
-- **`askOnceRead`'s `return 1` is not reached**: the poll looks at least once,
-  so a wait that runs out has a refusal to throw.

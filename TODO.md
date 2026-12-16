@@ -436,7 +436,7 @@ capture.sh does.
 </details>
 
 <details open>
-<summary>[ ] 13. Review</summary>
+<summary>[x] 13. Review</summary>
 
 - [x] 13a. Core: the comment model, kept in one review file per worktree:
   - [x] An unreadable file set aside with an alert, and one for a failed save.
@@ -467,7 +467,7 @@ capture.sh does.
         starting on the agent last focused.
   - [x] The footer: what was sent and to whom, no agent here, the pane closed,
         or the paste refused.
-- [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
+- [x] 13e. The helper's `review add`, `list`, `clear` and `send`, with
       `--removed`, `--sent`, `--to` and `--worktree`.
 
 </details>

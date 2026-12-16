@@ -1,6 +1,6 @@
 mod file_opening;
 pub(crate) use file_opening::{
-    ClickedFile, open_clicked_file, open_file_in_tab, open_file_tab_for_helper,
+    ClickedFile, open_clicked_file, open_file_in_tab, open_file_tab_for_helper, path_of_tab_showing,
 };
 mod header_buttons;
 mod no_selection_placeholder;
