@@ -268,7 +268,6 @@ mod tests {
     use super::super::find_matches::LineMatch;
     use super::super::wheel_axis::tests::swipe;
     use super::*;
-    use crate::appearance::MONOSPACED_FAMILY;
     use crate::terminal::AUTOSCROLL_INTERVAL;
 
     const FONT_SIZE: f32 = 12.0;
@@ -569,7 +568,7 @@ mod tests {
         let dispatcher = gpui::TestDispatcher::new(0);
         let mut cx = TestAppContext::build_with_text_system(dispatcher, None, text_system);
         let window = cx.add_window(|_, _| gpui::Empty);
-        for family in [MONOSPACED_FAMILY, "Menlo", "Monaco"] {
+        for family in [crate::appearance::MONOSPACED_FAMILY, "Menlo", "Monaco"] {
             let family = SharedString::from(family);
             let wider: Vec<char> = window
                 .update(&mut cx, |_, window, _| {

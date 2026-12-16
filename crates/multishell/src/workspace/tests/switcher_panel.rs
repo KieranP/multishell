@@ -31,6 +31,7 @@ impl Keyed {
         scope.unwrap()
     }
 
+    #[cfg(target_os = "macos")]
     fn selected_row(&mut self) -> Option<SwitcherTarget> {
         self.window
             .update(&mut self.cx, |workspace, _, cx| {

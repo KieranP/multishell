@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use gpui::{App, AppContext, Global};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
-use multishell_core::store::{SaveError, StateFile, WorkspaceStore};
+use multishell_core::store::{LoadError, SaveError, StateFile, WorkspaceStore};
 use multishell_daemon::StatePaths;
 
 use crate::alert_words;
@@ -48,7 +48,7 @@ pub(crate) fn load(cx: &mut App) {
     let Some(paths) = StatePaths::for_this_build() else {
         return log_error("finding the state file", &"there is no home folder");
     };
-    let (store, error) = WorkspaceStore::restored_from(StateFile::new(paths.state_file()));
+    let (store, error) = store_at_launch(StateFile::new(paths.state_file()));
     if let Some(error) = error {
         log_error("reading the state file", &error);
         alert(&alert_words::state_not_loaded(&error), cx);
@@ -61,6 +61,14 @@ pub(crate) fn load(cx: &mut App) {
         async {}
     })
     .detach();
+}
+
+/// Nothing is selected, so no shell starts until the user picks a worktree;
+/// the saved tabs open with that first click.
+fn store_at_launch(file: StateFile) -> (WorkspaceStore, Option<LoadError>) {
+    let (mut store, error) = WorkspaceStore::restored_from(file);
+    store.select_worktree(None);
+    (store, error)
 }
 
 fn save_at_quit(cx: &mut App) {
@@ -143,7 +151,10 @@ pub(crate) fn set_store_for_test(store: WorkspaceStore, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use gpui::TestAppContext;
+    use multishell_core::model::worktree::Worktree;
 
     use super::*;
 
@@ -169,6 +180,26 @@ mod tests {
         assert!(message.ends_with("disk full"), "{message}");
         assert!(!is_told_twice);
         assert!(cx.has_pending_prompt());
+    }
+
+    #[test]
+    fn a_launch_selects_nothing_and_keeps_the_tabs_for_the_first_click() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state.json");
+        let repository = Path::new("/repos/widgets");
+        let (mut store, _) = WorkspaceStore::restored_from(StateFile::new(file.clone()));
+        store.add_project(repository, None);
+        let main = Worktree::new(repository, repository.to_path_buf(), "abc".to_owned());
+        store.replace_worktrees(vec![main], repository, &Default::default());
+        store.select_worktree(Some(repository));
+        store.open_all_changes_tab(repository).unwrap();
+        store.save().unwrap();
+
+        let (launched, error) = store_at_launch(StateFile::new(file));
+
+        assert!(error.is_none());
+        assert_eq!(launched.workspace().selected_worktree_id, None);
+        assert_eq!(launched.workspace().all_changes_tabs.len(), 1);
     }
 
     #[test]

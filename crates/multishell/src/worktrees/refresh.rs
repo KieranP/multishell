@@ -119,7 +119,7 @@ pub(crate) fn unreadable_title(project: &ProjectId) -> String {
     )
 }
 
-/// Bar a list a later one beat, keeping the worktrees being removed.
+/// Bar a list a later one beat, keeping rows whose removal outlives their record.
 fn list_again(project: ProjectId, cx: &mut App) -> Task<Refreshed> {
     let Some(client) = Hosts::of_project(&project, cx) else {
         return Task::ready(Refreshed::HostAway);
@@ -162,7 +162,7 @@ fn take_list(
         return Refreshed::Overtaken;
     }
     projects::clear_unreadable(project, cx);
-    let removing = stages::being_removed(cx);
+    let removing = stages::removals_outliving_their_record(cx);
     let discovered = listed
         .into_iter()
         .map(|listed| stored_worktree(listed, project))
@@ -211,6 +211,7 @@ mod tests {
     use super::*;
     use crate::git_state;
     use crate::workspace_state::set_store_for_test;
+    use crate::worktrees::stages::{Stage, StageFailure};
 
     const WIDGETS: &str = "/repos/widgets";
 
@@ -268,6 +269,46 @@ mod tests {
             assert!(!projects::is_missing(&widgets, cx));
             assert!(is_news(refused(&widgets, cx)));
         });
+    }
+
+    #[test]
+    fn a_removals_row_outlives_gits_record_only_from_the_records_removal_on_while_it_runs() {
+        let (_folder, cx) = context_with_widgets();
+        let widgets = ProjectId::from(WIDGETS);
+        let fix = PathBuf::from("/repos/widgets-fix");
+        let linked = ListedWorktree {
+            folder: fix.clone(),
+            is_primary: false,
+            ..main_checkout()
+        };
+        let removing = Stage::RemovingWorktree {
+            moves_to_trash: false,
+        };
+        let refused = StageFailure::NotRemoved(crate::alert_words::no_agent_chosen());
+        for (stage, failure, is_kept) in [
+            (Stage::PreDeleteHook, None, false),
+            (removing, None, true),
+            (removing, Some(refused), false),
+            (Stage::PostDeleteHook, None, true),
+            (Stage::DeletingBranch, None, true),
+        ] {
+            cx.update(|cx| {
+                let serial = begin(cx);
+                take_list(&widgets, serial, vec![main_checkout(), linked.clone()], cx);
+                assert!(stages::begin(&fix, &widgets, "fix", stage, cx));
+                if let Some(failure) = failure.clone() {
+                    stages::fail(&fix, failure, cx);
+                }
+
+                let serial = begin(cx);
+                take_list(&widgets, serial, vec![main_checkout()], cx);
+
+                let is_listed = saved_workspace(cx).unwrap().worktree(&fix).is_some();
+                assert_eq!(is_listed, is_kept, "{stage:?} {failure:?}");
+                assert_eq!(stages::stage_of(&fix, cx).is_some(), is_kept, "{stage:?}");
+                stages::end(&fix, cx);
+            });
+        }
     }
 
     #[test]

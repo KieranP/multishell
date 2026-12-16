@@ -1,7 +1,6 @@
 //! What the Settings window and `config global set` change: the settings
 //! every project follows, the look, and one project's own overrides.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::WorkspaceStore;
@@ -149,12 +148,12 @@ impl WorkspaceStore {
     /// Every worktree's block moves with the start, so none is left outside the range.
     pub fn set_port_block_start(&mut self, port: i64) {
         self.workspace.port_block_start = port_block::clamped(port, &port_block::STARTS);
-        self.workspace.settle_port_blocks(&BTreeSet::new());
+        self.settle_port_blocks();
     }
 
     pub fn set_port_block_size(&mut self, size: i64) {
         self.workspace.port_block_size = port_block::clamped(size, &port_block::SIZES);
-        self.workspace.settle_port_blocks(&BTreeSet::new());
+        self.settle_port_blocks();
     }
 
     /// Negative reads as no limit, like zero.

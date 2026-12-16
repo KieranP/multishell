@@ -41,6 +41,14 @@ impl Stage {
         )
     }
 
+    /// A removal stage that runs on after git has dropped the record.
+    fn outlives_the_record(self) -> bool {
+        matches!(
+            self,
+            Stage::RemovingWorktree { .. } | Stage::PostDeleteHook | Stage::DeletingBranch
+        )
+    }
+
     /// A setup stage: the worktree's first tab waits for it to end or for its
     /// failure to be dismissed.
     pub(crate) fn holds_back_first_tab(self) -> bool {
@@ -293,13 +301,14 @@ pub(crate) fn stop_in_project(project: &ProjectId, cx: &mut App) {
     }
 }
 
-pub(crate) fn being_removed(cx: &App) -> BTreeSet<WorktreeId> {
+/// Kept listed until the removal ends, though git lists them no more.
+pub(crate) fn removals_outliving_their_record(cx: &App) -> BTreeSet<WorktreeId> {
     cx.try_global::<WorktreeStages>()
         .map(|stages| {
             stages
                 .by_folder
                 .iter()
-                .filter(|(_, entry)| !entry.stage.is_creation())
+                .filter(|(_, entry)| entry.failure.is_none() && entry.stage.outlives_the_record())
                 .map(|(folder, _)| folder.clone())
                 .collect()
         })

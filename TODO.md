@@ -944,8 +944,11 @@ capture.sh does.
   - [x] A fourth read of the areas the first three did not reach.
   - [x] When the panel and git are read, and Branch with no base or on a shallow
         clone.
-  - [ ] What launch selects, ports kept from a hook still running, and nested
+  - [x] What launch selects, ports kept from a hook still running, and nested
         projects.
+  - [ ] Worktrees added from another machine on a share, a tag named like the
+        base, an abort past a failing conflict read, the list after a branch
+        moved, and merge verdicts gone stale.
   - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16

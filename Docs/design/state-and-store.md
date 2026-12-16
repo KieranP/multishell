@@ -108,3 +108,6 @@
 - **The load keeps one row per project and path**, not one per path: that undid
   the rule above after a relaunch, and the surviving project dropping the path
   before the other's list landed took its tabs, sessions, name and block.
+- **A launch selects nothing**, whatever was selected at the last quit: the
+  worktree's tabs opened with the window, starting shells and resuming agents
+  nobody had asked for yet. Its tabs stay saved and open with the first click.
