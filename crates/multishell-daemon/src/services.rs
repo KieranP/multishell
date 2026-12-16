@@ -7,6 +7,7 @@ mod ci_run_reads;
 pub(crate) mod circleci;
 pub(crate) mod github;
 mod installed_tools;
+mod merged_heads;
 mod own_upstreams;
 mod project_read;
 mod pull_request;

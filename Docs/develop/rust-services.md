@@ -25,6 +25,12 @@ What a user sees is in Docs/design/services/.
 - **Create Pull Request is two requests and that one.** `CheckBranchPush` asks
   git and the remote what a push would send, `PushBranch` sends it, and
   `FindWebPage` gives GitHub's page. The app asks the question between them.
+- **`BranchServices::is_pull_request_outgrown`** comes a moment after the pull
+  request, as git is asked aside. A scan asks only where a head or tip moved, and
+  each services read asks again.
+- **`ProjectServices::is_pull_request_host_installed`** decides the page's tab,
+  by the host of the worktree in view. The daemon looks for no tool while every
+  project on it has every integration off, so the tab waits for one turned on.
 - **`ProjectServices::pushed_owners`** gives each remote's owner today, which
   names the head of a new pull request once the host moved the repository.
 

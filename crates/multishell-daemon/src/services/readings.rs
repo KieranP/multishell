@@ -65,12 +65,17 @@ pub struct BranchServices {
     pub upstream: Option<BranchUpstream>,
     pub local_tip: Option<String>,
     pub pull_request: Option<PullRequest>,
+    /// Merged before the branch's last commits, so no proof that it landed.
+    pub is_pull_request_outgrown: bool,
     pub ci_run: Option<CiRun>,
     pub read_problem: Option<ServiceReadProblem>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectServices {
+    /// Whether a pull request host's tool is on this host, turned on for the
+    /// project or not.
+    pub is_pull_request_host_installed: bool,
     /// `None` where no pull request host is turned on and installed, or none
     /// has been asked yet.
     pub pull_requests: Option<ServiceReading>,

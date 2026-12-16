@@ -1,9 +1,12 @@
 //! What each project's pull request host and CI service last said, as the
 //! daemon of its host reads them. See Docs/design/services/reads.md.
 
+mod glyphs;
 mod marks;
+mod merge_path;
 mod new_pull_request;
 mod pages;
+mod pull_request_page;
 mod wording;
 
 use std::collections::HashMap;
@@ -24,13 +27,18 @@ use serde_json::{Value, json};
 
 use crate::words::t;
 
-pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
+pub(crate) use glyphs::{ci_run_glyph, pull_request_glyph};
+pub(crate) use marks::{PullRequestMark, ServiceMarks};
+pub(crate) use merge_path::MergePathEnd;
 pub(crate) use new_pull_request::create_pull_request;
 pub(crate) use pages::{PullRequestOffer, open_ci_run, open_pull_request, pull_request_offer};
-pub(crate) use wording::ServiceWords;
+pub(crate) use pull_request_page::{
+    PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
+};
+pub(crate) use wording::{ServiceWords, state_text};
 
 #[derive(Default)]
-struct Services(HashMap<ProjectId, HeardServices>);
+pub(crate) struct Services(HashMap<ProjectId, HeardServices>);
 
 struct HeardServices {
     services: ProjectServices,
@@ -72,12 +80,12 @@ pub(crate) fn marks_of(worktree: &Worktree, cx: &App) -> ServiceMarks {
 }
 
 pub(crate) fn words_of(worktree: &Worktree, cx: &App) -> Option<ServiceWords> {
-    let heard_at = cx
-        .try_global::<Services>()?
-        .0
-        .get(&worktree.project_id)?
-        .heard_at;
+    let heard_at = heard_at(&worktree.project_id, cx)?;
     ServiceWords::of(of_worktree(worktree, cx)?, heard_at, SystemTime::now())
+}
+
+fn heard_at(project: &Path, cx: &App) -> Option<SystemTime> {
+    Some(cx.try_global::<Services>()?.0.get(project)?.heard_at)
 }
 
 /// Why nothing is read of the project, for its Integrations page; `None`
@@ -110,10 +118,11 @@ pub(crate) fn service_name(integration: ServiceIntegration) -> &'static str {
 }
 
 /// The pull request `worktrees show` prints.
-pub(crate) fn pull_request_record(pull_request: &PullRequest) -> Value {
+pub(crate) fn pull_request_record(pull_request: &PullRequest, is_outgrown: bool) -> Value {
     let mut record = json!({
         "autoMergesWhenReady": pull_request.auto_merges_when_ready,
         "integration": ServiceIntegration::GitHub,
+        "isOutgrown": is_outgrown,
         "number": pull_request.number,
         "review": match pull_request.review {
             PullRequestReview::Approved => "approved",
@@ -165,6 +174,7 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
         standing: ServiceStanding::Read,
     };
     let services = ProjectServices {
+        is_pull_request_host_installed: true,
         pull_requests: Some(reading(ServiceIntegration::GitHub)),
         ci_runs: Some(reading(ServiceIntegration::CircleCi)),
         branches: worktree
@@ -298,11 +308,12 @@ mod tests {
         let run = samples::ci_run("abc1234", CiRunStatus::OnHold);
 
         assert_eq!(
-            pull_request_record(&pull_request),
+            pull_request_record(&pull_request, true),
             json!({
                 "autoMergesWhenReady": false,
                 "blocker": "behind-base",
                 "integration": "github",
+                "isOutgrown": true,
                 "number": 7,
                 "review": "changes-requested",
                 "state": "draft",

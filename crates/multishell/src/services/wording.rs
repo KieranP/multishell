@@ -48,18 +48,24 @@ impl ServiceWords {
         let mut lines = Vec::new();
         let mut pull_request = None;
         if let Some(it) = &services.pull_request {
-            let state = state_text(it);
-            lines.push(t!(
-                "pull-request-number-title",
-                number = it.number.to_string(),
-                title = it.title.as_str()
-            ));
-            lines.push(state.clone());
-            pull_request = Some(t!(
-                "spoken-pull-request",
-                number = it.number.to_string(),
-                state = state
-            ));
+            pull_request = Some(if services.is_pull_request_outgrown {
+                let outgrown = outgrown_text(it);
+                lines.push(outgrown.clone());
+                outgrown
+            } else {
+                let state = state_text(it);
+                lines.push(t!(
+                    "pull-request-number-title",
+                    number = it.number.to_string(),
+                    title = it.title.as_str()
+                ));
+                lines.push(state.clone());
+                t!(
+                    "spoken-pull-request",
+                    number = it.number.to_string(),
+                    state = state
+                )
+            });
         }
         lines.extend(ci_run.clone());
         lines.extend(problem.clone());
@@ -78,7 +84,7 @@ impl ServiceWords {
 
 /// Its state, then what its reviews add up to, what holds it back and whether
 /// it merges by itself: `Approved · Conflicts with main`.
-fn state_text(pull_request: &PullRequest) -> String {
+pub(crate) fn state_text(pull_request: &PullRequest) -> String {
     let base = || pull_request.base_branch.as_str();
     let review = pull_request.review;
     let mut parts = vec![match pull_request.state {
@@ -112,6 +118,14 @@ fn state_text(pull_request: &PullRequest) -> String {
     parts.join(" · ")
 }
 
+/// A merged pull request its branch has gone past.
+pub(super) fn outgrown_text(pull_request: &PullRequest) -> String {
+    t!(
+        "pull-request-outgrown",
+        number = pull_request.number.to_string()
+    )
+}
+
 /// `CircleCI passed`, and the commit it ran where that is not `local_tip`.
 fn ci_run_text(run: &CiRun, local_tip: Option<&str>) -> String {
     let service = service_name(ServiceIntegration::CircleCi);
@@ -133,7 +147,7 @@ fn ci_run_text(run: &CiRun, local_tip: Option<&str>) -> String {
     }
 }
 
-fn read_problem_text(
+pub(super) fn read_problem_text(
     problem: &ServiceReadProblem,
     heard_at: SystemTime,
     now: SystemTime,
@@ -218,6 +232,22 @@ mod tests {
             said.spoken,
             "pull request 44, Review required, CircleCI passed"
         );
+    }
+
+    #[test]
+    fn an_outgrown_pull_request_is_said_as_merged_before_the_branchs_last_commits() {
+        let said = words(&BranchServices {
+            pull_request: Some(pull_request(44, PullRequestState::Merged)),
+            is_pull_request_outgrown: true,
+            ci_run: Some(ci_run("abc1234", CiRunStatus::Passed)),
+            ..BranchServices::default()
+        })
+        .unwrap();
+
+        let outgrown = "#44 was merged before this branch's last commits";
+        assert_eq!(said.tooltip, format!("{outgrown}\nCircleCI passed"));
+        assert_eq!(said.pull_request.as_deref(), Some(outgrown));
+        assert_eq!(said.spoken, format!("{outgrown}, CircleCI passed"));
     }
 
     #[test]

@@ -913,10 +913,7 @@ fn clicking_a_rows_git_badge_selects_it_and_opens_the_panel_on_its_modified_file
         let workspace = saved_workspace(cx).unwrap();
         assert_eq!(workspace.selected_worktree_id, Some(PathBuf::from(FEATURE)));
         assert!(workspace.shows_files_panel);
-        assert_eq!(
-            PanelPage::of(workspace.files_panel_mode),
-            PanelPage::Changes
-        );
+        assert_eq!(workspace.files_panel_mode, PanelPage::Changes.mode());
         assert_eq!(workspace.change_scope, ChangeScope::Modified);
     });
 }

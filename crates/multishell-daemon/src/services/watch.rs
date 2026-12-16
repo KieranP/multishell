@@ -10,15 +10,16 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::branch_matching::{ServiceAnswers, match_branches};
+use super::branch_matching::{ServiceAnswers, match_branches, merged_head_questions};
 use super::ci_run::CiRun;
 use super::circleci;
 use super::has_not_passed;
 use super::installed_tools::InstalledTools;
+use super::merged_heads::MergedHeads;
 use super::own_upstreams::{ReflogAnswers, own_upstreams};
 use super::project_read::ProjectRead;
 use super::readings::ProjectServices;
-use crate::git::{BranchUpstream, PublishedBranches};
+use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes_past_head};
 use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedProject};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{Event, Frame};
@@ -138,6 +139,7 @@ struct ProjectWatch {
     upstreams: HashMap<String, BranchUpstream>,
     tips: HashMap<String, String>,
     answers: ServiceAnswers,
+    merged_heads: MergedHeads,
     /// Moves as its tools or integrations do, which what was asked before predates.
     generation: u64,
     /// `None` where it is due however recent the last read.
@@ -209,6 +211,11 @@ enum Finished {
         scan: u64,
         upstreams: HashMap<String, BranchUpstream>,
         reflogs: ReflogAnswers,
+    },
+    MergedHead {
+        project: PathBuf,
+        asked: ChangesPastHead,
+        has_changes: Option<bool>,
     },
     Read {
         project: PathBuf,
@@ -373,12 +380,46 @@ impl ServiceWatch {
                     self.take_upstreams(&project, upstreams);
                 }
             }
+            Finished::MergedHead {
+                project,
+                asked,
+                has_changes,
+            } => {
+                let watch = self.projects.get_mut(&project);
+                if watch.is_some_and(|it| it.merged_heads.take_answer(asked, has_changes)) {
+                    self.report(&project);
+                }
+            }
             Finished::Read {
                 project,
                 generation,
                 answers,
             } => self.take_answers(&project, generation, answers),
         }
+    }
+
+    /// Each on its own, one at a time, as a question can patch many commits.
+    fn ask_of_merged_heads(&mut self, folder: &Path, asks_again: bool) {
+        let Some(watch) = self.projects.get_mut(folder) else {
+            return;
+        };
+        let shown = merged_head_questions(&watch.answers, &watch.upstreams, &watch.tips);
+        let questions = watch.merged_heads.take_questions(&shown, asks_again);
+        if questions.is_empty() {
+            return;
+        }
+        let (git, project) = (self.git.clone(), folder.to_path_buf());
+        let finished = self.finished.clone();
+        tokio::spawn(async move {
+            for asked in questions {
+                let has_changes = has_changes_past_head(&git, &project, &asked).await;
+                let _watch_ended = finished.send(Finished::MergedHead {
+                    project: project.clone(),
+                    asked,
+                    has_changes,
+                });
+            }
+        });
     }
 
     /// A push is what a run starts on, so a moved upstream is read again.
@@ -396,6 +437,7 @@ impl ServiceWatch {
         let was_fetched = std::mem::take(&mut watch.was_fetched);
         let wants_read = was_fetched || (has_moved && watch.asked_at.is_some());
         self.report(folder);
+        self.ask_of_merged_heads(folder, false);
         if self.reads_where_due(folder, pace) || !wants_read {
             return;
         }
@@ -535,6 +577,7 @@ impl ServiceWatch {
             Some(answers) => {
                 watch.answers = *answers;
                 self.report(folder);
+                self.ask_of_merged_heads(folder, true);
             }
         }
         if let Some(reads_pull_requests) = reads_again {
@@ -550,12 +593,16 @@ impl ServiceWatch {
         if !watch.has_scanned {
             return;
         }
-        let services = match_branches(
-            &watch.answers,
-            &watch.upstreams,
-            &watch.tips,
-            SystemTime::now(),
-        );
+        let services = ProjectServices {
+            is_pull_request_host_installed: self.tools.gh().is_some(),
+            ..match_branches(
+                &watch.answers,
+                &watch.upstreams,
+                &watch.tips,
+                &watch.merged_heads,
+                SystemTime::now(),
+            )
+        };
         if watch
             .reported
             .as_ref()

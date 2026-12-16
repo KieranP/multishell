@@ -35,7 +35,7 @@ pub(crate) enum PullRequestOffer {
 }
 
 /// `None` until the host has answered, as the branch may have one, and for the
-/// trunk. A closed one is no bar: the host takes a new one from the branch.
+/// trunk. One closed or outgrown is no bar: the host takes a new one from the branch.
 pub(crate) fn pull_request_offer(worktree: &Worktree, cx: &App) -> Option<PullRequestOffer> {
     let reading = heard_of_project(&worktree.project_id, cx)?.pull_requests?;
     if !reading.has_answered
@@ -44,7 +44,9 @@ pub(crate) fn pull_request_offer(worktree: &Worktree, cx: &App) -> Option<PullRe
     {
         return None;
     }
-    let shown = of_worktree(worktree, cx).and_then(|it| it.pull_request.as_ref());
+    let shown = of_worktree(worktree, cx)
+        .filter(|it| !it.is_pull_request_outgrown)
+        .and_then(|it| it.pull_request.as_ref());
     Some(match shown {
         Some(shown) if shown.state != PullRequestState::Closed => PullRequestOffer::Open {
             number: shown.number,
@@ -56,7 +58,7 @@ pub(crate) fn pull_request_offer(worktree: &Worktree, cx: &App) -> Option<PullRe
 }
 
 /// Never the trunk, a detached head or a bare repository.
-fn can_head_pull_request(worktree: &Worktree, trunk: &str) -> bool {
+pub(super) fn can_head_pull_request(worktree: &Worktree, trunk: &str) -> bool {
     !worktree.is_bare
         && worktree
             .branch

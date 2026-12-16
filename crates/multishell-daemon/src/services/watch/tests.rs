@@ -228,6 +228,38 @@ async fn a_pushed_branch_shows_the_pull_request_and_the_run_filed_under_its_name
 }
 
 #[tokio::test]
+async fn a_merged_pull_request_is_outgrown_once_its_branch_has_a_commit_past_its_head() {
+    let mut project = Project::new();
+    let head = git_in(&project.top, &["rev-parse", "HEAD"]);
+    let merged = json!({"state": "MERGED", "headRefOid": head});
+    project.answers("gh-list", &json!([record(7, &merged)]));
+    project.send_order();
+    let at_its_head = project.branch_where(|it| it.pull_request.is_some()).await;
+
+    std::fs::write(project.top.join("more"), "more").unwrap();
+    git_in(&project.top, &["add", "more"]);
+    git_in(&project.top, &["commit", "-q", "-m", "more"]);
+    let past_it = project.branch_where(|it| it.is_pull_request_outgrown).await;
+
+    assert!(!at_its_head.is_pull_request_outgrown);
+    assert_eq!(past_it.pull_request.unwrap().number, 7);
+}
+
+#[tokio::test]
+async fn an_installed_host_is_told_of_though_the_project_has_it_turned_off() {
+    let mut project = Project::new();
+    project.order.projects[0].integrations = vec![ServiceIntegration::CircleCi];
+    project.send_order();
+
+    let services = project
+        .services_where(|it| it.is_pull_request_host_installed)
+        .await;
+
+    assert_eq!(services.pull_requests, None);
+    assert_eq!(project.calls("gh"), 0);
+}
+
+#[tokio::test]
 async fn a_failed_read_keeps_what_was_shown_and_says_why_and_how_old_it_is() {
     let mut project = Project::new();
     project.answers("gh-list", &json!([record(7, &json!({}))]));
@@ -258,7 +290,9 @@ async fn nothing_is_asked_behind_another_app_and_the_return_to_the_front_reads()
 
     project.order.is_frontmost = true;
     project.send_order();
-    project.until(|it| it.calls("gh pr list") == 1).await;
+    project
+        .until(|it| it.calls("gh pr list --state all --limit 100") == 1)
+        .await;
 
     assert_eq!(asked_behind, 0);
 }

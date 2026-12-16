@@ -3,22 +3,25 @@
 
 use multishell_core::shared::files_panel::FilesPanelMode;
 
-/// The page the panel draws for a saved mode. The services' pages are not
-/// drawn yet, so their mode shows the Files page.
+/// The page the panel draws. The CI page is not drawn yet, so its mode shows
+/// the Files page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PanelPage {
     Files,
     Changes,
     Search,
     Review,
+    PullRequest,
 }
 
 impl PanelPage {
-    pub(crate) fn of(mode: FilesPanelMode) -> PanelPage {
+    /// Files for the pull request page where nothing can fill it.
+    pub(super) fn of(mode: FilesPanelMode, offers_pull_requests: bool) -> PanelPage {
         match mode {
             FilesPanelMode::Changes => PanelPage::Changes,
             FilesPanelMode::Search => PanelPage::Search,
             FilesPanelMode::Review => PanelPage::Review,
+            FilesPanelMode::PullRequest if offers_pull_requests => PanelPage::PullRequest,
             FilesPanelMode::Files | FilesPanelMode::CiRuns | FilesPanelMode::PullRequest => {
                 PanelPage::Files
             }
@@ -31,6 +34,7 @@ impl PanelPage {
             PanelPage::Changes => FilesPanelMode::Changes,
             PanelPage::Search => FilesPanelMode::Search,
             PanelPage::Review => FilesPanelMode::Review,
+            PanelPage::PullRequest => FilesPanelMode::PullRequest,
         }
     }
 
@@ -38,7 +42,7 @@ impl PanelPage {
     pub(crate) fn lists_files(self) -> bool {
         match self {
             PanelPage::Files | PanelPage::Changes => true,
-            PanelPage::Search | PanelPage::Review => false,
+            PanelPage::Search | PanelPage::Review | PanelPage::PullRequest => false,
         }
     }
 }
@@ -94,9 +98,15 @@ mod tests {
     }
 
     #[test]
-    fn a_page_not_drawn_yet_shows_the_files_page() {
-        assert_eq!(PanelPage::of(FilesPanelMode::CiRuns), PanelPage::Files);
-        assert_eq!(PanelPage::of(FilesPanelMode::PullRequest), PanelPage::Files);
+    fn the_pull_request_page_shows_files_where_its_hosts_tool_is_gone() {
+        let shown = |offers| PanelPage::of(FilesPanelMode::PullRequest, offers);
+
+        assert_eq!(shown(true), PanelPage::PullRequest);
+        assert_eq!(shown(false), PanelPage::Files);
+        assert_eq!(
+            PanelPage::of(FilesPanelMode::CiRuns, true),
+            PanelPage::Files
+        );
     }
 
     #[test]
@@ -106,8 +116,9 @@ mod tests {
             PanelPage::Changes,
             PanelPage::Search,
             PanelPage::Review,
+            PanelPage::PullRequest,
         ] {
-            assert_eq!(PanelPage::of(page.mode()), page);
+            assert_eq!(PanelPage::of(page.mode(), true), page);
         }
     }
 }

@@ -21,6 +21,7 @@ pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
 pub(super) fn panel_header(
     page: PanelPage,
     has_pending_comments: bool,
+    offers_pull_requests: bool,
     theme: &Theme,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
@@ -32,7 +33,7 @@ pub(super) fn panel_header(
             .then(|| t!("review-comments-waiting").into()),
         on_click: Box::new(move |_, _, cx| super::set_page(tab_page, cx)),
     };
-    let tabs = vec![
+    let mut tabs = vec![
         tab(Icon::FileTree, t!("files-panel-files"), PanelPage::Files),
         tab(
             Icon::MagnifyingGlass,
@@ -50,6 +51,13 @@ pub(super) fn panel_header(
             PanelPage::Review,
         ),
     ];
+    if offers_pull_requests {
+        tabs.push(tab(
+            Icon::PullRequestOpen,
+            t!("files-panel-pull-request"),
+            PanelPage::PullRequest,
+        ));
+    }
     let colors = GlyphTabColors {
         glyph: color(InterfaceColorKey::TextTertiary),
         chosen_glyph: color(InterfaceColorKey::Text),
