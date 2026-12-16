@@ -32,6 +32,50 @@ and no git read keeps a fallback for an older version. The Command Line Tools
 for macOS 26 ship a later git, so there an older one comes from a version
 manager. Debian 12 ships 2.39.
 
+### On macOS, not on Linux
+
+- **A Markdown or SVG page in the window**, with find, pinch zoom and its place
+  kept. On Linux the Rendered side has a button that opens the page in your
+  browser, where find is the browser's. A later save shows at the next press.
+- **Copied files pasting as their paths.** On Linux the text beside them pastes,
+  as GPUI reads no file list there. Dropped files give their paths on both.
+- **Every image of a copy.** Linux pastes one. An office suite's cells can paste
+  as a picture under X11, and blank text hides an image under Wayland.
+- **Secure keyboard entry at a password prompt**, which keeps other apps from
+  reading it, and Ghostty's `toggle_secure_input`. Linux shows the lock cursor
+  alone.
+- **A menu bar.** On Linux a command is run by its key, from the quick
+  switcher's Commands or with `multishell ui menu`, which lists them all.
+- **Hiding the app**, and Ghostty's `toggle_visibility`.
+- **A sound with each banner.** On Linux the desktop decides.
+- **An alert when no app opens a web or mail link.** On Linux nothing says so.
+- **Editors with no command of their own**, Xcode and Zed Preview, in the editor
+  list.
+- **The right-hand modifier keys told apart from the left**, for a program that
+  asks. On Linux each reads as the left one.
+- **The system's double-click speed.** On Linux it is 500 ms, unless your
+  Ghostty config sets `click-repeat-interval`.
+- **A project on a Mac host, with nothing to add.** A Linux app needs
+  `multishell-macos-aarch64`, built on a Mac, put beside it by hand.
+- **From `multishell`:** `window size` keeping the window on its screen, `info`
+  telling a minimized window from a covered one, and `debug mark` reaching
+  Instruments.
+- **In Debug Info:** wakeups, and the app's GPU and heap memory.
+
+### On Linux, not on macOS
+
+- **The selection clipboard.** Selecting text in a terminal copies it there, and
+  a middle click or Ghostty's `paste_from_selection` pastes it. A Mac has no
+  such clipboard, so a middle click pastes the ordinary one, and selecting
+  copies only where `copy-on-select` says so.
+- **x86_64.** The Mac build is for Apple silicon alone.
+
+Keys differ as well, since Ctrl belongs to the shell on Linux: most add Shift or
+Alt. Settings > Shortcuts lists them. GNOME keeps Ctrl+Alt+Left and
+Ctrl+Alt+Right for its workspaces, so Focus Previous Group and Focus Next Group
+need other keys there. The Dock badge needs a dock that draws launcher counts,
+such as Dash to Dock or Plasma's.
+
 ## Shells
 
 | Shell              | State dots | Click-to-move | Marks a typed agent |
