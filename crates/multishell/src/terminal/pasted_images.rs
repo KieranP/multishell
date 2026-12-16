@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use gpui::{App, Global, Image, ImageFormat};
 use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageReader, ImageResult};
+use multishell_daemon::drops_directory::{keep, make_directory};
 
 use crate::app::log_error;
-use crate::drops_directory::{DropsDirectory, keep, make_directory};
+use crate::drops_directory::DropsDirectory;
 use crate::platform::copied_images::CopiedImages;
 
 /// The last copy any pane was pasted the images of.

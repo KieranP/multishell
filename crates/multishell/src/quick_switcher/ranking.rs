@@ -26,7 +26,9 @@ fn kind_bias(kind: &SwitcherRowKind) -> i32 {
         SwitcherRowKind::Agent(_) => 40,
         SwitcherRowKind::Worktree => 30,
         SwitcherRowKind::Project { .. } => 20,
-        SwitcherRowKind::Shell | SwitcherRowKind::FileTab | SwitcherRowKind::AllChangesTab => 10,
+        SwitcherRowKind::Shell { .. }
+        | SwitcherRowKind::FileTab
+        | SwitcherRowKind::AllChangesTab => 10,
         SwitcherRowKind::File | SwitcherRowKind::Command => 0,
     }
 }
@@ -134,7 +136,11 @@ mod tests {
     #[test]
     fn an_equal_match_goes_to_the_shorter_title_then_the_more_particular_kind() {
         let rows = vec![
-            row("api › main › zsh", SwitcherRowKind::Shell, None),
+            row(
+                "api › main › zsh",
+                SwitcherRowKind::Shell { is_action: false },
+                None,
+            ),
             row("api › main", SwitcherRowKind::Worktree, None),
         ];
         assert_eq!(

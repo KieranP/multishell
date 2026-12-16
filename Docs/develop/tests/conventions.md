@@ -31,10 +31,9 @@ The conventions a new test follows. Why each rule holds is in `design/`.
   either against 5 to 6 ms. The fixture also skips the system config, syncing to
   disk, auto gc and index threads, about 5% more. A test that names a search
   path still finds git on it.
-- **A test that samples the whole process for seconds runs only with
-  `MULTISHELL_SLOW_TESTS=1`**, which CI sets: each descriptor-leak test took 6 s
-  waiting out other suites' descriptors. `MULTISHELL_SLOW_TESTS=1 make test`
-  runs them here.
+- **A Swift test that samples the whole process for seconds runs only with
+  `MULTISHELL_SLOW_TESTS=1`**: each descriptor-leak test took 6 s waiting out
+  other suites' descriptors. No Rust test reads it, so CI does not set it.
 - **Claude's subagent hooks replay from captured runs** in
   `crates/multishell-daemon/src/sessions/agent_states/tests/claude_hook_captures`,
   through that folder's `claude_capture.rs`. Hand-written payloads held only the order we

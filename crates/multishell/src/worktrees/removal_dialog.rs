@@ -14,9 +14,12 @@ use multishell_daemon::{BranchDeletion, MergeState};
 
 use super::display_name;
 use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, branch_notice, remove_worktree};
+use crate::alert_words::AlertWords;
 use crate::git_state::{self, is_certainly_merged, removal_note};
 use crate::hosts::Hosts;
-use crate::questions::{Subject, choose};
+use crate::presentations::PresentationKind;
+use crate::prompts::{Prompt, raise};
+use crate::questions::{Confirmation, choose};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -235,11 +238,11 @@ async fn ask(
             }
         })
         .collect();
-    let subject = Subject::Worktree(worktree.clone());
+    let removal = Confirmation::RemoveWorktree(worktree.clone());
     let answer = cx
         .update(|window, cx| {
             let (title, message) = (&question.title, &question.message);
-            choose(subject, title, message, labels, window, cx)
+            choose(removal, title, message, labels, window, cx)
         })
         .ok()?
         .await?;
@@ -250,25 +253,25 @@ async fn ask(
 }
 
 async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
-    let ok = t!("action-ok");
-    let force = t!("removal-force-deletion");
     let mut next = Some(notice);
     while let Some(notice) = next.take() {
-        let mut buttons = vec![ok.as_str()];
+        let mut buttons = vec![PromptButton::Ok(t!("action-ok").into())];
         if notice.force_deletion.is_some() {
-            buttons.push(force.as_str());
+            buttons.push(PromptButton::new(t!("removal-force-deletion")));
         }
-        let answer = cx.update(|window, cx| {
-            window.prompt(
-                PromptLevel::Critical,
-                &notice.title,
-                Some(&notice.message),
-                &buttons,
-                cx,
-            )
-        });
-        let Ok(answer) = answer else { return };
-        if answer.await != Ok(1) {
+        let alert = Prompt {
+            kind: PresentationKind::Alert,
+            level: PromptLevel::Critical,
+            words: AlertWords {
+                title: notice.title,
+                message: notice.message,
+            },
+            buttons,
+        };
+        let Ok((_, answer)) = cx.update(|window, cx| raise(alert, window, cx)) else {
+            return;
+        };
+        if answer.await != Some(1) {
             return;
         }
         let Some(removal) = notice.force_deletion else {

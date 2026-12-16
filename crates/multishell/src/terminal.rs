@@ -4,6 +4,8 @@
 mod active_keybinds;
 mod config;
 mod cursor_blink;
+#[cfg(test)]
+pub(crate) mod daemon_session_for_test;
 mod file_path_text;
 mod frame;
 mod grid_geometry;
@@ -33,13 +35,15 @@ use crate::app::log_error;
 pub(crate) use config::KeybindAction;
 use config::TerminalSettings;
 
+pub(crate) use file_path_text::{FileMentions, file_path_text};
 #[cfg(test)]
 pub(crate) use link_clicks::take_asked_links_for_test;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{
-    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, TerminalPane, TerminalPaneEvent,
+    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, RunFirst, TerminalPane,
+    TerminalPaneEvent,
 };
 
 /// The user's Ghostty configuration as last read, and where it was read

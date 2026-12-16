@@ -13,7 +13,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::layout::{ROW_GAP, ROW_INSET, TRAILING_GAP, fitting_form, glyph_column, location_floor};
 use super::rows::{SwitcherRow, SwitcherRowKind};
-use crate::agents::{pane_mark, position_badge, position_badge_width, short_elapsed_since};
+use crate::agents::{
+    PaneMark, pane_mark, position_badge, position_badge_width, short_elapsed_since,
+};
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::git_state::{GitBadge, GitBadgeForm};
@@ -182,8 +184,12 @@ fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics)
             .into_any_element()
     };
     match &row.kind {
-        SwitcherRowKind::Agent(agent) => pane_glyph(Some(agent), row, wash, theme, metrics),
-        SwitcherRowKind::Shell => pane_glyph(None, row, wash, theme, metrics),
+        SwitcherRowKind::Agent(agent) => {
+            pane_glyph(PaneMark::Agent(agent), row, wash, theme, metrics)
+        }
+        SwitcherRowKind::Shell { is_action } => {
+            pane_glyph(PaneMark::of(None, *is_action), row, wash, theme, metrics)
+        }
         SwitcherRowKind::Command => symbol(Icon::Command),
         SwitcherRowKind::File | SwitcherRowKind::FileTab => symbol(Icon::Document),
         SwitcherRowKind::AllChangesTab => symbol(Icon::PlusMinus),
@@ -218,7 +224,7 @@ fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics)
 /// The pane's mark with its state on the corner, ringed in the panel's
 /// colour under the row's wash.
 fn pane_glyph(
-    agent: Option<&str>,
+    mark: PaneMark<'_>,
     row: &SwitcherRow,
     wash: Option<Hsla>,
     theme: &Theme,
@@ -232,7 +238,7 @@ fn pane_glyph(
         state_dot(dot_kind(state), dot, layout.diameter)
     });
     with_corner_badge(
-        pane_mark(agent, size, color(InterfaceColorKey::TextSecondary), theme),
+        pane_mark(mark, size, color(InterfaceColorKey::TextSecondary), theme),
         badge,
         layout,
         color(InterfaceColorKey::Background),
@@ -249,7 +255,7 @@ fn trailing(row: &SwitcherRow, look: &RowLook<'_>) -> (Option<AnyElement>, f32) 
     let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
     let width_of = look.width_of;
     match &row.kind {
-        SwitcherRowKind::Agent(_) | SwitcherRowKind::Shell => {
+        SwitcherRowKind::Agent(_) | SwitcherRowKind::Shell { .. } => {
             let Some(state) = row.state else {
                 return (None, 0.0);
             };

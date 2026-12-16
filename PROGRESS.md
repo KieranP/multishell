@@ -1425,3 +1425,92 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - A double click on a link selects all of it, as a right click does with the link key held; a triple click with that key selects a command's output.
 
 </details>
+
+<details>
+<summary>99befa0c Every dialog listed and dismissed (17d)</summary>
+
+- `multishell info` lists every alert, question, sheet, quick switcher and name field that is up, topmost first, an alert with its words
+- `multishell ui dismiss` takes the topmost down, a question always answered no and the trust question put off
+- A window shows one alert or question at a time and the rest wait behind it
+- Fixed on Linux: an alert raised under a question replaced it and answered it no
+- Fixed on Linux: with alerts up in two windows, only the last one drawn could be taken down
+
+</details>
+
+<details>
+<summary>942c14b4 Project actions run (21a)</summary>
+
+- The header's play button lists the worktree's actions with their keys and how each run stands, the user's own apart from the file's, and Edit Actions…
+- An action also runs from Terminal > Actions, the quick switcher and its keys, in a tab of its name that its next run takes
+- An action from an untrusted `.multishell.json` runs from nowhere, and is greyed under Review and Trust…
+- An action whose tab is still in use is shown and not started again, until the restart question lands
+- The daemon's protocol is now 35
+
+</details>
+
+<details>
+<summary>f6ceeb32 A review handed to an agent as a note (13d, part 1)</summary>
+
+- A worktree's waiting comments go in one Markdown file, and its mention is pasted at the chosen agent's prompt with Return left to the user; the picker and Send button come in part 2
+- An agent on another host gets its file there, written by the host's daemon
+- Comments are marked sent only once the pane's connection takes the paste, and one edited meanwhile stays waiting
+- `multishell panes paste` answers false when the pane's host is away
+- Fixed: a comment of three or more lines showed two on its Review row with no ellipsis
+- The daemon's protocol is now 36
+
+</details>
+
+<details>
+<summary>5138eca3 The GitHub workflow (19h)</summary>
+
+- A push to main and a pull request run `make test`, `make lint` and a release build on macOS and Linux, with no secrets and nothing uploaded
+- Linux runs in the image `Scripts/linux-run.sh` uses
+- Written and not yet run, as nothing is pushed
+
+</details>
+
+<details>
+<summary>4a79da71 An action's play mark (21a)</summary>
+
+- Tabs, sidebar pane rows, board cards and switcher rows show the play symbol for an action's pane, and an agent's own mark once one is at its prompt
+
+</details>
+
+<details>
+<summary>81d74977 Spoken labels for the sidebar, tabs and header (17h, part 1)</summary>
+
+- A screen reader reads the header, menus, text fields, placeholders, file tabs, each tab group's position and where a dragged tab would land
+- A worktree row offers Rename, Show Modified Files and Clear Auto Rename Failure, and a terminal tab Rename, as buttons inside it
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>4531a112 Sending a review from the Review page (13d, part 2)</summary>
+
+- The page's foot picks an agent, each listed with its tab and state, starting on the one last focused, and sends it every comment waiting
+- The foot says what was sent and to whom, that there is no agent here, that the pane closed or that it took no paste
+- An agent's state change redraws the foot and none of the page's rows
+- Not yet tried on a real remote host
+
+</details>
+
+<details>
+<summary>636e4a32 Restarting an action (21b)</summary>
+
+- Picking an action whose tab is still in use asks before it stops what runs there
+- The question goes once its tab or action does, and asks again under a renamed action's new name
+- An action's open tabs follow its new name, and a removed action's are let go
+- `info` and `ui dismiss` know the question as `action-restart`
+
+</details>
+
+<details>
+<summary>1c988b7a Ghostty's key sequences, chains and key tables (3j)</summary>
+
+- A pane honours every Ghostty keybind that acts inside it: sequences, chains, key tables, catch_all and the performable, unconsumed and all prefixes
+- New actions adjust and scroll to the selection, copy a link or title, set the font size, search, and write the screen to a file
+- The app's own keys win, except for those a sequence begun or an active table names
+- Actions for tabs, splits and the window are read and do nothing yet
+
+</details>

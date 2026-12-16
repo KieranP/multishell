@@ -116,7 +116,7 @@ fn run_menu_item(
         return SwitcherChoice::MenuItemDisabled(path);
     }
     workspace.return_keyboard(window, cx);
-    let command = item.command;
+    let command = item.command.clone();
     cx.defer(move |cx| perform(command, cx));
     SwitcherChoice::Done
 }

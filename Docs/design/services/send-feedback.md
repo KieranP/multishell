@@ -6,14 +6,30 @@ issue.
 
 - **The pages send, not Review.** An "Add to Review" on each item, so one Send
   carried everything, was offered and not taken (owner's choice, 2026-11-19).
-- **The foot and picker are shared, as `Handoff*`.** Review's `ReviewRecipient`,
-  `ReviewFooter`, `ReviewRecipientMenu` and `ReviewSendFooter` became
-  `HandoffRecipient`, `HandoffFooter`, `HandoffRecipientMenu` and
-  `HandoffSendFooter`, and their strings `handoff.*` (owner's choice,
-  2026-11-19; NEW, not a reversal). "Handoff" is the word `AgentHandoff` already
-  used. One pick per worktree serves all three pages. Each page wraps the foot
-  in a view of its own, so an agent's state change, or a log read's count,
-  redraws the foot and not the page.
+- **The foot and picker are shared, under the one word "handoff"** (owner's
+  choice, 2026-11-19). One pick per worktree serves all three pages; why a Send
+  sent nothing is kept per page. The foot is a view of its own, so an agent's
+  state change, or a log read's count, redraws the foot and not the page.
+- **A page's rows are a view GPUI keeps drawn**, told to draw again when what
+  they list changes: the window draws from its root on any change, so a foot of
+  its own was not enough. With a screen reader on they are drawn each time, as
+  GPUI leaves a kept view out of what the reader is given.
+- **"Send to" goes in a panel too narrow for it, the picker and Send whole.**
+- **Send's tooltip says what it would carry**, its label having no count
+  (files/review-comments.md).
+- **The open picker lists upward**, the foot being at the window's foot.
+- **An agent on another host gets its file there.** The host's daemon writes it
+  to the drops directory beside its own state and answers with the path the
+  mention names, this machine's file being out of the agent's reach. It sweeps
+  as it writes, since it may run for weeks without a launch. A host that is away
+  is sent nothing. Cost: where the paste then fails, the file waits for the
+  sweep, as no request deletes one.
+- **An item is marked sent only once the pane's connection takes the paste.**
+  That is as far as the app can see: whether the agent reads the file is the
+  user's Return.
+- **The pane's agent is looked at again before the paste**, a file on another
+  host taking a round trip: a shell left in its place would be typed the
+  sentence.
 - **A failing required check and every thread start checked, an optional failing
   check unchecked.** A passing row keeps the empty checkbox slot, so the
   Required tags stay in one column.
@@ -115,13 +131,12 @@ issue.
 - **`review send` with a file it cannot write answers with the write's alert**,
   not "pane has no shell yet": a request's alert replaces its refusal (tested on
   2026-11-19). `sendReview` keeps its Bool.
-- **A Send clicked as the picked agent exits, its pane still open, says
-  nothing.** The foot redraws on the board's next change with the next agent or
-  "No agent"; the window is one redraw, and a note would need the UI's Send told
-  apart from a script's `--to` naming a shell.
+- **A Send clicked as the picked agent exits, its pane still open, says its
+  pane took no paste.** The shell left there was sent nothing, which is all that
+  is known.
 - **A script's `--to` naming a closed pane notes "The pane picked has closed"
   over the page's foot**, as a script's other misses are noted there. Telling it
-  from the page's Send needs the flag the entry above declines.
+  from the page's Send would need a flag.
 - **A thread's comment text goes to the agent as written**, a bot's own headings
   included: escaping it would change the code it quotes, as
   files/review-comments.md settles for Review's comments.

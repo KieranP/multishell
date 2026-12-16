@@ -69,6 +69,7 @@ fn launch(
         pane: uuid::Uuid::new_v4(),
         command: None,
         tab_command: Some(words),
+        action_script: None,
         shell: Some(shell.into()),
         directory: scene.home.path().to_owned(),
         size: TerminalSize {

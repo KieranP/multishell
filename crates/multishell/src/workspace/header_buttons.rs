@@ -1,5 +1,5 @@
-//! What the detail header ends in: the selected worktree's menu, and the Files
-//! panel's toggle where the panel is shut.
+//! What the detail header ends in: the selected worktree's actions and its
+//! menu, and the Files panel's toggle where the panel is shut.
 
 use std::rc::Rc;
 
@@ -29,7 +29,8 @@ pub(super) fn header_buttons_width(shows_panel: bool) -> f32 {
     } else {
         ITEM_GAP + HEADER_GLYPH_BUTTON_SIDE
     };
-    HEADER_GLYPH_BUTTON_SIDE + toggle + PANEL_SIDE_INSET
+    let play_and_menu = HEADER_GLYPH_BUTTON_SIDE * 2.0 + ITEM_GAP;
+    play_and_menu + toggle + PANEL_SIDE_INSET
 }
 
 impl Workspace {
@@ -47,6 +48,7 @@ impl Workspace {
             .items_center()
             .gap(px(ITEM_GAP))
             .pr(px(PANEL_SIDE_INSET))
+            .child(self.play_button(worktree, cx))
             .child(self.worktree_menu_button(worktree, cx))
             .when(!shows_panel, |buttons| {
                 buttons.child(files_panel_toggle(false, theme))

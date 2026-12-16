@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 use gpui::App;
 use libghostty_vt::fmt::Format;
+use multishell_daemon::drops_directory::make_directory;
 
 use super::config::{WrittenFile, WrittenPart};
 use crate::app::log_error;
-use crate::drops_directory::{DropsDirectory, make_directory};
+use crate::drops_directory::DropsDirectory;
 
 /// A screen can show a secret, so only its user reads the file.
 const OWNER_ONLY: u32 = 0o600;

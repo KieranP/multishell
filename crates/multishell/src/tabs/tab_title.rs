@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use multishell_core::model::session::TerminalSession;
 use multishell_core::model::tabs::TerminalTab;
 use multishell_daemon::SessionSummary;
 use unicode_segmentation::UnicodeSegmentation;
@@ -31,7 +32,7 @@ struct TitlePlace<'a> {
 /// one, else what the pane says of itself, else the title it was saved with.
 pub(crate) fn pane_title(
     tab: &TerminalTab,
-    saved_title: Option<&str>,
+    saved: Option<&TerminalSession>,
     summary: Option<&SessionSummary>,
 ) -> String {
     let worktree = tab.worktree_id.to_string_lossy();
@@ -39,7 +40,7 @@ pub(crate) fn pane_title(
     let home = home.to_string_lossy();
     shown_title(
         tab.custom_title.as_deref(),
-        reported_title(saved_title, summary),
+        reported_title(saved, summary),
         summary.and_then(|summary| summary.directory.as_deref()),
         Some(TitlePlace {
             worktree: &worktree,
@@ -51,23 +52,28 @@ pub(crate) fn pane_title(
 /// `pane_title` with the program's own title as it came, for the command line.
 pub(crate) fn raw_pane_title(
     tab: &TerminalTab,
-    saved_title: Option<&str>,
+    saved: Option<&TerminalSession>,
     summary: Option<&SessionSummary>,
 ) -> String {
     let directory = summary.and_then(|summary| summary.directory.as_deref());
     tab.custom_title
         .as_deref()
-        .or(reported_title(saved_title, summary))
+        .or(reported_title(saved, summary))
         .map_or_else(|| directory_or_shell(directory), str::to_owned)
 }
 
+/// An action's pane keeps the action's name over what the shell after it says.
 fn reported_title<'a>(
-    saved_title: Option<&'a str>,
+    saved: Option<&'a TerminalSession>,
     summary: Option<&'a SessionSummary>,
 ) -> Option<&'a str> {
+    let is_action = saved.is_some_and(|session| session.action_name.is_some());
     summary
+        .filter(|_| !is_action)
         .and_then(|summary| summary.title.as_deref())
-        .or(saved_title.filter(|title| !title.is_empty()))
+        .or(saved
+            .map(|session| session.title.as_str())
+            .filter(|title| !title.is_empty()))
 }
 
 fn directory_or_shell(directory: Option<&Path>) -> String {
@@ -303,13 +309,38 @@ mod tests {
             title: Some("✳ Request authentication".to_owned()),
             ..SessionSummary::default()
         };
+        let saved =
+            |title: &str| TerminalSession::new(WORKTREE.into(), WORKTREE.into(), title.to_owned());
         assert_eq!(
-            raw_pane_title(&tab, Some("zsh"), Some(&summary)),
+            raw_pane_title(&tab, Some(&saved("zsh")), Some(&summary)),
             "✳ Request authentication"
         );
-        assert_eq!(raw_pane_title(&tab, Some("zsh"), None), "zsh");
-        assert_eq!(raw_pane_title(&tab, Some(""), None), t!("tab-shell"));
+        assert_eq!(raw_pane_title(&tab, Some(&saved("zsh")), None), "zsh");
+        assert_eq!(
+            raw_pane_title(&tab, Some(&saved("")), None),
+            t!("tab-shell")
+        );
         tab.custom_title = Some("Mine".to_owned());
         assert_eq!(raw_pane_title(&tab, None, Some(&summary)), "Mine");
+    }
+
+    #[test]
+    fn an_actions_tab_keeps_its_name_over_the_title_of_the_shell_after_it() {
+        let pane = SessionId::new();
+        let tab = TerminalTab::with_session(WORKTREE.into(), GroupId::new(), pane);
+        let mut saved =
+            TerminalSession::new(WORKTREE.into(), WORKTREE.into(), "Start Server".to_owned());
+        let summary = SessionSummary {
+            title: Some("~/src".to_owned()),
+            ..SessionSummary::default()
+        };
+
+        saved.action_name = Some("Start Server".to_owned());
+        assert_eq!(
+            pane_title(&tab, Some(&saved), Some(&summary)),
+            "Start Server"
+        );
+        saved.action_name = None;
+        assert_eq!(pane_title(&tab, Some(&saved), Some(&summary)), "~/src");
     }
 }

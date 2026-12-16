@@ -5,6 +5,7 @@ use multishell_core::model::settings::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutOverrides,
 };
 
+use crate::project_actions::OfferedAction;
 use crate::settings::shortcuts::command_title;
 use crate::theme::Theme;
 use crate::words::t;
@@ -26,7 +27,7 @@ impl ListedTheme {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
     About,
     /// One Settings > Shortcuts lists, so its words are that page's.
@@ -38,17 +39,19 @@ pub(crate) enum MenuCommand {
     HideOtherApps,
     Minimize,
     Quit,
+    /// One of the selected worktree's project's, by its name.
+    RunAction(OfferedAction),
     Settings,
     ShowAllApps,
     Zoom,
 }
 
 impl MenuCommand {
-    pub(super) fn title(self) -> String {
+    pub(super) fn title(&self) -> String {
         use MenuCommand::*;
         match self {
             About => t!("menu-about"),
-            Shortcut(command) => command_title(command),
+            Shortcut(command) => command_title(*command),
             ChooseTheme(theme) => theme.name.to_owned(),
             FullScreen => t!("menu-full-screen"),
             HiddenFiles => t!("menu-show-hidden-files"),
@@ -56,6 +59,7 @@ impl MenuCommand {
             HideOtherApps => t!("menu-hide-others"),
             Minimize => t!("menu-minimize"),
             Quit => t!("menu-quit"),
+            RunAction(action) => action.name.clone(),
             Settings => t!("menu-settings"),
             ShowAllApps => t!("menu-show-all"),
             Zoom => t!("menu-zoom"),
@@ -64,10 +68,11 @@ impl MenuCommand {
 
     /// With the user's changes; an item Settings does not list has keys no
     /// command may take, and on Linux has some only where `ReservedShortcut` does.
-    pub(super) fn keys(self, shortcuts: &ShortcutOverrides) -> Option<KeyCombination> {
+    pub(super) fn keys(&self, shortcuts: &ShortcutOverrides) -> Option<KeyCombination> {
         use MenuCommand::*;
         let reserved = match self {
-            Shortcut(command) => return shortcuts.keys(command),
+            Shortcut(command) => return shortcuts.keys(*command),
+            RunAction(action) => return action.keys,
             FullScreen => ReservedShortcut::FullScreen,
             HideApp => ReservedShortcut::Hide,
             HideOtherApps => ReservedShortcut::HideOthers,
@@ -80,7 +85,7 @@ impl MenuCommand {
     }
 
     /// The Edit menu's own six, which act on whatever holds the keyboard.
-    pub(super) fn is_for_keyboard_holder(self) -> bool {
+    pub(super) fn is_for_keyboard_holder(&self) -> bool {
         use ShortcutCommand::{Redo, Undo};
         matches!(self, MenuCommand::Shortcut(command)
             if command.surface_keeps_binding() || matches!(command, Undo | Redo))

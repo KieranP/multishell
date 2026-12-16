@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use crate::agent_requests;
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
+use crate::drops_directory::answer_write_note;
 use crate::file_requests;
 use crate::git_watch::GitWatchHandle;
 use crate::helper_socket::SocketFailure;
@@ -286,6 +287,12 @@ async fn answer(
             }
             None => Ok(ReplyBody::Done),
         },
+        RequestBody::WriteNote { name, text } => {
+            let drops = daemon.drops_directory.clone();
+            let answering = answer_write_note(drops, name, text);
+            reply_once_answered(request.id, answering, outgoing);
+            return;
+        }
         later @ (RequestBody::FolderKind { .. }
         | RequestBody::HasFolder { .. }
         | RequestBody::ListWorktrees { .. }
@@ -341,12 +348,23 @@ fn reply_later(
         .or_else(|| agent_requests::answer_later(body, operations))
         .or_else(|| tool_requests::answer_later(body))
         .or_else(|| file_requests::answer_later(body, operations));
-    let outgoing = outgoing.clone();
-    tokio::spawn(async move {
-        let result = match answering {
+    let answering = async move {
+        match answering {
             Some(answering) => answering.await,
             None => Err(RequestFailure::Unanswerable),
-        };
+        }
+    };
+    reply_once_answered(id, answering, outgoing);
+}
+
+fn reply_once_answered(
+    id: RequestId,
+    answering: impl Future<Output = Result<ReplyBody, RequestFailure>> + Send + 'static,
+    outgoing: &mpsc::Sender<Frame>,
+) {
+    let outgoing = outgoing.clone();
+    tokio::spawn(async move {
+        let result = answering.await;
         let _client_gone = outgoing
             .send(Frame::Reply(ReplyMessage { id, result }))
             .await;
@@ -469,6 +487,7 @@ mod tests {
                 arguments: vec!["-c".to_owned(), r#"yes "$(printf '\033[H')""#.to_owned()],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {
@@ -516,6 +535,7 @@ mod tests {
                 arguments: vec!["-c".to_owned(), "read line".to_owned()],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {
@@ -586,6 +606,7 @@ mod tests {
                 ],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {

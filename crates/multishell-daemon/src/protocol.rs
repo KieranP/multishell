@@ -11,8 +11,8 @@ pub(crate) use frame::{Frame, read_frame, write_frame};
 pub use handshake::HandshakeError;
 pub(crate) use handshake::Hello;
 pub use messages::{
-    ClipboardRequest, Event, LaunchCommand, RequestFailure, SessionColors, SessionExit, SessionId,
-    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
-    WorkerSummary,
+    ActionRun, ClipboardRequest, Event, LaunchCommand, RequestFailure, SessionColors, SessionExit,
+    SessionId, SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize,
+    WindowAsk, WorkerSummary,
 };
 pub(crate) use messages::{ReplyBody, ReplyMessage, RequestBody, RequestId, RequestMessage};

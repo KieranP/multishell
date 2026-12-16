@@ -7,11 +7,13 @@ use std::path::Path;
 use super::WorkspaceStore;
 use crate::integrations::shells::program_name;
 use crate::model::session::TerminalSession;
+use crate::model::settings::ActionTabChange;
 use crate::model::tabs::{
     AllChangesTab, FileTab, FileTabScroll, GroupId, TabGroup, TabId, TabRef, TerminalTab,
     is_contained,
 };
 use crate::model::workspace::Workspace;
+use crate::model::worktree::{Worktree, WorktreeId};
 use crate::shared::id::SessionId;
 use crate::shared::layout::{SplitAxis, TabPlacement, all_weights_usable, usable_weight};
 
@@ -47,6 +49,92 @@ impl WorkspaceStore {
             title.clone_into(&mut session.title);
         }
         Some(tab)
+    }
+
+    /// A tab of the focused group for a run of the project action `name`,
+    /// whose name it keeps over what its shell calls itself.
+    pub fn open_action_tab(&mut self, worktree: &Path, name: &str) -> Option<TerminalTab> {
+        let tab = self.open_tab(worktree, None, None)?;
+        let id = tab.focused_session_id;
+        if let Some(session) = self.workspace.sessions.iter_mut().find(|it| it.id == id) {
+            name.clone_into(&mut session.title);
+            session.action_name = Some(name.to_owned());
+        }
+        Some(tab)
+    }
+
+    /// A new session in `id`'s pane for its action to run again, its tab
+    /// shown. The old one's shell ends as a closed one's does.
+    pub fn replace_action_session(&mut self, id: SessionId) -> Option<SessionId> {
+        let tab = self.tab_index_owning(id)?;
+        let old = self.workspace.sessions.iter_mut().find(|it| it.id == id)?;
+        let mut session = TerminalSession::new(
+            old.worktree_id.clone(),
+            old.working_directory.clone(),
+            old.title.clone(),
+        );
+        session.action_name.clone_from(&old.action_name);
+        let added = session.id;
+        *old = session;
+        let tab = &mut self.workspace.tabs[tab];
+        tab.root = tab.root.replacing(id, added);
+        if tab.focused_session_id == id {
+            tab.focused_session_id = added;
+        }
+        self.focus_session(added);
+        Some(added)
+    }
+
+    /// The tabs of `project`'s actions, as an edit of its actions changed them.
+    pub fn change_action_tabs(&mut self, changes: &[ActionTabChange], project: &Path) {
+        for change in changes {
+            match change {
+                ActionTabChange::LetGo(name) => self.let_go_of_action_tabs(name, project),
+                ActionTabChange::Renamed { from, to } => {
+                    self.rename_action_tabs(from, to, project);
+                }
+            }
+        }
+    }
+
+    fn let_go_of_action_tabs(&mut self, name: &str, project: &Path) {
+        for session in self.action_sessions_mut(name, project) {
+            session.action_name = None;
+        }
+    }
+
+    /// One name has one tab in a worktree, so where there is one of the new
+    /// name already, the renamed action's is no action's.
+    fn rename_action_tabs(&mut self, old: &str, new: &str, project: &Path) {
+        let holding_new: HashSet<WorktreeId> = self
+            .action_sessions_mut(new, project)
+            .map(|it| it.worktree_id.clone())
+            .collect();
+        for session in self.action_sessions_mut(old, project) {
+            if holding_new.contains(&session.worktree_id) {
+                session.action_name = None;
+            } else {
+                session.action_name = Some(new.to_owned());
+                new.clone_into(&mut session.title);
+            }
+        }
+    }
+
+    fn action_sessions_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+        project: &'a Path,
+    ) -> impl Iterator<Item = &'a mut TerminalSession> {
+        let Workspace {
+            sessions,
+            worktrees,
+            ..
+        } = &mut self.workspace;
+        sessions.iter_mut().filter(move |session| {
+            let is_in_project =
+                |it: &Worktree| *it.id() == session.worktree_id && it.project_id == project;
+            session.action_name.as_deref() == Some(name) && worktrees.iter().any(is_in_project)
+        })
     }
 
     /// Opens a file of the worktree last in its focused group, or turns to

@@ -2,6 +2,9 @@
 
 use gpui::{App, PromptButton, PromptLevel, Window};
 
+use crate::alert_words::AlertWords;
+use crate::presentations::PresentationKind;
+use crate::prompts::{Prompt, raise};
 use crate::words::t;
 
 /// Ends once the alert is put away; a caller with nothing to wait for drops it.
@@ -31,9 +34,17 @@ fn tell_at(
     window: &mut Window,
     cx: &mut App,
 ) -> impl Future<Output = ()> + use<> {
-    let ok = PromptButton::Ok(t!("action-ok").into());
-    let answer = window.prompt(level, title, Some(message), &[ok], cx);
+    let alert = Prompt {
+        kind: PresentationKind::Alert,
+        level,
+        words: AlertWords {
+            title: title.to_owned(),
+            message: message.to_owned(),
+        },
+        buttons: vec![PromptButton::Ok(t!("action-ok").into())],
+    };
+    let (_, answer) = raise(alert, window, cx);
     async move {
-        let _answered_or_closed = answer.await;
+        let _answered_or_taken_down = answer.await;
     }
 }

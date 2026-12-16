@@ -79,15 +79,15 @@ pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellSt
         .map(|word| any_shell_quoted(word))
         .collect::<Vec<_>>()
         .join(" ");
-    let (program, flags) = command_line_invocation(shell);
     // A newline, not `; `: a line ending in `&` or a comment would swallow the hand-over.
-    let line = format!(
-        "{}{command_line}\n{}",
-        leading_path_line(&program, flags),
-        hand_over(start)
-    );
+    through_login_shell(&format!("{command_line}\n{}", hand_over(start)), shell)
+}
+
+/// `line` read by `shell`, for the PATH the user's own startup files give it.
+pub(super) fn through_login_shell(line: &str, shell: &Path) -> ShellStart {
+    let (program, flags) = command_line_invocation(shell);
     let mut arguments: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
-    arguments.push(line);
+    arguments.push(format!("{}{line}", leading_path_line(&program, flags)));
     ShellStart {
         argument_zero: program.clone().into_os_string(),
         program,
@@ -118,7 +118,7 @@ pub(crate) fn command_line_invocation(shell: &Path) -> (PathBuf, &'static [&'sta
 }
 
 /// Through `env`, since csh and tcsh take no `VAR=value` before a command.
-fn hand_over(start: &ShellStart) -> String {
+pub(super) fn hand_over(start: &ShellStart) -> String {
     let mut words = vec!["exec".to_owned()];
     if !start.environment.is_empty() {
         words.push("env".to_owned());

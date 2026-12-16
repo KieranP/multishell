@@ -5,9 +5,12 @@ pub(crate) mod chip;
 pub(crate) mod count_badge;
 pub(crate) mod line_label;
 pub(crate) mod review_groups;
+mod review_handoff;
+pub(crate) use review_handoff::review_offer;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -43,6 +46,10 @@ pub(crate) struct ReviewComments {
     worktrees_read: HashSet<WorktreeId>,
     /// The comment last clicked on each worktree's Review page.
     selected_by_worktree: HashMap<WorktreeId, ReviewCommentId>,
+    /// Alive while the worktree's comments are on their way to an agent.
+    sends_under_way: HashMap<WorktreeId, Weak<SendUnderWay>>,
+    /// Each worktree's last Send, until another comment is written.
+    receipts: HashMap<WorktreeId, SendReceipt>,
     /// Stops repeat alerts until a save lands. Apart from the state file's, so
     /// one file's success cannot reopen the other's alert.
     has_reported_save_failure: bool,
@@ -57,6 +64,8 @@ impl ReviewComments {
             by_worktree: HashMap::new(),
             worktrees_read: HashSet::new(),
             selected_by_worktree: HashMap::new(),
+            sends_under_way: HashMap::new(),
+            receipts: HashMap::new(),
             has_reported_save_failure: false,
         }
     }
@@ -123,6 +132,7 @@ impl ReviewComments {
     fn forget_shown(&mut self, worktree: &WorktreeId) {
         self.worktrees_read.remove(worktree);
         self.selected_by_worktree.remove(worktree);
+        self.receipts.remove(worktree);
     }
 
     /// What to alert: the first failure since a save last landed.
@@ -253,6 +263,60 @@ pub(crate) fn clear_sent_comments(worktree: &WorktreeId, cx: &mut App) {
     });
 }
 
+struct SendReceipt {
+    count: usize,
+    agent_name: String,
+}
+
+fn receipt_of<'a>(worktree: &WorktreeId, cx: &'a App) -> Option<&'a SendReceipt> {
+    cx.try_global::<ReviewComments>()?.receipts.get(worktree)
+}
+
+/// Held for as long as a Send takes, so a second one sends nothing twice.
+struct SendUnderWay;
+
+/// `None` while an earlier Send of the worktree's comments is under way.
+fn begin_sending(worktree: &WorktreeId, cx: &mut App) -> Option<Rc<SendUnderWay>> {
+    let reviews = cx.try_global::<ReviewComments>()?;
+    let earlier = reviews.sends_under_way.get(worktree);
+    if earlier.is_some_and(|it| it.strong_count() > 0) {
+        return None;
+    }
+    let under_way = Rc::new(SendUnderWay);
+    let reviews = cx.global_mut::<ReviewComments>();
+    let held = Rc::downgrade(&under_way);
+    reviews.sends_under_way.insert(worktree.clone(), held);
+    Some(under_way)
+}
+
+/// One edited while its note was being written stays waiting: the agent was
+/// told its earlier text.
+fn mark_sent(
+    sent: &[ReviewComment],
+    worktree: &WorktreeId,
+    agent_name: &str,
+    at: SystemTime,
+    cx: &mut App,
+) {
+    change_comments(worktree, cx, |comments| {
+        for comment in comments {
+            let told = sent.iter().find(|it| it.id == comment.id);
+            if told.is_some_and(|it| it.text() == comment.text()) {
+                comment.mark_sent(agent_name, at);
+            }
+        }
+    });
+    let is_listed = saved_workspace(cx).is_some_and(|it| it.worktree(worktree).is_some());
+    if is_listed && cx.has_global::<ReviewComments>() {
+        let receipt = SendReceipt {
+            count: sent.len(),
+            agent_name: agent_name.to_owned(),
+        };
+        let reviews = cx.global_mut::<ReviewComments>();
+        reviews.receipts.insert(worktree.clone(), receipt);
+    }
+}
+
 /// Written off the main thread at once, a comment being rarer than a keystroke;
 /// the file's ticket keeps the writes in order. `false` where nothing changed,
 /// as for a worktree no longer listed.
@@ -272,7 +336,13 @@ pub(crate) fn change_comments(
     if comments == before {
         return false;
     }
+    let is_one_new = comments
+        .iter()
+        .any(|comment| before.iter().all(|it| it.id != comment.id));
     let reviews = cx.global_mut::<ReviewComments>();
+    if is_one_new {
+        reviews.receipts.remove(worktree);
+    }
     let directory = &reviews.directory;
     let review = reviews
         .by_worktree

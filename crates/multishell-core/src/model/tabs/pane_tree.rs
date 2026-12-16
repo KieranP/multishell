@@ -113,6 +113,26 @@ impl PaneNode {
         }
     }
 
+    /// The same tree with `replacement` in `target`'s place.
+    pub fn replacing(&self, target: SessionId, replacement: SessionId) -> PaneNode {
+        match self {
+            PaneNode::Terminal(id) if *id == target => PaneNode::Terminal(replacement),
+            PaneNode::Terminal(_) => self.clone(),
+            PaneNode::Split {
+                axis,
+                children,
+                weights,
+            } => PaneNode::Split {
+                axis: *axis,
+                children: children
+                    .iter()
+                    .map(|child| child.replacing(target, replacement))
+                    .collect(),
+                weights: weights.clone(),
+            },
+        }
+    }
+
     /// The split at `path`, each step a child's index from this node down;
     /// `None` where a pane or nothing is.
     pub fn split_at(&self, path: &[usize]) -> Option<(SplitAxis, &[PaneNode])> {

@@ -129,6 +129,13 @@ pub(crate) fn terminal_not_started(reason: &str) -> AlertWords {
     )
 }
 
+pub(crate) fn note_not_written(error: &impl std::fmt::Display) -> AlertWords {
+    AlertWords::new(
+        t!("error-something-went-wrong"),
+        t!("error-note-not-written-message", reason = error.to_string()),
+    )
+}
+
 pub(crate) fn no_agent_chosen() -> AlertWords {
     AlertWords::new(t!("error-no-agent-title"), t!("error-no-agent-message"))
 }

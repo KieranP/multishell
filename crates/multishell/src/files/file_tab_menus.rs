@@ -10,7 +10,7 @@ use super::file_tab_view::{
     CHANGE_SCOPES, FILE_TAB_LAYOUTS, change_scope_name, chosen_change_scope, chosen_layout,
     layout_name,
 };
-use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, check_mark, dismissing};
+use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, dismissing};
 use crate::file_actions::file_menu_items;
 use crate::metrics::Metrics;
 use crate::theme::Theme;
@@ -104,7 +104,6 @@ fn view_menu_items(
     mark_size: f32,
     cx: &Context<FileTab>,
 ) -> Vec<ContextMenuItem> {
-    let check = |is_chosen| check_mark(is_chosen, mark_size, mark_color);
     view_menu_entries(
         offered.change_scope.then(|| chosen_change_scope(cx)),
         offered.layout.then(|| chosen_layout(cx)),
@@ -124,7 +123,7 @@ fn view_menu_items(
                 cx.notify();
             }),
         )
-        .with_mark(check(is_chosen)),
+        .with_check(is_chosen, mark_size, mark_color),
         ViewMenuEntry::Layout { layout, is_chosen } => ContextMenuItem::new(
             layout_name(layout),
             cx.listener(move |view, _, _, cx| {
@@ -133,7 +132,7 @@ fn view_menu_items(
                 cx.notify();
             }),
         )
-        .with_mark(check(is_chosen)),
+        .with_check(is_chosen, mark_size, mark_color),
     })
     .collect()
 }

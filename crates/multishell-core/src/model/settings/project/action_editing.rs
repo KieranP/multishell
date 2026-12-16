@@ -27,11 +27,34 @@ impl FileActions<'_> {
     }
 }
 
+/// What an edit does to the open tabs of a name, which go where its keys do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionTabChange {
+    /// No action has the name any more, or the next given it takes them over.
+    LetGo(String),
+    Renamed {
+        from: String,
+        to: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenamedAction {
+    /// As stored, trimmed.
+    pub name: String,
+    pub tab_changes: Vec<ActionTabChange>,
+}
+
 impl ProjectSettings {
-    /// The name stored, trimmed; `None` for a blank one or one another own
-    /// action has, which changes nothing. The row's keys go with it, unless a
-    /// trusted file's action of the old name runs by them, or one might.
-    pub fn rename_action(&mut self, row: Uuid, name: &str, file: FileActions) -> Option<String> {
+    /// `None` for a blank name or one another own action has, which changes
+    /// nothing. The row's keys and tabs go with it, unless a trusted file's
+    /// action of the old name runs by them, or one might.
+    pub fn rename_action(
+        &mut self,
+        row: Uuid,
+        name: &str,
+        file: FileActions,
+    ) -> Option<RenamedAction> {
         let name = trimmed_of_all_whitespace_or_none(name)?.to_owned();
         let is_taken = self
             .actions
@@ -42,10 +65,12 @@ impl ProjectSettings {
         }
         let action = self.actions.iter_mut().find(|it| it.row == row)?;
         let old = std::mem::replace(&mut action.name, name.clone());
+        let mut tab_changes = Vec::new();
         if old != name {
-            // Keys under a name no action has were left by a dropped row.
+            // Keys and tabs under a name no action has were left by a dropped row.
             if !file.may_have(&name) {
                 self.action_shortcuts.set(None, &name);
+                tab_changes.push(ActionTabChange::LetGo(name.clone()));
             }
             let stays_with_file = match file {
                 FileActions::Known(Some(shared)) => {
@@ -56,21 +81,27 @@ impl ProjectSettings {
             };
             if !stays_with_file {
                 self.action_shortcuts.rename(&old, &name);
+                tab_changes.push(ActionTabChange::Renamed {
+                    from: old,
+                    to: name.clone(),
+                });
             }
         }
-        Some(name)
+        Some(RenamedAction { name, tab_changes })
     }
 
     /// Its keys go too, or a new action given its name would take them; they
     /// stay where the file's action of that name is left to hold them.
-    pub fn remove_action(&mut self, row: Uuid, file: FileActions) {
+    pub fn remove_action(&mut self, row: Uuid, file: FileActions) -> Vec<ActionTabChange> {
         let Some(index) = self.actions.iter().position(|it| it.row == row) else {
-            return;
+            return Vec::new();
         };
         let removed = self.actions.remove(index);
         if removed.has_name() && !file.may_have(&removed.name) {
             self.action_shortcuts.set(None, &removed.name);
+            return vec![ActionTabChange::LetGo(removed.name)];
         }
+        Vec::new()
     }
 
     /// The page's order is the play menu's and, on export, the file's. A
@@ -126,14 +157,26 @@ mod tests {
 
         assert_eq!(
             settings.rename_action(serve, "Start Server", NO_FILE),
-            Some("Start Server".to_owned())
+            Some(RenamedAction {
+                name: "Start Server".to_owned(),
+                tab_changes: vec![
+                    ActionTabChange::LetGo("Start Server".to_owned()),
+                    ActionTabChange::Renamed {
+                        from: "Serve".to_owned(),
+                        to: "Start Server".to_owned(),
+                    },
+                ],
+            })
         );
         assert_eq!(
             settings.action_shortcuts.keys("Start Server"),
             Some(control_option('s'))
         );
 
-        settings.remove_action(serve, NO_FILE);
+        assert_eq!(
+            settings.remove_action(serve, NO_FILE),
+            [ActionTabChange::LetGo("Start Server".to_owned())]
+        );
         assert!(settings.actions.is_empty());
         assert!(settings.action_shortcuts.is_empty());
     }
@@ -172,7 +215,7 @@ mod tests {
 
         let stored = settings.rename_action(row(&settings, 0), " Start Server ", NO_FILE);
 
-        assert_eq!(stored, Some("Start Server".to_owned()));
+        assert_eq!(stored.unwrap().name, "Start Server");
         let reloaded: ProjectSettings =
             serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
         assert_eq!(reloaded.actions[0].name, "Start Server");
@@ -292,8 +335,14 @@ mod tests {
         trusting.record_trust_decision(file.digest().unwrap(), true);
         let mut removing = trusting.clone();
 
-        trusting.rename_action(row(&trusting, 0), "Start", known);
-        removing.remove_action(row(&removing, 0), known);
+        let renamed = trusting.rename_action(row(&trusting, 0), "Start", known);
+        let let_go = removing.remove_action(row(&removing, 0), known);
+
+        assert_eq!(
+            renamed.unwrap().tab_changes,
+            [ActionTabChange::LetGo("Start".to_owned())]
+        );
+        assert_eq!(let_go, []);
 
         assert_eq!(trusting.action_shortcuts.keys("Serve"), keys);
         assert_eq!(trusting.action_shortcuts.keys("Start"), None);
@@ -306,11 +355,13 @@ mod tests {
         let mut settings = settings(&["Start"]);
         settings.action_shortcuts.set(keys, "Serve");
 
-        settings.rename_action(row(&settings, 0), "Serve", FileActions::Unknown);
+        let renamed = settings.rename_action(row(&settings, 0), "Serve", FileActions::Unknown);
+        assert_eq!(renamed.unwrap().tab_changes, []);
         assert_eq!(settings.action_shortcuts.keys("Serve"), keys);
         settings.rename_action(row(&settings, 0), "Start", FileActions::Unknown);
         assert_eq!(settings.action_shortcuts.keys("Start"), None);
-        settings.remove_action(row(&settings, 0), FileActions::Unknown);
+        let let_go = settings.remove_action(row(&settings, 0), FileActions::Unknown);
+        assert_eq!(let_go, []);
 
         assert_eq!(settings.action_shortcuts.keys("Serve"), keys);
     }

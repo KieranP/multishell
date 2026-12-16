@@ -60,9 +60,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   to a 1000 pt path and then a narrower window left the tabs 50 pt. Both widths
   are solved together so the layout and `multishell window` agree.
 - **A click on a row's git badge opens the panel on Changes under Modified**,
-  its filter cleared, what the badge counts. The badge is a button of its own
-  to a screen reader, named Show Modified Files, as GPUI has no named actions
-  on a row.
+  its filter cleared, what the badge counts. A screen reader finds the same
+  under every worktree, badge or none (appearance/screen-reader.md).
 - **Copy Path copies the absolute path**, as the worktree's own does. A row's
   menu offers Open in Editor and Reveal in Finder, both on this machine only, as
   no app here can open a remote host's path, and Copy Path.

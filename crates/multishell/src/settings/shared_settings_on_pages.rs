@@ -228,7 +228,7 @@ fn a_files_action_takes_keys_by_its_name_until_an_own_one_of_that_name_has_them(
     let keys: &'static str = format!("action-keys-{row}").leak();
 
     page.click(keys);
-    page.cx.simulate_keystrokes("ctrl-alt-s");
+    page.cx.simulate_keystrokes("ctrl-alt-m");
     let held = page.own().action_shortcuts.keys("Serve");
     assert!(held.is_some());
 

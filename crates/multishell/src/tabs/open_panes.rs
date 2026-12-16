@@ -16,7 +16,9 @@ use multishell_daemon::{SessionState, SessionSummary};
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
 use crate::alert_words::AlertWords;
-use crate::terminal::{KeybindAction, ShellHome, TerminalPane, TerminalPaneEvent};
+use crate::handoff::handoff_state::note_pane_focused;
+use crate::project_actions;
+use crate::terminal::{KeybindAction, RunFirst, ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
 use crate::workspace::{alert_until_answered, ask_before_pasting};
 use crate::workspace_state::{change, change_if_changed};
@@ -137,6 +139,7 @@ impl OpenPanes {
     ) {
         let before = self.panes.len();
         self.panes.retain(|id, _| saved.contains(id));
+        project_actions::forget_sessions_but(saved, cx);
         let changed = self.panes.len() != before || !launches.is_empty();
         for PaneLaunch {
             id,
@@ -155,8 +158,15 @@ impl OpenPanes {
             if let Some(name) = missing_agent {
                 agent_launch::alert_missing_agent(&name, window, cx);
             }
-            let command = agent_command.or(command);
-            let pane = cx.new(|cx| TerminalPane::new(id.uuid(), home, command, agent, window, cx));
+            let run_first = if let Some(action) = project_actions::take_pending_start(id, cx) {
+                home.environment.extend(action.environment);
+                RunFirst::Action(action.script)
+            } else {
+                let command = agent_command.or(command);
+                command.map_or(RunFirst::Nothing, RunFirst::Command)
+            };
+            let pane =
+                cx.new(|cx| TerminalPane::new(id.uuid(), home, run_first, agent, window, cx));
             let own_window = window.window_handle();
             // `subscribe_in` would hold the window an alert has to open in.
             let events = cx.subscribe(&pane, move |panes, pane, event, cx| match event {
@@ -175,6 +185,7 @@ impl OpenPanes {
                 }
                 TerminalPaneEvent::Focused => {
                     change_if_changed(cx, |store| store.focus_session(id));
+                    note_pane_focused(id, cx);
                 }
                 TerminalPaneEvent::Changed(summary) => {
                     if let Some(conversation) = &summary.conversation {
@@ -182,6 +193,7 @@ impl OpenPanes {
                             store.set_agent_conversation(id, conversation)
                         });
                     }
+                    project_actions::hear_run(id, summary.action_run, cx);
                     agents::hear_summary(id, summary, cx);
                     cx.notify();
                 }

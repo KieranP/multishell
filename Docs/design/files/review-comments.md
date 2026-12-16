@@ -29,6 +29,8 @@ panel's Review page (issue #6). Newest at the bottom.
   drops directory and pastes a mention of it into the agent's prompt: Claude
   Code folds a long paste to a placeholder. Code in the file is indented, not
   fenced, so a quoted line holding a fence cannot end the block.
+- **A comment edited while its file is being written stays waiting**: the agent
+  was told its earlier text.
 - **The mention lands where the cursor is and Return is the user's**, as a
   drop's does, so a half-typed prompt keeps its text. Clearing the line was
   rejected. A working agent can still be picked: the paste waits in its input
@@ -152,9 +154,9 @@ panel's Review page (issue #6). Newest at the bottom.
   Comments change on an action or a read that moved one, never per keystroke.
 - **A live resize re-measures each card** at every new width. Unmeasured; a file
   holds few cards.
-- **A Review Send that sends nothing says nothing**, where the PR and CI pages
-  say why over their foot. It happens only when the pane closes between the
-  picker drawing and the click, and the comments stay pending.
+- **A Review Send that sends nothing says why over its foot**, as the PR and CI
+  pages do: an agent on another host can be away for as long as the network is.
+  The comments stay pending.
 - **Placing cards walks the tab's rows on each update**, but only for a file
   with comments; any other tab returns before the walk.
 - **Launch tries each worktree's review file**, one failed open where none
