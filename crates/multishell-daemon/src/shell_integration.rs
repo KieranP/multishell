@@ -2,10 +2,12 @@
 //! its directory and title, and later its reports. Never written into a user's
 //! own files. See Docs/design/terminals/shell-integration.md.
 
+mod action_tab;
 mod launch;
 #[cfg(test)]
 mod script_tests;
 mod scripts;
+mod sh_script;
 
 use std::fs;
 use std::io;
@@ -14,7 +16,9 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
+pub(crate) use action_tab::{ActionTab, action_then_shell};
 pub(crate) use launch::{ShellStart, command_line_invocation, command_then_shell, shell_start};
+pub(crate) use sh_script::{DirectoryInSh, EVAL_SCRIPT_COMMAND, SCRIPT_VARIABLE};
 
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
 const ZSH_FOLDER: &str = "zsh";
@@ -25,6 +29,7 @@ const FISH_INIT: &str = "fish/init.fish";
 /// goes with the daemon; written afresh each start, so a new build's scripts take over.
 pub(crate) struct IntegrationFiles {
     root: IntegrationFolder,
+    helper: String,
 }
 
 /// A temporary folder for a daemon inside the app. A long-lived one names its
@@ -77,13 +82,20 @@ impl IntegrationFiles {
                 IntegrationFolder::Named(folder.to_path_buf())
             }
         };
-        let files = IntegrationFiles { root };
+        let files = IntegrationFiles {
+            root,
+            helper: helper.to_owned(),
+        };
         for (name, text) in scripts::zsh_files(helper) {
             write_creating_folder(&files.zsh_directory().join(name), &text)?;
         }
         write_creating_folder(&files.bash_init(), &scripts::bash_init(helper))?;
         write_creating_folder(&files.fish_init(), &scripts::fish_init(helper))?;
         Ok(files)
+    }
+
+    pub(crate) fn helper(&self) -> Option<&str> {
+        Some(self.helper.as_str()).filter(|it| !it.is_empty())
     }
 
     /// What a zsh session's `ZDOTDIR` names.

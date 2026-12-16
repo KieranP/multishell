@@ -410,6 +410,7 @@ mod tests {
                 arguments: vec!["-c".to_owned(), "read line".to_owned()],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: TerminalSize {

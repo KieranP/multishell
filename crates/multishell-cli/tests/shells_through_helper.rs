@@ -43,6 +43,7 @@ fn launch(shell: &str, home: &Path, pane: Uuid, socket: &Path) -> SessionLaunch 
         pane,
         command: None,
         tab_command: None,
+        action_script: None,
         shell: Some(PathBuf::from(shell)),
         directory: home.to_owned(),
         size: TerminalSize {

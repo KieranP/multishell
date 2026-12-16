@@ -11,20 +11,21 @@ use crate::agents;
 use crate::components::text_field;
 use crate::editor_launch::open_worktree_in_editor;
 use crate::files_panel::{PanelPage, toggle_pane};
+use crate::project_actions::run_action;
 use crate::quitting::request_quit;
 use crate::settings;
 use crate::tabs::TabPosition;
 use crate::theme::theme_or_default;
 use crate::window_requests::apply_theme;
 use crate::workspace::{workspace_window, worktree_in_view};
-use crate::workspace_state::change;
+use crate::workspace_state::{change, saved_workspace};
 
 /// Not from inside an update of the main window, which it reads.
 pub(crate) fn menu_items_now(cx: &mut App) -> Vec<ListedMenuItem> {
     let mut items = listed_items(&facts_now(cx));
     in_front_window(cx, |window, cx| {
         for item in &mut items {
-            if let Some(action) = keyboard_holders_action(item.command) {
+            if let Some(action) = keyboard_holders_action(&item.command) {
                 item.can_act = window.is_action_available(action.as_ref(), cx);
             }
         }
@@ -33,7 +34,7 @@ pub(crate) fn menu_items_now(cx: &mut App) -> Vec<ListedMenuItem> {
 }
 
 /// What an Edit item sends whatever holds the keyboard, which macOS greys it by.
-fn keyboard_holders_action(command: MenuCommand) -> Option<Box<dyn Action>> {
+fn keyboard_holders_action(command: &MenuCommand) -> Option<Box<dyn Action>> {
     let MenuCommand::Shortcut(command) = command else {
         return None;
     };
@@ -57,13 +58,13 @@ fn facts_now(cx: &App) -> MenuFacts {
 
 /// Does nothing where the item is greyed, as its keys are not.
 pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
-    if closes_settings(command) && settings::is_in_front(cx) {
+    if closes_settings(&command) && settings::is_in_front(cx) {
         return settings::close(cx);
     }
-    if !super::facts::can_act(command, &facts_now(cx)) {
+    if !super::facts::can_act(&command, &facts_now(cx)) {
         return;
     }
-    if let Some(action) = keyboard_holders_action(command) {
+    if let Some(action) = keyboard_holders_action(&command) {
         return in_front_window(cx, |window, cx| window.dispatch_action(action, cx));
     }
     match command {
@@ -81,6 +82,12 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
         MenuCommand::HideOtherApps => cx.hide_other_apps(),
         MenuCommand::Minimize => in_front_window(cx, |window, _| window.minimize_window()),
         MenuCommand::Quit => request_quit(cx),
+        MenuCommand::RunAction(action) => {
+            let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+            if let Some(worktree) = selected {
+                run_action(&action.name, &worktree, cx);
+            }
+        }
         MenuCommand::Settings => settings::show_from_menu(cx),
         MenuCommand::ShowAllApps => cx.unhide_other_apps(),
         MenuCommand::Zoom => in_front_window(cx, |window, _| window.zoom_window()),
@@ -100,7 +107,7 @@ pub(super) fn show_tab_at(position: TabPosition, cx: &mut App) {
 }
 
 /// The close keys close the window in front, not a tab behind it.
-fn closes_settings(command: MenuCommand) -> bool {
+fn closes_settings(command: &MenuCommand) -> bool {
     use ShortcutCommand::{ClosePane, CloseTab};
     matches!(command, MenuCommand::Shortcut(ClosePane | CloseTab))
 }

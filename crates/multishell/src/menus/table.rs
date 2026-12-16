@@ -50,7 +50,7 @@ impl ListedMenuItem {
     /// finds and the themes. Docs/design/quick-switcher/lists-and-matching.md.
     pub(crate) fn is_for_switcher(&self) -> bool {
         use ShortcutCommand::*;
-        match self.command {
+        match &self.command {
             MenuCommand::Shortcut(command) => {
                 !self.command.is_for_keyboard_holder()
                     && !matches!(
@@ -65,6 +65,7 @@ impl ListedMenuItem {
             MenuCommand::About
             | MenuCommand::HiddenFiles
             | MenuCommand::Quit
+            | MenuCommand::RunAction(_)
             | MenuCommand::Settings => true,
             MenuCommand::ChooseTheme(_)
             | MenuCommand::FullScreen
@@ -96,9 +97,9 @@ pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
     let item = |command: MenuCommand| {
         MenuEntry::Item(TableItem {
             title: command.title(),
+            can_act: can_act(&command, facts),
+            is_checked: is_checked(&command, facts),
             command,
-            can_act: can_act(command, facts),
-            is_checked: is_checked(command, facts),
         })
     };
     let groups = |section: SettingsSection| -> Vec<Vec<MenuEntry>> {
@@ -166,15 +167,22 @@ pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
         vec![themes],
     ))]);
 
+    let mut terminal_groups = groups(SettingsSection::ShortcutsTerminal);
+    if !facts.actions.is_empty() {
+        let actions = facts.actions.iter().map(|group| {
+            let items = group.iter().cloned();
+            items.map(|it| item(MenuCommand::RunAction(it))).collect()
+        });
+        let actions = menu(t!("menu-actions"), actions.collect());
+        terminal_groups.push(vec![MenuEntry::Submenu(actions)]);
+    }
+
     vec![
         menu(APP_NAME.to_owned(), app_groups),
         menu(t!("menu-file"), groups(SettingsSection::ShortcutsFile)),
         menu(t!("menu-edit"), edit_groups),
         menu(t!("menu-view"), view_groups),
-        menu(
-            t!("menu-terminal"),
-            groups(SettingsSection::ShortcutsTerminal),
-        ),
+        menu(t!("menu-terminal"), terminal_groups),
         menu(
             t!("menu-window"),
             vec![vec![item(MenuCommand::Minimize), item(MenuCommand::Zoom)]],
@@ -214,11 +222,11 @@ fn list_menu(
         match entry {
             MenuEntry::Item(item) => listed.push(ListedMenuItem {
                 path: path.iter().cloned().chain([item.title]).collect(),
-                command: item.command,
                 shortcut: item
                     .command
                     .keys(shortcuts)
                     .map(|keys| keys.label(shortcuts.platform())),
+                command: item.command,
                 can_act: item.can_act,
                 is_checked: item.is_checked,
                 is_in_app_menu,

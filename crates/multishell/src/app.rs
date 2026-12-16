@@ -26,6 +26,7 @@ use crate::menus;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
+use crate::project_actions::OfferedAction;
 use crate::quick_switcher;
 use crate::review_comments;
 use crate::screenshot;
@@ -154,13 +155,17 @@ pub(crate) fn window_keys(
 /// bound both everywhere and in the focused view to the later: the view's own
 /// come last, so a field or a file tab keeps its keys, and a menu command's
 /// come after the tabs' numbers, so one given a number has it.
-pub(crate) fn bind_keys(shortcuts: &ShortcutOverrides, cx: &mut App) {
+pub(crate) fn bind_keys(
+    shortcuts: &ShortcutOverrides,
+    actions: &[Vec<OfferedAction>],
+    cx: &mut App,
+) {
     cx.clear_key_bindings();
     bind_keys_where(None, tabs::show_tab_shortcuts(), cx);
-    bind_keys_where(None, menus::shortcuts(shortcuts), cx);
+    bind_keys_where(None, menus::shortcuts(shortcuts, actions), cx);
     bind_keys_in(
         menus::GREYED_KEY_CONTEXT,
-        menus::greyed_shortcuts(shortcuts),
+        menus::greyed_shortcuts(shortcuts, actions),
         cx,
     );
     bind_keys_in(files::KEY_CONTEXT, files::shortcuts(shortcuts), cx);
@@ -342,7 +347,7 @@ mod tests {
                 .chain(unsafe_paste_sheet::shortcuts())
                 .map(|(keys, _)| keys.to_owned())
                 .chain(files::shortcuts(&defaults).into_iter().map(|it| it.0))
-                .chain(menus::shortcuts(&defaults).into_iter().map(|it| it.0));
+                .chain(menus::shortcuts(&defaults, &[]).into_iter().map(|it| it.0));
             for keys in shortcuts {
                 assert!(
                     Keystroke::parse_with_os(&keys, os).is_ok(),
@@ -359,7 +364,7 @@ mod tests {
             let mut keys: Vec<String> = tabs::show_tab_shortcuts()
                 .into_iter()
                 .map(|(keys, _)| keys.to_owned())
-                .chain(menus::shortcuts(&defaults).into_iter().map(|it| it.0))
+                .chain(menus::shortcuts(&defaults, &[]).into_iter().map(|it| it.0))
                 .collect();
             let count = keys.len();
             keys.sort_unstable();
@@ -374,7 +379,9 @@ mod tests {
         let tab_keys = tabs::show_tab_shortcuts()
             .into_iter()
             .map(|(keys, _)| keys.to_owned());
-        let menu_keys = menus::shortcuts(&linux).into_iter().map(|(keys, _)| keys);
+        let menu_keys = menus::shortcuts(&linux, &[])
+            .into_iter()
+            .map(|(keys, _)| keys);
         for keys in tab_keys.chain(menu_keys) {
             let keystroke = Keystroke::parse_with_os(&keys, OperatingSystem::Linux).unwrap();
             let modifiers = keystroke.modifiers;

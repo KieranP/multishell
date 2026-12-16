@@ -1050,7 +1050,7 @@ pub(super) mod tests {
     fn on_linux_the_find_keys_of_a_pane_step_through_a_file_too(cx: &mut gpui::TestAppContext) {
         let (view, cx) = shown_tab(cx);
         cx.update(|_, cx| {
-            crate::app::bind_keys(&ShortcutOverrides::on(ShortcutPlatform::Linux), cx);
+            crate::app::bind_keys(&ShortcutOverrides::on(ShortcutPlatform::Linux), &[], cx);
         });
         let selected = |cx: &mut gpui::VisualTestContext| {
             let report = view.read_with(cx, |view, _| view.find_bar_report());

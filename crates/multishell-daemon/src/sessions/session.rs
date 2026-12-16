@@ -7,6 +7,7 @@ use std::pin::Pin;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
+use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
@@ -21,11 +22,13 @@ use crate::control::wire_uuid;
 use crate::executable::installed_shell;
 use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
 use crate::protocol::{
-    Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
-    SessionLaunch, SessionSummary, StateNews,
+    ActionRun, Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit,
+    SessionId, SessionLaunch, SessionSummary, StateNews,
 };
 use crate::pty;
-use crate::shell_integration::{IntegrationFiles, ShellStart, command_then_shell, shell_start};
+use crate::shell_integration::{
+    ActionTab, IntegrationFiles, ShellStart, action_then_shell, command_then_shell, shell_start,
+};
 
 /// One read of the pty; larger than a burst's chunk, small enough to stream.
 const READ_CHUNK: usize = 64 * 1024;
@@ -72,11 +75,31 @@ pub(super) struct Session {
     wakes: StateWakes,
     /// The title and directory; the keeper fills in the rest as it is sent.
     summary: SessionSummary,
+    action: Option<ActionProgress>,
     /// Where the subscribers were last told the agent at the prompt runs.
     told_agent_directory: Option<PathBuf>,
     password_prompt: PasswordPrompt,
     /// The clients showing it in the pane they are looked at in.
     seen_by: Vec<ConnectionId>,
+}
+
+/// An action's run; its first end mark is its wrapper's, the shell after it
+/// marking only its own commands.
+#[derive(Clone, Copy)]
+enum ActionProgress {
+    Running { since: Instant },
+    Ended,
+}
+
+impl ActionProgress {
+    fn at(self, now: Instant) -> ActionRun {
+        match self {
+            ActionProgress::Running { since } => ActionRun::Running {
+                age: now.saturating_duration_since(since),
+            },
+            ActionProgress::Ended => ActionRun::Ended,
+        }
+    }
 }
 
 impl Session {
@@ -148,6 +171,12 @@ impl Session {
             keeper: StateKeeper::new(launch.agent.clone()),
             wakes: StateWakes::default(),
             summary: SessionSummary::default(),
+            action: launch
+                .action_script
+                .as_ref()
+                .map(|_| ActionProgress::Running {
+                    since: Instant::now(),
+                }),
             told_agent_directory: None,
             password_prompt: PasswordPrompt::default(),
             seen_by: Vec::new(),
@@ -431,6 +460,9 @@ impl Session {
             ScreenEvent::CommandStarted => self.keeper.note_command_started(now),
             ScreenEvent::CommandFinished(exit_code) => {
                 self.keeper.note_command_finished(exit_code, now);
+                if let Some(action) = &mut self.action {
+                    *action = ActionProgress::Ended;
+                }
             }
             ScreenEvent::ProgramStatus(status) => {
                 let pid = self.foreground_pid();
@@ -522,6 +554,7 @@ impl Session {
     fn summary_at(&self, now: Instant) -> SessionSummary {
         let mut summary = self.summary.clone();
         self.keeper.fill(&mut summary, now);
+        summary.action_run = self.action.map(|action| action.at(now));
         summary
     }
 
@@ -625,6 +658,16 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
     let shell = installed_shell(launch.shell.as_deref(), &login_shell);
     let zdotdir = variable("ZDOTDIR", &launch.environment);
     let start = shell_start(shell, integration, zdotdir.as_deref());
+    if let Some(script) = &launch.action_script {
+        let port = WorktreePlaceholder::Port.variable();
+        let action = ActionTab {
+            script,
+            directory: &launch.directory,
+            helper: integration.and_then(IntegrationFiles::helper),
+            has_port: launch.environment.iter().any(|(name, _)| name == port),
+        };
+        return action_then_shell(&action, &login_shell, &start);
+    }
     match &launch.tab_command {
         Some(words) if !words.is_empty() => command_then_shell(words, &login_shell, &start),
         _ => start,
@@ -759,6 +802,7 @@ mod tests {
             pane: uuid::Uuid::new_v4(),
             command: None,
             tab_command,
+            action_script: None,
             shell: Some(shell.to_path_buf()),
             directory: PathBuf::from("/"),
             size: crate::protocol::TerminalSize {

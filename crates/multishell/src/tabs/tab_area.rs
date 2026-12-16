@@ -258,9 +258,7 @@ impl TabArea {
     }
 
     fn pane_title(&self, tab: &TerminalTab, pane: SessionId, cx: &App) -> String {
-        let saved = saved_workspace(cx)
-            .and_then(|workspace| workspace.session(pane))
-            .map(|session| session.title.as_str());
+        let saved = saved_workspace(cx).and_then(|workspace| workspace.session(pane));
         pane_title(tab, saved, self.panes.read(cx).summary(pane, cx))
     }
 

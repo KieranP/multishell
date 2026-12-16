@@ -4,6 +4,7 @@ pub(crate) use file_opening::{
 };
 mod header_buttons;
 mod no_selection_placeholder;
+mod play_button;
 #[cfg(test)]
 pub(crate) mod tests;
 mod worktree_header;
@@ -66,6 +67,8 @@ use crate::worktrees::{
     shown_creation, stage_of, stage_view, tabs_by_worktree,
 };
 use header_buttons::header_buttons_width;
+#[cfg(test)]
+pub(crate) use play_button::PLAY_BUTTON;
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
 
@@ -99,6 +102,7 @@ pub(crate) struct Workspace {
     board: Entity<AgentBoardView>,
     /// The worktree whose menu is open under the header's button.
     header_menu: Option<WorktreeId>,
+    play_menu: Option<WorktreeId>,
     /// The selection as last rendered, so a change to it opens a first tab.
     settled_selection: SettledSelection,
     /// The worktree whose area last took the keyboard.
@@ -220,6 +224,7 @@ impl Workspace {
             panes,
             board,
             header_menu: None,
+            play_menu: None,
             settled_selection: SettledSelection::default(),
             focused_worktree: None,
             seen_worktree: None,
@@ -1026,6 +1031,9 @@ impl Render for Workspace {
         menus::follow(self, cx);
         if self.header_menu.as_ref() != worktree_in_view(cx) {
             self.header_menu = None;
+        }
+        if self.play_menu.as_ref() != worktree_in_view(cx) {
+            self.play_menu = None;
         }
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;

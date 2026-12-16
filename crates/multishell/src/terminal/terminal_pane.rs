@@ -53,6 +53,33 @@ const KEY_CONTEXT: &str = "Terminal";
 pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
+/// What the pane's shell runs before the user has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RunFirst {
+    #[default]
+    Nothing,
+    /// Words, as `tabs open -- COMMAND` asks.
+    Command(Vec<String>),
+    /// A project action's sh script.
+    Action(String),
+}
+
+impl RunFirst {
+    fn command(&self) -> Option<Vec<String>> {
+        match self {
+            RunFirst::Command(words) => Some(words.clone()),
+            RunFirst::Nothing | RunFirst::Action(_) => None,
+        }
+    }
+
+    fn action_script(&self) -> Option<String> {
+        match self {
+            RunFirst::Action(script) => Some(script.clone()),
+            RunFirst::Nothing | RunFirst::Command(_) => None,
+        }
+    }
+}
+
 pub(crate) enum TerminalPaneEvent {
     /// Its host could not start its program, in the host's words.
     CouldNotStart(AlertWords),
@@ -76,9 +103,8 @@ pub(crate) struct TerminalPane {
     /// What the helper and the session's hooks name the pane by.
     id: Uuid,
     home: ShellHome,
-    /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
-    command: Option<Vec<String>>,
-    /// The agent `command` starts, whose conversation the daemon keeps.
+    run_first: RunFirst,
+    /// The agent `run_first` starts, whose conversation the daemon keeps.
     agent: Option<String>,
     session: Option<SessionId>,
     screen: Option<Screen>,
@@ -121,13 +147,20 @@ struct PaneLayout {
 
 impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
 
+#[cfg(test)]
+impl TerminalPane {
+    pub(crate) fn run_first_for_test(&self) -> &RunFirst {
+        &self.run_first
+    }
+}
+
 impl TerminalPane {
     /// The session opens at the first layout, so the shell starts at the
     /// pane's real size rather than redrawing its prompt on a resize.
     pub(crate) fn new(
         id: Uuid,
         home: ShellHome,
-        command: Option<Vec<String>>,
+        run_first: RunFirst,
         agent: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -162,7 +195,7 @@ impl TerminalPane {
             ending: Hosts::pane_end(cx),
             id,
             home,
-            command,
+            run_first,
             agent,
             session: None,
             screen: None,
@@ -346,7 +379,8 @@ impl TerminalPane {
         let launch = SessionLaunch {
             pane: self.id,
             command: None,
-            tab_command: self.command.clone(),
+            tab_command: self.run_first.command(),
+            action_script: self.run_first.action_script(),
             shell: self.home.shell.clone(),
             directory: self.home.directory.clone(),
             size,

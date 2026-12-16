@@ -6,6 +6,7 @@ use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
 use crate::files_panel::PanelPage;
+use crate::project_actions::{OfferedAction, actions_offered_in};
 use crate::theme::every_theme;
 use crate::workspace::{Workspace, worktree_in_view};
 use crate::workspace_state::saved_workspace;
@@ -13,6 +14,8 @@ use crate::workspace_state::saved_workspace;
 /// The default is the window not open yet.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct MenuFacts {
+    /// The selected worktree's in force, as the play menu groups them.
+    pub(crate) actions: Vec<Vec<OfferedAction>>,
     pub(crate) has_project: bool,
     pub(crate) has_worktree_in_view: bool,
     /// A sheet holds the window, so nothing under it acts.
@@ -55,6 +58,10 @@ impl MenuFacts {
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> MenuFacts {
         let saved = saved_workspace(cx);
         MenuFacts {
+            actions: saved
+                .and_then(|it| it.selected_worktree_id.as_ref())
+                .map(|worktree| actions_offered_in(worktree, cx).in_force)
+                .unwrap_or_default(),
             has_project: saved.is_some_and(|it| !it.projects.is_empty()),
             has_worktree_in_view: worktree_in_view(cx).is_some(),
             is_sheet_up: workspace.is_sheet_up(),
@@ -72,10 +79,12 @@ impl MenuFacts {
     }
 }
 
-pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
+pub(super) fn can_act(command: &MenuCommand, facts: &MenuFacts) -> bool {
     use ShortcutCommand::*;
-    let MenuCommand::Shortcut(shortcut) = command else {
-        return true;
+    let shortcut = match command {
+        MenuCommand::Shortcut(shortcut) => shortcut,
+        MenuCommand::RunAction(_) => return !facts.is_sheet_up,
+        _ => return true,
     };
     if command.is_for_keyboard_holder() {
         return true;
@@ -105,7 +114,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
     }
 }
 
-pub(super) fn is_checked(command: MenuCommand, facts: &MenuFacts) -> bool {
+pub(super) fn is_checked(command: &MenuCommand, facts: &MenuFacts) -> bool {
     let page = match command {
         MenuCommand::ChooseTheme(theme) => return facts.theme == Some(theme.id),
         MenuCommand::HiddenFiles => return facts.shows_hidden_files,

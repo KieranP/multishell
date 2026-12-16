@@ -199,7 +199,7 @@ fn pane_title(
 ) -> String {
     raw_pane_title(
         tab,
-        saved.session(pane).map(|session| session.title.as_str()),
+        saved.session(pane),
         panes.and_then(|panes| panes.summary(pane, cx)),
     )
 }

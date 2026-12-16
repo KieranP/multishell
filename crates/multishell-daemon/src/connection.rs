@@ -469,6 +469,7 @@ mod tests {
                 arguments: vec!["-c".to_owned(), r#"yes "$(printf '\033[H')""#.to_owned()],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {
@@ -516,6 +517,7 @@ mod tests {
                 arguments: vec!["-c".to_owned(), "read line".to_owned()],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {
@@ -586,6 +588,7 @@ mod tests {
                 ],
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_owned(),
             size: crate::protocol::TerminalSize {

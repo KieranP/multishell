@@ -34,7 +34,7 @@ pub(super) fn perform_menu_item(path: &[String], cx: &mut App) -> ControlReply {
             ControlReply::refused(ControlRefusal::MenuItemDisabled { path: asked })
         }
         Some(item) => {
-            perform(item.command, cx);
+            perform(item.command.clone(), cx);
             ControlReply::done()
         }
     }

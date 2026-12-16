@@ -124,7 +124,14 @@ impl DrawnPane {
             });
         });
         let window = cx.add_window(|window, cx| {
-            TerminalPane::new(Uuid::new_v4(), ShellHome::default(), None, None, window, cx)
+            TerminalPane::new(
+                Uuid::new_v4(),
+                ShellHome::default(),
+                RunFirst::default(),
+                None,
+                window,
+                cx,
+            )
         });
         cx.run_until_parked();
         DrawnPane {
@@ -190,6 +197,7 @@ impl DaemonSession {
                 arguments: Vec::new(),
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_path_buf(),
             size,

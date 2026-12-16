@@ -652,7 +652,7 @@ capture.sh does.
         Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
-  - [ ] Terminal: Actions, with 21a.
+  - [x] Terminal: Actions, with 21a.
   - [x] Window: Minimize, Zoom and the open windows.
   - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
         and theme items.
@@ -810,18 +810,19 @@ capture.sh does.
 
 - [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
-  - [ ] The detail header's play button, beside the worktree menu.
-  - [ ] The play menu: state and keys per row, a running dot on the button, the
+  - [x] Running one from each, in a tab of its name that its next run takes.
+  - [x] The detail header's play button, beside the worktree menu.
+  - [x] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
-  - [ ] Keys taken from the panes only where the action is in force.
+  - [x] Keys taken from the panes only where the action is in force.
   - [ ] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
 - [ ] 21b. A run's life:
   - [ ] The restart prompt, before replacing a tab still running something.
-  - [ ] The end reported, and a shell taking the tab.
+  - [x] The end reported, and a shell taking the tab.
   - [ ] A rename followed by its open tabs and prompt; a removal letting them
         go.
-  - [ ] Actions from an untrusted file greyed, with Review and Trust….
+  - [x] Actions from an untrusted file greyed, with Review and Trust….
 - [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 

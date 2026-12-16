@@ -30,6 +30,7 @@ fn launch(home: &Path, pane: Uuid, command: Option<LaunchCommand>) -> SessionLau
         pane,
         command,
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.to_owned(),
         size: TerminalSize {

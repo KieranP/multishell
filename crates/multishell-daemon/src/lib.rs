@@ -66,9 +66,9 @@ pub use git_watch::{
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
 pub use protocol::{
-    ClipboardRequest, FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionColors,
-    SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews,
-    TerminalSize, WindowAsk, WorkerSummary,
+    ActionRun, ClipboardRequest, FrameError, HandshakeError, LaunchCommand, RequestFailure,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
+    StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
 };
 pub use remote_host::{
     BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
