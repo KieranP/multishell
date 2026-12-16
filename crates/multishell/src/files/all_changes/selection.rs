@@ -73,7 +73,7 @@ fn landing(items: &[Item], pointed: usize, file: usize) -> Option<Landing> {
         _ if pointed >= own.end => Landing::After(last),
         Some(Item::Row { row, .. }) => Landing::Across(*row),
         Some(Item::Fold { rows, .. }) if rows.end <= last => Landing::Before(rows.end),
-        Some(Item::Header { .. }) => Landing::Before(first),
+        Some(Item::TopGap | Item::Header { .. }) => Landing::Before(first),
         Some(Item::Cards { after_row, .. }) => Landing::After(*after_row),
         _ => Landing::After(last),
     })
@@ -600,7 +600,7 @@ mod tests {
                 )
             })
             .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new()).unified
+        FileRows::build(&lines, false, false).unified
     }
 
     #[test]

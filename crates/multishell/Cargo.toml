@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 base64.workspace = true
+caseless = "0.2"
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
 # Which families are fixed-pitch, which GPUI does not say; usvg links this version already.
@@ -34,6 +35,8 @@ tokio.workspace = true
 # Where a font's underline goes, which GPUI does not say; fontdb links this version already.
 ttf-parser = "0.25"
 unic-langid = "0.9"
+unicode-normalization = "0.1"
+unicode-properties = "0.1"
 unicode-segmentation = "1"
 url = "2.5"
 uuid.workspace = true

@@ -32,7 +32,7 @@ pub(crate) fn next_file_start(items: &[Item], top: usize) -> Option<usize> {
 }
 
 /// The top file's header, held over the rows unless its own sits whole at the
-/// top. `next_header_top` is how far below the list's top the next file starts.
+/// top or under the gap above the first file. `next_header_top` is how far below the list's top the next file starts.
 pub(crate) fn sticky_header(
     items: &[Item],
     top: usize,
@@ -41,8 +41,10 @@ pub(crate) fn sticky_header(
     header_height: f32,
 ) -> Option<StickyHeader> {
     let item = items.get(top)?;
-    if matches!(item, Item::Header { .. }) && offset_in_top <= 0.0 {
-        return None;
+    match item {
+        Item::TopGap => return None,
+        Item::Header { .. } if offset_in_top <= 0.0 => return None,
+        _ => {}
     }
     let pushed_up = next_header_top.map_or(0.0, |next| (header_height - next).max(0.0));
     Some(StickyHeader {
@@ -71,8 +73,10 @@ mod tests {
     }
 
     #[test]
-    fn a_header_whole_at_the_top_holds_no_copy_over_the_rows() {
+    fn a_header_whole_at_the_top_or_under_the_gap_holds_no_copy_over_the_rows() {
         assert_eq!(sticky_header(&two_files(), 0, 0.0, None, HEADER), None);
+        let under_the_gap = [vec![Item::TopGap], two_files()].concat();
+        assert_eq!(sticky_header(&under_the_gap, 0, 4.0, None, HEADER), None);
     }
 
     #[test]

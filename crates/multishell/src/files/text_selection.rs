@@ -312,17 +312,17 @@ pub(crate) fn selected_on_row(
     })
 }
 
-/// What Cmd+F finds of a selection: its text as drawn, which find searches,
-/// less trailing blanks; `None` for a blank one or one over several rows.
+/// What Cmd+F finds of a selection: its text as the file holds it, which find
+/// searches, less trailing blanks; `None` for a blank one or one over several rows.
 pub(crate) fn text_to_find(rows: &[DiffRow], selection: &TextSelection) -> Option<String> {
     let touched = touched_rows(&selection.range, rows.len())?;
     let row = *touched.start();
     if row != *touched.end() {
         return None;
     }
-    let text = rows.get(row)?.text.as_ref();
-    let on_row = selected_on_row(&selection.range, row, text.len())?;
-    let found = text.get(on_row.range)?.trim_end();
+    let drawn = rows.get(row)?;
+    let on_row = selected_on_row(&selection.range, row, drawn.text.len())?;
+    let found = drawn.source_text(on_row.range).trim_end();
     (!found.is_empty()).then(|| found.to_owned())
 }
 

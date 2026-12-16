@@ -3,8 +3,12 @@
 
 use std::ops::Range;
 
+use caseless::Caseless;
 use multishell_core::shared::cycle_direction::CycleDirection;
+use unicode_normalization::UnicodeNormalization;
+use unicode_segmentation::UnicodeSegmentation;
 
+use super::diff_rows::DiffRow;
 use crate::components::find_bar::MatchCount;
 use crate::find::FindBarReport;
 
@@ -37,27 +41,44 @@ pub(crate) fn ranges_of(find_text: &str, text: &str) -> Vec<Range<usize>> {
         let starts = starts_of_occurrences(&folded, &pattern);
         return apart(starts.into_iter().map(|start| start..start + pattern.len()));
     }
-    let pattern: Vec<char> = find_text.chars().map(folded).collect();
-    let characters: Vec<(usize, char)> = text.char_indices().collect();
-    let folded_text: Vec<char> = characters.iter().map(|(_, c)| folded(*c)).collect();
+    let pattern: Vec<char> = folded(find_text).collect();
+    let mut folded_text = Vec::with_capacity(text.len());
+    let mut graphemes: Vec<(usize, usize)> = Vec::new();
+    for (offset, grapheme) in text.grapheme_indices(true) {
+        graphemes.push((folded_text.len(), offset));
+        folded_text.extend(folded(grapheme));
+    }
+    graphemes.push((folded_text.len(), text.len()));
+    // Part of a letter is no match: `e` is not in `é`, however that is written.
+    let offset_at = |index: usize| {
+        let place = graphemes.binary_search_by_key(&index, |(start, _)| *start);
+        place.ok().and_then(|at| graphemes.get(at)).map(|it| it.1)
+    };
     let starts = starts_of_occurrences(&folded_text, &pattern);
-    apart(starts.into_iter().filter_map(|start| {
-        let begin = characters.get(start)?.0;
-        let end = characters
-            .get(start + pattern.len())
-            .map_or(text.len(), |(offset, _)| *offset);
-        Some(begin..end)
-    }))
+    apart(
+        starts
+            .into_iter()
+            .filter_map(|start| Some(offset_at(start)?..offset_at(start + pattern.len())?)),
+    )
 }
 
-/// A character's lowercase where it is one character, as most are; one
-/// lowering to several keeps its own case.
-fn folded(character: char) -> char {
-    let mut lower = character.to_lowercase();
-    match (lower.next(), lower.next()) {
-        (Some(only), None) => only,
-        _ => character,
-    }
+/// Letters that differ only in case, or in how their accents are written, come
+/// out the same, as in the search Foundation gave Swift: `ß` as `ss`.
+fn folded(text: &str) -> impl Iterator<Item = char> {
+    text.nfd().default_case_fold().nfd()
+}
+
+/// The matches of `find_text` in each row.
+pub(crate) fn row_matches(find_text: &str, rows: &[DiffRow]) -> Vec<FindMatch> {
+    rows.iter()
+        .enumerate()
+        .flat_map(|(row, drawn)| {
+            drawn
+                .drawn_ranges(|line| ranges_of(find_text, line))
+                .into_iter()
+                .map(move |range| FindMatch { row, range })
+        })
+        .collect()
 }
 
 /// Each match ending where the next may start, as a text editor's search goes.
@@ -118,22 +139,9 @@ pub(crate) struct FindState {
 impl FindState {
     /// A new find text selects its first match; a re-read keeps the match
     /// nearest the one selected before.
-    pub(crate) fn search<'a>(
-        &mut self,
-        text: &str,
-        rows: impl Iterator<Item = &'a str>,
-        is_new_text: bool,
-    ) {
+    pub(crate) fn search(&mut self, text: &str, rows: &[DiffRow], is_new_text: bool) {
         let previous = self.selected_match().cloned().filter(|_| !is_new_text);
-        let matches = rows
-            .enumerate()
-            .flat_map(|(row, drawn)| {
-                ranges_of(text, drawn)
-                    .into_iter()
-                    .map(move |range| FindMatch { row, range })
-            })
-            .collect();
-        self.take_matches(text, matches, previous.as_ref());
+        self.take_matches(text, row_matches(text, rows), previous.as_ref());
     }
 
     /// Matches found for `text` elsewhere, the one nearest `previous` selected,
@@ -213,7 +221,14 @@ impl FindState {
 
 #[cfg(test)]
 mod tests {
+    use super::super::diff_rows::tests::patched_rows;
     use super::*;
+
+    fn search(find: &mut FindState, text: &str, lines: &[&str], is_new_text: bool) {
+        let unchanged: Vec<String> = lines.iter().map(|line| format!(" {line}")).collect();
+        let unchanged: Vec<&str> = unchanged.iter().map(String::as_str).collect();
+        find.search(text, &patched_rows(&unchanged).unified, is_new_text);
+    }
 
     #[test]
     fn ascii_matches_ignore_case_and_never_overlap() {
@@ -222,9 +237,38 @@ mod tests {
     }
 
     #[test]
-    fn a_text_past_ascii_matches_by_character_in_bytes_of_the_text() {
+    fn a_text_past_ascii_matches_in_bytes_of_the_text() {
         assert_eq!(ranges_of("é", "café É"), [3..5, 6..8]);
-        assert_eq!(ranges_of("straße", "STRASSE straße"), vec![(8..15)]);
+        assert_eq!(ranges_of("straße", "STRASSE straße"), [0..7, 8..15]);
+    }
+
+    #[test]
+    fn a_letter_is_found_however_its_accents_and_case_are_written_as_foundation_finds_it() {
+        let cases: [(&str, &str, &[&str]); 12] = [
+            (
+                "é",
+                "Café cafe\u{301} CAFE\u{301} e",
+                &["é", "e\u{301}", "E\u{301}"],
+            ),
+            ("e\u{301}", "É e", &["É"]),
+            ("e", "cafe\u{301} é e", &["e"]),
+            ("cafe", "cafe\u{301} cafe", &["cafe"]),
+            ("e\u{301}\u{323}", "e\u{323}\u{301}", &["e\u{323}\u{301}"]),
+            ("ss", "Straße STRASSE", &["ß", "SS"]),
+            ("s", "ß S", &["S"]),
+            ("fi", "ﬁ FI", &["ﬁ", "FI"]),
+            ("k", "\u{212A}elvin", &["\u{212A}"]),
+            ("i", "ı İ I", &["I"]),
+            ("σ", "ς Σ", &["ς", "Σ"]),
+            ("가", "\u{1100}\u{1161}", &["\u{1100}\u{1161}"]),
+        ];
+        for (find_text, text, expected) in cases {
+            let found: Vec<&str> = ranges_of(find_text, text)
+                .into_iter()
+                .map(|range| &text[range])
+                .collect();
+            assert_eq!(found, expected, "{find_text} in {text}");
+        }
     }
 
     #[test]
@@ -243,11 +287,11 @@ mod tests {
     #[test]
     fn a_new_find_text_selects_its_first_match_and_a_reread_keeps_the_nearest() {
         let mut find = FindState::default();
-        find.search("x", ["ax", "x", "x"].into_iter(), true);
+        search(&mut find, "x", &["ax", "x", "x"], true);
         find.step(CycleDirection::Next);
         assert_eq!(find.selected_match().map(|it| it.row), Some(1));
 
-        find.search("x", ["x", "", "x", "x"].into_iter(), false);
+        search(&mut find, "x", &["x", "", "x", "x"], false);
 
         assert_eq!(find.selected_match().map(|it| it.row), Some(0));
         assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("1/3"));
@@ -256,7 +300,7 @@ mod tests {
     #[test]
     fn steps_wrap_at_either_end() {
         let mut find = FindState::default();
-        find.search("a", ["a", "a"].into_iter(), true);
+        search(&mut find, "a", &["a", "a"], true);
 
         find.step(CycleDirection::Previous);
         assert_eq!(find.selected, Some(1));
@@ -267,7 +311,7 @@ mod tests {
     #[test]
     fn a_project_search_selects_its_match_else_the_rows_first() {
         let mut find = FindState::default();
-        find.search("ab", ["ab ab", "ab"].into_iter(), true);
+        search(&mut find, "ab", &["ab ab", "ab"], true);
 
         assert!(find.select_at(0, 3));
         assert_eq!(find.selected, Some(1));
@@ -280,7 +324,7 @@ mod tests {
     #[test]
     fn a_bar_over_rows_not_in_hand_reports_its_text_but_no_count() {
         let mut find = FindState::default();
-        find.search("a", ["a", "ba"].into_iter(), true);
+        search(&mut find, "a", &["a", "ba"], true);
         find.step(CycleDirection::Next);
 
         let counted = FindBarReport {
@@ -300,10 +344,10 @@ mod tests {
     #[test]
     fn no_match_counts_as_none_selected() {
         let mut find = FindState::default();
-        find.search("q", ["abc"].into_iter(), true);
+        search(&mut find, "q", &["abc"], true);
 
         assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("-/0"));
-        find.search("", ["abc"].into_iter(), true);
+        search(&mut find, "", &["abc"], true);
         assert_eq!(find.count(), None);
     }
 }

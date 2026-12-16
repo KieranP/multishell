@@ -6,6 +6,7 @@ use gpui::{
 };
 use multishell_core::model::review_comment::{DiffSide, ReviewCommentId};
 use multishell_core::model::settings::FileTabLayout;
+use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::store::ReviewFile;
 
 use super::super::diff_rows::tests::patched_rows;
@@ -517,6 +518,23 @@ fn going_to_a_comment_scrolls_to_its_card_and_to_its_composer_while_edited(
 }
 
 #[gpui::test]
+fn going_to_a_comment_leaves_three_rows_above_the_line_it_quotes_from_either_side(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = long_tab(&[], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(DiffSide::OnDisk, ChangeScope::Modified, 31, "kept", cx);
+    let three_rows_above = -27.0 * row_height(12.0);
+
+    go_to_comment(id, &view, cx);
+    assert_eq!(list_top(&view, cx), three_rows_above);
+
+    draw_far_below(&view, cx);
+    go_to_comment(id, &view, cx);
+    assert_eq!(list_top(&view, cx), three_rows_above);
+}
+
+#[gpui::test]
 fn going_to_a_comment_the_scope_hides_leaves_the_rows_where_they_are(cx: &mut TestAppContext) {
     let (view, cx) = long_tab(&[], cx);
     let _folder = list_the_worktree(cx);
@@ -528,4 +546,21 @@ fn going_to_a_comment_the_scope_hides_leaves_the_rows_where_they_are(cx: &mut Te
 
     assert_eq!(list_top(&view, cx), 0.0);
     assert!(view.read_with(cx, |view, _| view.cards.revealed.is_none()));
+}
+
+#[gpui::test]
+fn the_stepped_changes_box_runs_past_a_card_inside_it_and_not_past_one_below_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = long_tab(&[2, 3], cx);
+    let _folder = list_the_worktree(cx);
+    view.update(cx, |view, cx| view.step_change(CycleDirection::Next, cx));
+
+    for (line, is_past_cards) in [(4, false), (3, true)] {
+        add_comment(DiffSide::OnDisk, ChangeScope::Modified, line, "new", cx);
+        cx.run_until_parked();
+
+        let past_cards = cx.debug_bounds("stepped-box-past-cards");
+        assert_eq!(past_cards.is_some(), is_past_cards, "line {line}");
+    }
 }

@@ -10,6 +10,12 @@ use super::diff_rows::RowKind;
 /// What a step leaves above the change it lands on, so it reads in place.
 pub(crate) const CONTEXT_ROWS_ABOVE_A_CHANGE: usize = 3;
 
+/// Fewer in a view too short for them and the change.
+pub(crate) fn rows_above_a_change(view_height: f32, row_height: f32) -> usize {
+    let rows_in_view = (view_height / row_height) as usize;
+    CONTEXT_ROWS_ABOVE_A_CHANGE.min(rows_in_view.saturating_sub(1))
+}
+
 /// Each run of rows other than context, a split side's padding included, so a
 /// removal is a stop in either layout.
 pub(crate) fn changes(kinds: impl Iterator<Item = RowKind>) -> Vec<Range<usize>> {
@@ -96,14 +102,6 @@ pub(crate) fn refusal_past_the_ends(
     (!is_lit).then_some(BarRefusal::NoChangeThatWay)
 }
 
-/// A step the list has not drawn since: it still sits where the step
-/// scrolled it, its change not laid out, so a step from the top would undo it.
-pub(crate) fn is_step_untaken(stepped: Option<usize>, is_laid_out: bool, top: usize) -> bool {
-    stepped.is_some_and(|stepped| {
-        !is_laid_out && top == stepped.saturating_sub(CONTEXT_ROWS_ABOVE_A_CHANGE)
-    })
-}
-
 /// The rows of the change starting at `start`, which the view boxes.
 pub(crate) fn change_at(changes: &[Range<usize>], start: usize) -> Option<Range<usize>> {
     changes.iter().find(|change| change.start == start).cloned()
@@ -166,12 +164,11 @@ mod tests {
     }
 
     #[test]
-    fn a_step_is_untaken_while_its_change_is_not_laid_out_where_the_step_scrolled() {
-        assert!(is_step_untaken(Some(10), false, 7));
-        assert!(!is_step_untaken(Some(10), true, 7));
-        assert!(!is_step_untaken(Some(10), false, 30));
-        assert!(!is_step_untaken(None, false, 0));
-        assert!(is_step_untaken(Some(1), false, 0));
+    fn a_view_too_short_for_three_rows_and_the_change_keeps_the_rows_it_has_room_for() {
+        assert_eq!(rows_above_a_change(400.0, 17.0), 3);
+        assert_eq!(rows_above_a_change(60.0, 17.0), 2);
+        assert_eq!(rows_above_a_change(10.0, 17.0), 0);
+        assert_eq!(rows_above_a_change(-28.0, 17.0), 0);
     }
 
     #[test]

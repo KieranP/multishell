@@ -3658,6 +3658,7 @@ name = "multishell"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "caseless",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
@@ -3686,6 +3687,8 @@ dependencies = [
  "tokio",
  "ttf-parser",
  "unic-langid",
+ "unicode-normalization",
+ "unicode-properties",
  "unicode-segmentation",
  "url",
  "uuid",

@@ -12,6 +12,7 @@ use gpui::{
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
+use super::change_steps::rows_above_a_change;
 use super::diff_rows::FileRows;
 use super::diff_view::{VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
@@ -47,6 +48,7 @@ struct MeasuredCard {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LaidCard {
     card: CardKey,
+    first_row: usize,
     after_row: usize,
     column: usize,
     /// Below its gap's top.
@@ -68,6 +70,7 @@ fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGap
         };
         laid.push(LaidCard {
             card: placed.placement.card,
+            first_row: placed.placement.first_row,
             after_row,
             column,
             top: *end,
@@ -160,8 +163,9 @@ impl FileTab {
         f32::from(self.list.0.borrow().base_handle.offset().y)
     }
 
-    /// A + on the last row in view opens its card below it, and a click on a
-    /// Review row names one anywhere in the file.
+    /// A + on the last row in view opens its card below it, shown by the least
+    /// scroll. A click on a Review row names a comment anywhere in the file, whose
+    /// lines give way only to a card that would not fit under them.
     fn show_revealed_card(&mut self, row_height: f32) {
         let Some(revealed) = self.cards.revealed else {
             return;
@@ -177,11 +181,21 @@ impl FileTab {
         let top = self.top_of(card, row_height);
         let span = top - CARD_MARGIN..top + card.height + CARD_MARGIN;
         let scrolled = -self.scroll_offset_y();
-        let shown = scroll_showing(span, scrolled, height - 2.0 * VERTICAL_INSET);
+        let from = match card.card {
+            CardKey::Comment(_) => self.offset_under_context_rows(card, height, row_height),
+            CardKey::Composer => scrolled,
+        };
+        let shown = scroll_showing(span, from, height - 2.0 * VERTICAL_INSET);
         self.cards.revealed = None;
         if shown != scrolled {
             self.scroll_rows_to(-shown);
         }
+    }
+
+    /// What puts the first line a card quotes a few rows below the top.
+    fn offset_under_context_rows(&self, card: &LaidCard, view_height: f32, row_height: f32) -> f32 {
+        let slot = self.cards.gaps.slot_of(card.first_row);
+        slot.saturating_sub(rows_above_a_change(view_height, row_height)) as f32 * row_height
     }
 
     pub(super) fn take_keyboard_from_undrawn_composer(&self, window: &mut Window, cx: &mut App) {

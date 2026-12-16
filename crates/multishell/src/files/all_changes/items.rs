@@ -25,6 +25,8 @@ pub(crate) struct FileLayout {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
+    /// Above the first file's box, scrolling away with it.
+    TopGap,
     Header {
         file: usize,
     },
@@ -53,6 +55,7 @@ pub(crate) enum Item {
 impl Item {
     pub(crate) fn file(&self) -> usize {
         match self {
+            Item::TopGap => 0,
             Item::Header { file }
             | Item::Row { file, .. }
             | Item::Cards { file, .. }
@@ -68,6 +71,9 @@ impl Item {
 pub(crate) fn items(files: &[FileLayout]) -> (Vec<Item>, Vec<Range<usize>>) {
     let mut items = Vec::new();
     let mut stops = Vec::new();
+    if !files.is_empty() {
+        items.push(Item::TopGap);
+    }
     for (file, layout) in files.iter().enumerate() {
         if layout.is_unread && !layout.is_collapsed {
             stops.push(items.len()..items.len() + 1);
@@ -132,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_its_header_its_rows_and_folds_then_its_bottom() {
+    fn the_first_file_has_a_gap_above_its_header_its_rows_and_folds_then_its_bottom() {
         let file = rows_layout(
             &[true, false, false, false, false, false],
             vec![Stretch::Shown(0..2), Stretch::Folded(2..6)],
@@ -143,6 +149,7 @@ mod tests {
         assert_eq!(
             items,
             [
+                Item::TopGap,
                 Item::Header { file: 0 },
                 Item::Row { file: 0, row: 0 },
                 Item::Row { file: 0, row: 1 },
@@ -153,7 +160,7 @@ mod tests {
                 Item::Bottom { file: 0 },
             ]
         );
-        assert_eq!(starts(&stops), [1]);
+        assert_eq!(starts(&stops), [2]);
     }
 
     #[test]
@@ -164,9 +171,9 @@ mod tests {
         let (items, stops) = items(&[file]);
 
         let cards = |after_row| Item::Cards { file: 0, after_row };
-        assert_eq!(items[1..4], [row(0), cards(0), row(1)]);
-        assert_eq!(items[4..6], [row(2), cards(2)]);
-        assert_eq!(stops.first(), Some(&(1..4)));
+        assert_eq!(items[2..5], [row(0), cards(0), row(1)]);
+        assert_eq!(items[5..7], [row(2), cards(2)]);
+        assert_eq!(stops.first(), Some(&(2..5)));
     }
 
     fn row(row: usize) -> Item {
@@ -180,7 +187,14 @@ mod tests {
 
         let (items, stops) = items(&[file]);
 
-        assert_eq!(items, [Item::Header { file: 0 }, Item::Bottom { file: 0 }]);
+        assert_eq!(
+            items,
+            [
+                Item::TopGap,
+                Item::Header { file: 0 },
+                Item::Bottom { file: 0 }
+            ]
+        );
         assert!(stops.is_empty());
     }
 
@@ -197,7 +211,7 @@ mod tests {
 
         let (_, stops) = items(&[first, unread]);
 
-        assert_eq!(starts(&stops), [1, 4, 6]);
+        assert_eq!(starts(&stops), [2, 5, 7]);
     }
 
     #[test]
@@ -213,6 +227,6 @@ mod tests {
 
         let (_, stops) = items(&[first, unread]);
 
-        assert_eq!(stops, [1..3, 4..5, 6..7]);
+        assert_eq!(stops, [2..4, 5..6, 7..8]);
     }
 }

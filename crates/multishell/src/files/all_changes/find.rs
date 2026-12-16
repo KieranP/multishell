@@ -3,14 +3,15 @@
 
 use std::sync::Arc;
 
-use gpui::{Context, Entity, Focusable, ListOffset, Window, px};
+use gpui::{Context, Entity, Focusable, Window};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
-use super::super::change_steps::{BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE};
+use super::super::change_steps::BarRefusal;
 use super::super::diff_rows::{DiffRow, FileRows};
-use super::super::find_matches::{FindMatch, FindState, ranges_of};
+use super::super::find_matches::{FindMatch, FindState, row_matches};
 use super::super::text_selection::{SelectedColumn, TextPoint};
 use super::layout_switch::point_across;
+use super::placement::Place;
 use super::{AllChangesTab, Content, Item};
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{FindBarReport, new_find_field, taken_once};
@@ -60,17 +61,6 @@ fn searched_rows(rows: &FileRows, searches_split: bool) -> &[DiffRow] {
         (Some(split), true) => &split.on_disk,
         _ => &rows.unified,
     }
-}
-
-fn row_matches(find_text: &str, rows: &[DiffRow]) -> Vec<FindMatch> {
-    rows.iter()
-        .enumerate()
-        .flat_map(|(row, drawn)| {
-            ranges_of(find_text, &drawn.text)
-                .into_iter()
-                .map(move |range| FindMatch { row, range })
-        })
-        .collect()
 }
 
 /// The tab's matches by item, in list order, from each file's by row: only
@@ -188,25 +178,21 @@ impl AllChangesTab {
         self.file_matches.clear();
         self.find.take_matches(text, Vec::new(), None);
         self.find_again(None);
-        self.reveal_found();
+        self.reveal_found(cx);
         self.select_found_match();
         cx.notify();
     }
 
     pub(crate) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<AllChangesTab>) {
         self.find.step(direction);
-        self.reveal_found();
+        self.reveal_found(cx);
         self.select_found_match();
         cx.notify();
     }
 
-    fn reveal_found(&mut self) {
-        if let Some(row) = self.find.selected_match().map(|found| found.row) {
-            self.note_scrolled();
-            self.list.scroll_to(ListOffset {
-                item_ix: row.saturating_sub(CONTEXT_ROWS_ABOVE_A_CHANGE),
-                offset_in_item: px(0.0),
-            });
+    fn reveal_found(&mut self, cx: &Context<AllChangesTab>) {
+        if let Some(item) = self.find.selected_match().map(|found| found.row) {
+            self.go_to_item(item, Place::ThirdOfTheWayDown, cx);
         }
     }
 
@@ -347,7 +333,7 @@ mod tests {
                 "let new = 1;",
             ),
         ];
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+        FileRows::build(&lines, false, false)
     }
 
     #[test]

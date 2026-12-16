@@ -1,7 +1,4 @@
-use std::ops::Range;
-
 use multishell_daemon::{DiffLine, LineKind};
-use multishell_highlight::Span;
 
 use super::*;
 
@@ -20,12 +17,7 @@ fn edit() -> FileRows {
         line(LineKind::Context, Some(4), Some(3), "tail"),
         line(LineKind::Added, None, Some(4), "end"),
     ];
-    FileRows::build(
-        &lines,
-        true,
-        false,
-        &mut |_: &str, _: Option<&[Range<usize>]>| Vec::<Span>::new(),
-    )
+    FileRows::build(&lines, true, false)
 }
 
 fn place(line: i64, is_committed_line: bool, rows_from_line: f64) -> FileTabScroll {
@@ -105,12 +97,7 @@ fn a_place_past_the_file_lands_on_its_last_row() {
 
 #[test]
 fn a_file_with_no_rows_is_held_at_its_start() {
-    let rows = FileRows::build(
-        &[],
-        true,
-        false,
-        &mut |_: &str, _: Option<&[Range<usize>]>| Vec::<Span>::new(),
-    );
+    let rows = FileRows::build(&[], true, false);
 
     assert_eq!(place_at_row(&rows, false, 0.0, 0.0), place(0, false, 0.0));
     assert_eq!(row_of_place(&rows, false, &place(12, false, 0.0)), 0.0);

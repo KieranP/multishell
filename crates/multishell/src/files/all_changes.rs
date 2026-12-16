@@ -12,6 +12,7 @@ mod items;
 #[cfg(test)]
 mod kept_reading_tests;
 mod layout_switch;
+mod placement;
 mod read_queue;
 mod selection;
 mod text_keys;
@@ -30,17 +31,16 @@ use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{
-    ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder, opens_as_image,
+    ChangesSince, DiffLine, FileContent, FileListingOrder, FileRead, FileReadOrder, opens_as_image,
 };
 
 use super::change_anchor::ChangeAnchor;
 use super::change_steps::{
-    BarRefusal, StepOrigin, change_at, is_step_untaken, refusal_past_the_ends, runs, step,
-    step_origin,
+    BarRefusal, StepOrigin, change_at, refusal_past_the_ends, runs, step, step_origin,
 };
 use super::diff_rows::FileRows;
 use super::file_changes::{FilesChanged, file_changes};
-use super::file_tab::{client_of, highlighted_rows, read_order};
+use super::file_tab::{client_of, coloured_rows, read_order, read_rows};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::notice::Notice;
@@ -63,6 +63,7 @@ use folds::stretches;
 use gutter::FileGutter;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
+use placement::{AwaitedPlace, Place};
 use read_queue::ReadQueue;
 use selection::{FileSelection, file_items};
 use top_file::{StickyHeader, next_file_start, sticky_header};
@@ -142,6 +143,7 @@ impl ChangedFile {
 /// An item's place within its file, which outlives a re-list's renumbering.
 #[derive(Clone, Debug, PartialEq)]
 enum ItemKey {
+    TopGap,
     Header,
     Row(usize),
     Cards(usize),
@@ -155,6 +157,7 @@ struct HeldPlaces {
     top: Option<(String, ItemKey, Pixels)>,
     found: Option<FoundPlace>,
     stepped: Option<(String, ItemKey)>,
+    awaited: Option<((String, ItemKey), Place)>,
 }
 
 /// The file the Changes panel lights moved, or went.
@@ -162,6 +165,7 @@ pub(crate) struct LitFileMoved;
 
 fn key_of(item: &Item) -> ItemKey {
     match item {
+        Item::TopGap => ItemKey::TopGap,
         Item::Header { .. } => ItemKey::Header,
         Item::Row { row, .. } => ItemKey::Row(*row),
         Item::Cards { after_row, .. } => ItemKey::Cards(*after_row),
@@ -206,6 +210,7 @@ pub(crate) struct AllChangesTab {
     /// That change and its file's path while the file's rows are away.
     unread_change: Option<(String, ChangeAnchor)>,
     reveal: Option<String>,
+    awaited_place: Option<AwaitedPlace>,
     /// A Changes click's file, lit until a scroll: one near the end cannot
     /// reach the top.
     lit_by_click: Option<String>,
@@ -274,6 +279,7 @@ impl AllChangesTab {
             stepped: None,
             unread_change: None,
             reveal: None,
+            awaited_place: None,
             lit_by_click: None,
             lit_file: None,
             column_cache: HashMap::new(),
@@ -329,6 +335,7 @@ impl AllChangesTab {
         self.collapsed.remove(path);
         self.reveal = Some(path.to_owned());
         self.revealed_card = None;
+        self.awaited_place = None;
         self.rebuild(cx);
     }
 
@@ -561,13 +568,18 @@ impl AllChangesTab {
             let reading = client.read_file(self.worktree.clone(), path.clone(), order.clone());
             let for_build = path.clone();
             let for_landing = path.clone();
+            let shows_text = self
+                .file_of(&path)
+                .is_some_and(|file| self.file_rows(file).is_some());
             let task = cx.spawn(async move |view, cx| {
                 let read = reading.await;
                 let content = match read {
                     Ok(read) => {
                         let is_file_gone = read.is_file_gone;
                         let built = cx
-                            .background_spawn(async move { content_of(read, &for_build) })
+                            .background_spawn(
+                                async move { content_of(read, &for_build, shows_text) },
+                            )
                             .await;
                         Some((built, is_file_gone))
                     }
@@ -578,8 +590,11 @@ impl AllChangesTab {
                 };
                 let _gone = view.update(cx, |view, cx| {
                     view.reads.remove(&for_landing);
-                    if let Some((content, is_file_gone)) = content {
+                    if let Some(((content, lines_to_colour), is_file_gone)) = content {
                         view.land_read(&for_landing, content, is_file_gone, cx);
+                        if let Some(lines) = lines_to_colour {
+                            view.colour_rows(for_landing, lines, cx);
+                        }
                     }
                     view.pump_reads(cx);
                 });
@@ -609,6 +624,30 @@ impl AllChangesTab {
         self.land_file(path, content, is_file_gone, cx);
     }
 
+    /// As a file tab's: the rows `path`'s box shows, coloured once parsed.
+    fn colour_rows(&self, path: String, lines: Vec<DiffLine>, cx: &Context<AllChangesTab>) {
+        let Some(rows) = self.file_of(&path).and_then(|file| self.file_rows(file)) else {
+            return;
+        };
+        let rows = rows.clone();
+        let (to_colour, of_path) = (rows.as_ref().clone(), path.clone());
+        let colouring =
+            cx.background_spawn(async move { coloured_rows(to_colour, &lines, &of_path) });
+        cx.spawn(async move |view, cx| {
+            let coloured = colouring.await;
+            let _gone = view.update(cx, |view, cx| {
+                let file = view.files.iter_mut().find(|it| it.change.path == path);
+                if let Some(Content::Rows(shown)) = file.map(|file| &mut file.content)
+                    && Arc::ptr_eq(shown, &rows)
+                {
+                    *shown = Arc::new(coloured);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn land_file(
         &mut self,
         path: &str,
@@ -633,7 +672,7 @@ impl AllChangesTab {
             .filter(|_| is_file_gone)
             .and_then(FileRows::kept_once_gone);
         let landed = match last_text.map_or(content, Content::Rows) {
-            Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
+            Content::Rows(_) if held >= ROW_CAP => {
                 Content::Notice(Notice::opening_a_tab(t!("all-changes-past-row-cap")))
             }
             content => content,
@@ -683,6 +722,10 @@ impl AllChangesTab {
             top: place_of(top.item_ix).map(|(path, key)| (path, key, top.offset_in_item)),
             found: self.found_place(),
             stepped: self.stepped.and_then(place_of),
+            awaited: self
+                .awaited_place
+                .as_ref()
+                .and_then(|awaited| Some((place_of(awaited.item)?, awaited.place))),
         }
     }
 
@@ -709,7 +752,7 @@ impl AllChangesTab {
                 let is_folded = matches!(items.get(under), Some(Item::Fold { .. }));
                 under + usize::from(!is_folded)
             }
-            ItemKey::Header | ItemKey::Notice | ItemKey::Bottom => return None,
+            ItemKey::TopGap | ItemKey::Header | ItemKey::Notice | ItemKey::Bottom => return None,
         };
         Some((own.start + at, false))
     }
@@ -750,6 +793,7 @@ impl AllChangesTab {
         self.items = Arc::new(built);
         self.stops = stops;
         self.list.reset(self.items.len());
+        self.awaited_place = None;
         self.note_composer_item(cx);
         if let Some(path) = self.reveal.clone()
             && let Some(header) = self.header_of(&path)
@@ -771,6 +815,11 @@ impl AllChangesTab {
                 item_ix,
                 offset_in_item: if is_own { offset } else { px(0.0) },
             });
+        }
+        if let Some(((path, key), place)) = held.awaited
+            && let Some((item, true)) = self.item_of(&path, &key)
+        {
+            self.go_to_item(item, place, cx);
         }
         self.stepped = held
             .stepped
@@ -799,9 +848,11 @@ impl AllChangesTab {
         }
     }
 
-    /// A scroll the user made: a Changes click's file is lit no longer.
+    /// A scroll the user made: a Changes click's file is lit no longer, nor is
+    /// the list still on its way anywhere.
     pub(super) fn note_scrolled(&mut self) {
         self.lit_by_click = None;
+        self.awaited_place = None;
     }
 
     fn stepped_file(&self) -> Option<&ChangedFile> {
@@ -1004,12 +1055,14 @@ impl AllChangesTab {
         self.rebuild(cx);
     }
 
+    /// A step the list has not drawn since, its change not laid out, so a step
+    /// from the top of the view would undo it.
     fn is_step_untaken(&self) -> bool {
-        let is_laid_out = self
-            .stepped
-            .is_some_and(|stepped| self.list.bounds_for_item(stepped).is_some());
-        let top = self.list.logical_scroll_top().item_ix;
-        is_step_untaken(self.stepped, is_laid_out, top)
+        self.stepped.is_some_and(|stepped| {
+            let awaited = self.awaited_place.as_ref();
+            awaited.is_some_and(|awaited| awaited.item == stepped)
+                && self.list.bounds_for_item(stepped).is_none()
+        })
     }
 
     fn step_origin(&self) -> StepOrigin {
@@ -1069,20 +1122,31 @@ impl AllChangesTab {
         };
         self.stepped = Some(target);
         self.unread_change = None;
-        self.note_scrolled();
-        self.list.scroll_to(ListOffset {
-            item_ix: target.saturating_sub(super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE),
-            offset_in_item: px(0.0),
-        });
+        self.go_to_item(target, Place::UnderContextRows, cx);
         cx.notify();
+    }
+
+    pub(super) fn has_change_to_step_to(&self) -> bool {
+        !self.stops.is_empty()
+    }
+
+    /// What a file's header counts: its rows', or the Changes list's where it
+    /// has none or a change since has outdated them.
+    pub(super) fn line_counts(&self, file: &ChangedFile) -> Option<(usize, usize)> {
+        let path = &file.change.path;
+        let is_outdated = self.read_queue.holds(path) || self.reads.contains_key(path);
+        match &file.content {
+            Content::Rows(rows) if !is_outdated => Some((rows.counts.added, rows.counts.removed)),
+            _ => file.change.lines,
+        }
     }
 
     pub(super) fn counts(&self) -> (usize, usize) {
         self.files
             .iter()
-            .fold((0, 0), |(added, removed), file| match file.change.lines {
-                Some((insertions, deletions)) => (added + insertions, removed + deletions),
-                None => (added, removed),
+            .filter_map(|file| self.line_counts(file))
+            .fold((0, 0), |(added, removed), (insertions, deletions)| {
+                (added + insertions, removed + deletions)
             })
     }
 }
@@ -1111,10 +1175,14 @@ fn image_notice() -> Content {
     Content::Notice(Notice::opening_a_tab(t!("all-changes-image")))
 }
 
-/// A read made into what the file's box shows; `None` where git or the disk
-/// could not answer. Blocking.
-fn content_of(read: FileRead, path: &str) -> Option<Content> {
-    Some(match read.content {
+/// A read made into what the file's box shows, `None` where git or the disk
+/// could not answer, and the lines to colour it from after. Blocking.
+fn content_of(
+    read: FileRead,
+    path: &str,
+    waits_for_colours: bool,
+) -> (Option<Content>, Option<Vec<DiffLine>>) {
+    let content = match read.content {
         FileContent::Text { lines, .. } if lines.is_empty() => {
             Content::Notice(Notice::without_action(t!("all-changes-empty-file")))
         }
@@ -1122,18 +1190,23 @@ fn content_of(read: FileRead, path: &str) -> Option<Content> {
             lines,
             marks_staging,
             has_mode_change,
-        } => Content::Rows(Arc::new(highlighted_rows(
-            &lines,
-            marks_staging,
-            has_mode_change,
-            path,
-        ))),
+        } => {
+            let (rows, lines_to_colour) = read_rows(
+                lines,
+                marks_staging,
+                has_mode_change,
+                path,
+                waits_for_colours,
+            );
+            return (Some(Content::Rows(Arc::new(rows))), lines_to_colour);
+        }
         FileContent::Image { .. } => image_notice(),
         FileContent::Binary { bytes } => Content::Notice(Notice::binary(bytes)),
         FileContent::Missing => Content::Notice(Notice::missing()),
         FileContent::TooLarge { bytes } => Content::Notice(Notice::too_large(bytes)),
-        FileContent::Unreadable => return None,
-    })
+        FileContent::Unreadable => return (None, None),
+    };
+    (Some(content), None)
 }
 
 #[cfg(test)]
@@ -1176,9 +1249,7 @@ mod tests {
     }
 
     fn rows() -> Content {
-        Content::Rows(Arc::new(FileRows::build(&[], false, false, &mut |_, _| {
-            Vec::new()
-        })))
+        Content::Rows(Arc::new(FileRows::build(&[], false, false)))
     }
 
     fn wide_files(count: usize) -> Vec<ChangedFile> {
@@ -1193,9 +1264,7 @@ mod tests {
                 )
             })
             .collect();
-        let rows = Arc::new(FileRows::build(&lines, false, false, &mut |_, _| {
-            Vec::new()
-        }));
+        let rows = Arc::new(FileRows::build(&lines, false, false));
         unread_files(count)
             .into_iter()
             .map(|file| ChangedFile {
@@ -1339,12 +1408,13 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(held_after_scrolling_to(0, &view, cx), None);
+        assert_eq!(held_after_scrolling_to(1, &view, cx), None);
 
-        let over_notice = held_after_scrolling_to(1, &view, cx);
+        let over_notice = held_after_scrolling_to(2, &view, cx);
         assert_eq!(over_notice.map(|held| held.file), Some(0));
         assert!(over_notice.is_some_and(|held| held.takes_clicks()));
 
-        let over_bottom = held_after_scrolling_to(2, &view, cx);
+        let over_bottom = held_after_scrolling_to(3, &view, cx);
         assert_eq!(over_bottom.map(|held| held.file), Some(0));
         assert!(over_bottom.is_some_and(|held| !held.takes_clicks()));
     }
@@ -1363,7 +1433,7 @@ mod tests {
             view.rebuild(cx);
         });
         cx.run_until_parked();
-        held_after_scrolling_to(2, &view, cx);
+        held_after_scrolling_to(3, &view, cx);
         let pushed_top = cx
             .debug_bounds(STICKY_HEADER_SELECTOR)
             .map(|bounds| bounds.top());
@@ -1391,12 +1461,7 @@ mod tests {
                 )
             })
             .collect();
-        Content::Rows(Arc::new(FileRows::build(
-            &lines,
-            false,
-            false,
-            &mut |_, _| Vec::new(),
-        )))
+        Content::Rows(Arc::new(FileRows::build(&lines, false, false)))
     }
 
     fn finding_tab<'a>(
@@ -1486,13 +1551,12 @@ mod tests {
         cx.simulate_keystrokes("cmd-g");
         cx.run_until_parked();
 
-        let (top, selected) = view.read_with(cx, |view, _| {
-            (
-                view.list.logical_scroll_top().item_ix,
-                view.find.selected_match().map(|found| found.row),
-            )
+        view.read_with(cx, |view, _| {
+            let item = view.find.selected_match().unwrap().row;
+            let found = view.list.bounds_for_item(item).unwrap();
+            let shown = view.list.viewport_bounds();
+            assert!(found.top() > shown.top() && found.bottom() < shown.bottom());
         });
-        assert!(selected.is_some_and(|item| item > top && item - top <= 3));
     }
 
     #[gpui::test]
@@ -1909,12 +1973,7 @@ mod tests {
         let added = (1..=count)
             .map(|line| DiffLine::new(LineKind::Added, None, Some(line), &format!("new {line}")));
         let lines: Vec<DiffLine> = removed.chain(added).collect();
-        Content::Rows(Arc::new(FileRows::build(
-            &lines,
-            false,
-            false,
-            &mut |_, _| Vec::new(),
-        )))
+        Content::Rows(Arc::new(FileRows::build(&lines, false, false)))
     }
 
     fn stepped_box(
@@ -2064,6 +2123,77 @@ mod tests {
             view.land_file(&path(1), added_rows(&["c"]), false, cx);
         });
         assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
+    }
+
+    #[gpui::test]
+    fn the_bar_has_its_step_arrows_only_where_there_is_a_change_to_step_to(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![Content::Notice(Notice::binary(3))], cx);
+        assert!(cx.debug_bounds("next-change").is_none());
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["a"]), false, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("next-change").is_some());
+
+        view.update(cx, |view, cx| view.toggle_collapsed(0, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("next-change").is_none());
+    }
+
+    #[gpui::test]
+    fn a_file_read_counts_its_own_rows_until_a_later_change_outdates_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![added_rows(&["a", "b", "c"])], cx);
+        assert_eq!(view.read_with(cx, |view, _| view.counts()), (3, 0));
+
+        view.update(cx, |view, cx| {
+            view.files[0].change.lines = None;
+            view.read_with = Some(reading_order());
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |view, _| view.counts()), (3, 0));
+        assert!(cx.debug_bounds("all-changes-counts 0").is_some());
+
+        land(&[path(0)], &view, cx);
+        assert_eq!(view.read_with(cx, |view, _| view.counts()), (1, 1));
+    }
+
+    #[gpui::test]
+    fn a_file_past_the_row_cap_by_itself_shows_and_the_next_one_read_does_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![Content::Unread, Content::Unread], cx);
+        let over_the_cap = vec![""; ROW_CAP + 1];
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&over_the_cap), false, cx);
+            view.land_file(&path(1), added_rows(&["a"]), false, cx);
+        });
+
+        view.read_with(cx, |view, _| {
+            assert!(matches!(view.files[0].content, Content::Rows(_)));
+            assert!(matches!(view.files[1].content, Content::Notice(_)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_tab_is_found_by_a_tab_and_not_by_the_spaces_it_is_drawn_as(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["\tlet\tx", "    let"]], cx);
+        let found = |text: &str, cx: &mut gpui::VisualTestContext| {
+            view.update_in(cx, |view, window, cx| view.show_find_text(text, window, cx));
+            let drawn = view.read_with(cx, |view, _| view.drawn_matches(0));
+            let (matches, _) = drawn.unwrap();
+            let places = matches.iter().map(|it| (it.row, it.range.clone()));
+            places.collect::<Vec<_>>()
+        };
+
+        assert_eq!(found("\tlet", cx), [(0, 0..7)]);
+        assert_eq!(found("    let", cx), [(1, 0..7)]);
     }
 
     fn refusal_to_step(

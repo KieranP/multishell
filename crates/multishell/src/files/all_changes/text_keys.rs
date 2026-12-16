@@ -21,13 +21,21 @@ use crate::appearance::Appearance;
 const ROWS_UNDER_THE_STICKY_HEADER: usize = 2;
 
 /// The place `distance` above `top`, from each item's own height: the list
-/// counts one it has not laid out as nothing, and so would go past it.
-fn offset_above(top: ListOffset, distance: f32, height_of: impl Fn(usize) -> f32) -> ListOffset {
+/// counts one it has not laid out as nothing, and so would go past it. It
+/// stops under an item of no known height.
+pub(super) fn offset_above(
+    top: ListOffset,
+    distance: f32,
+    height_of: impl Fn(usize) -> Option<f32>,
+) -> ListOffset {
     let mut left = distance - f32::from(top.offset_in_item);
     let mut item_ix = top.item_ix;
-    while left > 0.0 && item_ix > 0 {
-        item_ix -= 1;
-        left -= height_of(item_ix);
+    while left > 0.0
+        && let Some(above) = item_ix.checked_sub(1)
+        && let Some(height) = height_of(above)
+    {
+        item_ix = above;
+        left -= height;
     }
     ListOffset {
         item_ix,
@@ -36,7 +44,7 @@ fn offset_above(top: ListOffset, distance: f32, height_of: impl Fn(usize) -> f32
 }
 
 impl AllChangesTab {
-    fn view_height(&self) -> f32 {
+    pub(super) fn height_under_the_header(&self) -> f32 {
         f32::from(self.list.viewport_bounds().size.height) - HEADER_HEIGHT
     }
 
@@ -54,7 +62,7 @@ impl AllChangesTab {
         let metrics = cx.global::<Appearance>().metrics;
         let distance = match action.stride {
             Stride::Character | Stride::Row => row,
-            Stride::Page => row * rows_per_page(self.view_height(), row) as f32,
+            Stride::Page => row * rows_per_page(self.height_under_the_header(), row) as f32,
             Stride::Whole => f32::INFINITY,
         };
         match (action.direction, action.stride) {
@@ -63,9 +71,8 @@ impl AllChangesTab {
             (CycleDirection::Previous, _) => {
                 let top = self.list.logical_scroll_top();
                 self.list.scroll_to(offset_above(top, distance, |index| {
-                    self.items
-                        .get(index)
-                        .map_or(0.0, |item| item_height(item, row, metrics))
+                    let above = self.items.get(index)?;
+                    Some(item_height(above, row, metrics))
                 }));
             }
         }
@@ -121,7 +128,7 @@ impl AllChangesTab {
         let Some(drawn) = column_rows(&rows, selection.column) else {
             return;
         };
-        let page = rows_per_page(self.view_height(), row_height(file_font(cx).1));
+        let page = rows_per_page(self.height_under_the_header(), row_height(file_font(cx).1));
         let caret = moved_caret(
             drawn,
             &shown_rows(&self.items, file),
@@ -177,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_page_up_lands_by_heights_the_list_has_not_laid_out_and_stops_at_the_top() {
-        let heights = [28.0, 20.0, 20.0, 20.0];
+        let heights = [28.0, 20.0, 20.0, 20.0].map(Some);
         let above = |distance| {
             let top = ListOffset {
                 item_ix: 3,
@@ -189,5 +196,18 @@ mod tests {
         assert_eq!(above(3.0), (3, 2.0));
         assert_eq!(above(30.0), (1, 15.0));
         assert_eq!(above(f32::INFINITY), (0, 0.0));
+    }
+
+    #[test]
+    fn a_place_above_stops_under_an_item_of_no_known_height() {
+        let heights = [Some(28.0), None, Some(20.0), Some(20.0)];
+        let top = ListOffset {
+            item_ix: 3,
+            offset_in_item: px(0.0),
+        };
+
+        let place = offset_above(top, 60.0, |index| heights[index]);
+
+        assert_eq!((place.item_ix, place.offset_in_item), (2, px(0.0)));
     }
 }

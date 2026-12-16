@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+
 /// Ranges are UTF-8 bytes of each text. `Rewritten` shares under half the
 /// shorter text, where marking nearly everything darker would tell nothing.
 #[derive(Debug, PartialEq, Eq)]
@@ -265,18 +267,10 @@ fn joins_previous(character: char) -> bool {
 fn is_lone_punctuation(token: &str) -> bool {
     let mut characters = token.chars();
     match (characters.next(), characters.next()) {
-        (Some(character), None) => is_punctuation(character),
+        (Some(character), None) => {
+            character.general_category_group() == GeneralCategoryGroup::Punctuation
+        }
         _ => false,
-    }
-}
-
-/// Std has no punctuation category beyond ASCII, so past it any character
-/// that is no letter, digit, space or joiner counts.
-fn is_punctuation(character: char) -> bool {
-    if character.is_ascii() {
-        character.is_ascii_punctuation()
-    } else {
-        !character.is_alphanumeric() && !character.is_whitespace() && !joins_previous(character)
     }
 }
 
@@ -597,6 +591,17 @@ mod tests {
 
         assert_eq!(old, ["first.second"]);
         assert_eq!(new, ["third.fourth"]);
+    }
+
+    #[test]
+    fn a_symbol_between_changed_words_is_no_punctuation_and_parts_their_marks() {
+        for symbol in ["=", "+", "<", "$", "|", "~", "^", "`", "→", "＋"] {
+            let (old, new) = (
+                format!("call first{symbol}second(value, other, more)"),
+                format!("call third{symbol}fourth(value, other, more)"),
+            );
+            assert_eq!(marked(&old, &new).0, ["first", "second"], "{symbol}");
+        }
     }
 
     #[test]

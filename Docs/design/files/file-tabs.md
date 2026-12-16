@@ -97,12 +97,16 @@ The Rust build's choices are marked where they part from the Swift build's.
   admitting any text-typed file; git copies the file's bytes into the diff, so
   it is decoded the same way. A zero byte in the first 8,000 makes it binary, as
   git judges. Swift's NSString also guessed Shift-JIS and MacRoman.
-- **Rows are built and highlighted off the main thread** once a read lands, and
-  drawn as one list of fixed-height rows, so a 1 MiB file draws only the rows in
-  view. The file on disk's side is parsed whole and the committed side only
-  within its removed runs, as a fold or a cut would otherwise parse wrong. A
-  `#!` line names the language from the file on disk's first line, the committed
-  one only where the file is gone.
+- **Rows are built and highlighted off the main thread**, and drawn as one list
+  of fixed-height rows, so a 1 MiB file draws only the rows in view. A first
+  read shows its text before its colours: in a release build a parse took 35 ms
+  for 5,000 lines of Swift, 390 ms for 20,000 of Svelte, and the first Swift
+  file 165 ms more to compile its query. A later read lands with its colours, or
+  they would go out at each save; Swift kept the old ones on until then. The
+  file on disk's side is parsed whole and the committed side only within its
+  removed runs, as a fold or a cut would otherwise parse wrong. A `#!` line
+  names the language from the file on disk's first line, the committed one only
+  where the file is gone.
 - **A file tab has its own font and size**, in Settings > Appearance, not the UI
   size less one: code read at the UI's size was too small for some and too large
   for others.
@@ -124,8 +128,12 @@ The Rust build's choices are marked where they part from the Swift build's.
   text, whitespace runs one token, so a rewrap's moved words and breaks still
   match. A run sharing under half of its shorter side is a rewrite and marked
   nowhere. A run too costly to diff whole is paired line with line instead. The
-  Rust build weighs a word by its UTF-8 bytes where Swift counted UTF-16 units,
-  and counts any symbol outside ASCII as punctuation.
+  Rust build weighs a word by its UTF-8 bytes where Swift counted UTF-16 units.
+- **A tab is drawn as spaces to the next fourth column**, so what follows lines
+  up. Swift's stops stood 28 points apart whatever the font's size, 3.9 columns
+  at the default one. A carriage return, form feed or other break inside a line
+  is drawn as its picture and copied as it was, git ending a line at a newline
+  alone.
 - **Find is the app's own floating bar** at the tab's top right,
   appearance/window-chrome.md having ruled out a find strip. Cmd+F opens it,
   Cmd+G and Shift+Cmd+G step, Return steps on and Shift+Return back, Escape or
@@ -133,9 +141,14 @@ The Rust build's choices are marked where they part from the Swift build's.
   closes it.
 - **Cmd+F finds the text selected on one line**, once, by a pane's rules
   (terminals/find.md), and from the first match, not the one selected.
+- **Find searches the line as the file holds it**, so a tab is found by a tab
+  and not by the spaces it is drawn as.
 - **Find compares bytes where the find text and the file are both ASCII**, one
   walk of the folded bytes (Knuth-Morris-Pratt) with matches kept leftmost and
-  apart, and folds characters otherwise. Comparing the find text at each start
+  apart, and folded letters otherwise, as Foundation's search gave Swift: `é`
+  matches however its accent is written, `e` does not match inside it, and `ss`
+  finds `ß`. Unlike Foundation, an accent alone is not found, nor one person in
+  a family emoji. Comparing the find text at each start
   was text times find text: 10,000 `=` and an `x` over 1 MiB of `=` ran past a
   minute per keystroke.
 - **A match is scrolled to only as far as shows it, down and sideways**, and not
@@ -170,7 +183,8 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **The change a step lands on is boxed** until a click, key or find selects
   outside it, so with several in view the box shows which one the next step
   counts from. The box is the file's text colour softened, not a theme key,
-  every theme's text reading against both tints.
+  every theme's text reading against both tints. It stands around the text
+  alone, on each side of a split, and runs on past a card inside its change.
 - **A re-read keeps the box by the committed lines its change replaces**, or for
   lines only added the gap they fill, as an edit never renumbers those. A commit
   or checkout does, told by the committed text's digest: only then is it the
@@ -216,6 +230,8 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **In Split a selection keeps to the side it began on**, a drag into the other
   side reaching the end of its row, and copies without the padding rows. A
   switch between Unified and Split lets it go.
+- **Not built: a second selection with Cmd, a column with Option, and dragging
+  selected text out**, which AppKit's text view gave Swift.
 - **A re-read keeps the selection on the same rows**, the copy nearest where
   they were, and lets it go once one of them changed, as Swift did. A hidden tab
   lets it go with its rows.

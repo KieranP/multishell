@@ -36,6 +36,8 @@ const SIGN_WIDTH: f32 = 12.0;
 const BAR_WIDTH: f32 = 3.0;
 const GUTTER_TRAILING: f32 = 6.0;
 pub(super) const SPLIT_DIVIDER_WIDTH: f32 = 1.0;
+const STEPPED_BOX_LINE_WIDTH: f32 = 1.5;
+const STEPPED_BOX_CORNER_RADIUS: f32 = 3.0;
 
 pub(crate) fn row_height(font_size: f32) -> f32 {
     (font_size * LINE_SPACING_FACTOR).round()
@@ -270,9 +272,7 @@ impl FileTab {
             range
                 .map(|slot| match gaps.at(slot) {
                     Slot::Row(index) => row(index, columns, look).into_any_element(),
-                    Slot::Gap { .. } => {
-                        across(columns.iter().map(|_| None), look).into_any_element()
-                    }
+                    Slot::Gap { after_row, .. } => gap(after_row, columns, look).into_any_element(),
                 })
                 .collect::<Vec<_>>()
         })
@@ -396,19 +396,9 @@ impl Scrollable for SidewaysText {
 }
 
 pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl IntoElement {
-    let is_stepped = look
-        .stepped
-        .as_ref()
-        .is_some_and(|stepped| stepped.contains(&index));
-    let stepped_edges = look.stepped.as_ref().map(|stepped| {
-        (
-            stepped.start == index,
-            stepped.end.saturating_sub(1) == index,
-        )
-    });
     let cells = columns.iter().map(|column| {
         let line = column.rows.get(index)?;
-        let cell = cell(index, line, column, look);
+        let cell = cell(index, line, column, look).children(stepped_box(index, column, look));
         let spoken = look.is_screen_reader_on.then(|| spoken_line(line, column));
         Some(match spoken.flatten() {
             Some(spoken) => {
@@ -421,23 +411,62 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
             None => cell.into_any_element(),
         })
     });
-    across(cells, look).when(is_stepped, |row| {
-        let (is_top, is_bottom) = stepped_edges.unwrap_or_default();
-        row.child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top_0()
-                .bottom_0()
-                .border_l_1()
-                .border_r_1()
-                .when(is_top, |edge| edge.border_t_1())
-                .when(is_bottom, |edge| edge.border_b_1())
-                .border_color(look.colors.stepped_border),
-        )
-        .relative()
-    })
+    across(cells, look)
+}
+
+/// A slot review cards open under `after_row`.
+fn gap(after_row: usize, columns: &[Column], look: &RowsLook) -> impl IntoElement {
+    let is_boxed = look
+        .stepped
+        .as_ref()
+        .is_some_and(|stepped| is_gap_within(stepped, after_row));
+    let cells = columns
+        .iter()
+        .map(|column| is_boxed.then(|| stepped_box_past_cards(column.gutter_width, look.colors)));
+    across(cells, look)
+}
+
+/// Whether the change goes on past the cards under `after_row`.
+pub(super) fn is_gap_within(stepped: &Range<usize>, after_row: usize) -> bool {
+    stepped.contains(&after_row) && stepped.contains(&(after_row + 1))
+}
+
+/// The row's piece of the box around the change last stepped to.
+fn stepped_box(index: usize, column: &Column, look: &RowsLook) -> Option<Div> {
+    let stepped = look.stepped.as_ref().filter(|it| it.contains(&index))?;
+    let line = px(STEPPED_BOX_LINE_WIDTH);
+    let radius = px(STEPPED_BOX_CORNER_RADIUS + STEPPED_BOX_LINE_WIDTH / 2.0);
+    Some(
+        stepped_box_sides(column.gutter_width, look.colors)
+            .debug_selector(move || format!("stepped-box {index}"))
+            .when(stepped.start == index, |edge| {
+                edge.border_t(line).rounded_t(radius)
+            })
+            .when(stepped.end == index + 1, |edge| {
+                edge.border_b(line).rounded_b(radius)
+            }),
+    )
+}
+
+/// The box where cards part its change's rows.
+pub(super) fn stepped_box_past_cards(gutter_width: f32, colors: RowColors) -> AnyElement {
+    stepped_box_sides(gutter_width, colors)
+        .debug_selector(|| "stepped-box-past-cards".to_owned())
+        .into_any_element()
+}
+
+/// Over the text alone, clear of the gutter, half a line in from either end.
+fn stepped_box_sides(gutter_width: f32, colors: RowColors) -> Div {
+    let inset = STEPPED_BOX_LINE_WIDTH / 2.0;
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(gutter_width + inset))
+        .right(px(inset))
+        .border_l(px(STEPPED_BOX_LINE_WIDTH))
+        .border_r(px(STEPPED_BOX_LINE_WIDTH))
+        .border_color(colors.stepped_border)
 }
 
 /// What a screen reader says of a line; a split's two sides share their
@@ -473,8 +502,8 @@ fn across(cells: impl ExactSizeIterator<Item = Option<AnyElement>>, look: &RowsL
 }
 
 /// Each column's content, as tall as the tallest, a split's divider between.
-pub(super) fn side_by_side(
-    cells: impl ExactSizeIterator<Item = Option<AnyElement>>,
+pub(super) fn side_by_side<Cell: IntoIterator<Item = AnyElement>>(
+    cells: impl ExactSizeIterator<Item = Cell>,
     look: &RowsLook,
 ) -> Div {
     let count = cells.len();

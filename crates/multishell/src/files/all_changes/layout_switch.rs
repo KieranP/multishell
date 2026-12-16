@@ -193,7 +193,7 @@ mod tests {
             DiffLine::new(LineKind::Added, None, Some(2), "new two"),
             DiffLine::new(LineKind::Context, Some(4), Some(3), "tail"),
         ];
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+        FileRows::build(&lines, false, false)
     }
 
     fn at(row: usize, offset: usize) -> TextPoint {

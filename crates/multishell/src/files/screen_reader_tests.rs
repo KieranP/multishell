@@ -215,13 +215,13 @@ fn a_fold_is_a_button_that_says_how_many_lines_it_hides_and_which(cx: &mut TestA
 fn a_header_held_at_the_top_and_the_lists_own_under_it_are_read_as_one(cx: &mut TestAppContext) {
     let (_, cx) = shown_tab(cx);
     let _folder = list_the_worktree(cx);
-    let lines = vec!["+new"; 300];
+    let lines = [vec!["-old"], vec!["+new"; 300]].concat();
     let (view, cx) = all_changes_of(&[("a.rs", &lines), ("b.rs", &lines)], cx);
-    let held = "file a.rs, modified, 1 line added, 1 line removed";
+    let held = "file a.rs, modified, 300 lines added, 1 line removed";
     for offset in [1.0, 14.0, 27.0, 400.0] {
         view.update(cx, |view, cx| {
             view.list.scroll_to(gpui::ListOffset {
-                item_ix: 0,
+                item_ix: 1,
                 offset_in_item: gpui::px(0.0),
             });
             view.list.scroll_by(gpui::px(offset));
