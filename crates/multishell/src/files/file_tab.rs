@@ -2,6 +2,7 @@
 //! and its git change, and what it shows of the read. See
 //! Docs/design/files/file-tabs.md.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,17 +17,22 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
 use multishell_highlight::{Highlighter, Language};
 
+use super::change_anchor::ChangeAnchor;
 use super::change_steps::{
-    BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE, changes, refusal_past_the_ends, step,
+    BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE, StepOrigin, changes, refusal_past_the_ends, step,
+    step_origin,
 };
-use super::diff_rows::{DiffRow, FileRows, RowKind};
+use super::diff_rows::{DiffRow, FileRows, as_drawn};
+use super::diff_view::row_height;
 use super::file_changes::{FilesChanged, file_changes};
+use super::file_font;
 use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
-use super::find_matches::{FindBarReport, FindState, taken_once};
+use super::find_matches::{FindBarReport, FindState, LineMatch, taken_once};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
+use super::scroll_place::rows_in_view;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
@@ -68,12 +74,12 @@ enum Built {
     Unreadable,
 }
 
-/// A line to bring into view once the rows come, and the find text the
-/// Search page found on it.
+/// A line to bring into view once the rows come, and what the Search page
+/// found on it.
 #[derive(Clone, Debug)]
 pub(crate) struct GoTo {
     pub(crate) line: usize,
-    pub(crate) find_text: Option<String>,
+    pub(crate) found: Option<LineMatch>,
 }
 
 pub(crate) struct FileTab {
@@ -101,8 +107,11 @@ pub(crate) struct FileTab {
     /// Where the rows were left, saved or hidden, until they land again.
     pub(super) place: Option<FileTabScroll>,
     pub(super) drawn_layout: Option<DrawnLayout>,
-    /// The change the arrows last stepped to, which the view boxes.
-    pub(super) stepped: Option<usize>,
+    /// The change the arrows last stepped to, by its place among the file's
+    /// changes, which Unified and Split count alike. The view boxes it.
+    stepped: Option<usize>,
+    /// That change while a hidden tab's rows are away.
+    hidden_change: Option<ChangeAnchor>,
     pub(super) selection: Option<TextSelection>,
     pub(super) pointer: SelectionPointer,
     /// Where the last Shift and arrow left the selection's caret.
@@ -156,6 +165,7 @@ impl FileTab {
             place: saved_scroll,
             drawn_layout: None,
             stepped: None,
+            hidden_change: None,
             selection: None,
             pointer: SelectionPointer::default(),
             last_caret: None,
@@ -190,6 +200,8 @@ impl FileTab {
             }
         } else if !self.is_file_gone {
             self.keep_place();
+            self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());
+            self.stepped = None;
             self.shown = Shown::Nothing;
             self.drop_selection();
             self.reading = None;
@@ -200,8 +212,8 @@ impl FileTab {
     /// A Search page's hit: its line brought into view and its match selected.
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
         self.forget_place();
-        if let Some(text) = go_to.find_text.clone() {
-            self.open_find(Some(&text), window, cx);
+        if let Some(found) = &go_to.found {
+            self.open_find(Some(&as_drawn(&found.text)), window, cx);
         }
         self.go_to = Some(go_to);
         self.apply_go_to(cx);
@@ -268,11 +280,11 @@ impl FileTab {
             let read = reading.await;
             let built = match read {
                 Ok(read) => {
-                    let is_file_gone = read.is_file_gone;
+                    let (is_file_gone, change) = (read.is_file_gone, read.change);
                     let built = cx
                         .background_spawn(async move { built(read, &path, &svg) })
                         .await;
-                    Ok((built, is_file_gone))
+                    Ok((built, is_file_gone, change))
                 }
                 Err(error) => Err(error),
             };
@@ -281,11 +293,15 @@ impl FileTab {
                 view.last_read_cost = started.elapsed();
                 view.last_read_end = Some(Instant::now());
                 match built {
-                    Ok((built, is_file_gone)) if view.read_key.as_ref() == Some(&key) => {
+                    Ok((built, is_file_gone, change)) if view.read_key.as_ref() == Some(&key) => {
+                        view.change = change;
                         view.land(built, is_file_gone, cx);
                     }
                     Ok(_) => {}
-                    Err(error) => log_error("reading a file tab's file", &error),
+                    Err(error) => {
+                        log_error("reading a file tab's file", &error);
+                        view.apply_go_to(cx);
+                    }
                 }
                 if view.is_read_owed {
                     view.read_soon(cx);
@@ -296,7 +312,7 @@ impl FileTab {
     }
 
     fn land(&mut self, built: Built, is_file_gone: bool, cx: &mut Context<FileTab>) {
-        self.change = change_of(&built, is_file_gone);
+        let stepped = self.stepped_change().or_else(|| self.hidden_change.take());
         let was_gone = self.is_file_gone;
         self.is_file_gone = is_file_gone;
         let previous = match &self.shown {
@@ -318,7 +334,11 @@ impl FileTab {
             Built::TooLarge(bytes) => Shown::Notice(Notice::too_large(bytes)),
             Built::Unreadable => Shown::Notice(Notice::unreadable()),
         };
-        self.stepped = None;
+        self.hidden_change = None;
+        self.stepped = match &self.shown {
+            Shown::Text(rows) => stepped.and_then(|change| change.place_in(&rows.unified)),
+            _ => None,
+        };
         self.carry_selection(previous.as_deref());
         self.restore_place(cx);
         if !self.find.text.is_empty() {
@@ -340,20 +360,27 @@ impl FileTab {
         })
     }
 
+    /// Waits for a read on its way, the rows shown being older than the search.
     fn apply_go_to(&mut self, cx: &mut Context<FileTab>) {
-        let Some(go_to) = self.go_to.clone() else {
+        if self.reading.is_some() {
             return;
-        };
+        }
         let Some(rows) = self.searched_rows(cx) else {
             return;
         };
-        let line = u32::try_from(go_to.line).unwrap_or(u32::MAX);
-        let Some(row) = rows.iter().position(|row| row.new_number == Some(line)) else {
+        let Some(go_to) = self.go_to.take() else {
             return;
         };
-        self.go_to = None;
-        if go_to.find_text.is_some() {
-            self.find.select_at(row, 0);
+        let line = u32::try_from(go_to.line).unwrap_or(u32::MAX);
+        let Some((row, drawn)) = rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.new_number == Some(line))
+        else {
+            return;
+        };
+        if let Some(found) = &go_to.found {
+            self.find.select_at(row, drawn.drawn_offset(found.column));
             self.select_found_match(cx);
         }
         self.reveal_row(row);
@@ -369,30 +396,78 @@ impl FileTab {
     }
 
     pub(crate) fn step_change(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
-        let Some(rows) = self.searched_rows(cx) else {
+        let found = self.shown_changes(cx);
+        let Some(start) = step(&found, self.step_origin(&found, cx), direction) else {
             return;
         };
-        let found = changes(rows.iter().map(|row| row.kind));
-        let top = self.list.logical_scroll_top_index();
-        let origin = self.stepped.or((top > 0).then_some(top));
-        if let Some(start) = step(&found, origin, direction) {
-            self.stepped = Some(start);
-            self.reveal_row(start);
-            cx.notify();
-        }
+        self.stepped = found.iter().position(|change| change.start == start);
+        self.reveal_row(start);
+        cx.notify();
     }
 
     pub(super) fn step_ends(&self, cx: &App) -> (bool, bool) {
-        let Some(rows) = self.searched_rows(cx) else {
-            return (false, false);
-        };
-        let found = changes(rows.iter().map(|row| row.kind));
-        let top = self.list.logical_scroll_top_index();
-        let origin = self.stepped.or((top > 0).then_some(top));
+        let found = self.shown_changes(cx);
+        let origin = self.step_origin(&found, cx);
         (
             step(&found, origin, CycleDirection::Previous).is_some(),
             step(&found, origin, CycleDirection::Next).is_some(),
         )
+    }
+
+    fn shown_changes(&self, cx: &App) -> Vec<Range<usize>> {
+        self.searched_rows(cx)
+            .map_or_else(Vec::new, |rows| changes(rows.iter().map(|row| row.kind)))
+    }
+
+    fn step_origin(&self, found: &[Range<usize>], cx: &App) -> StepOrigin {
+        let stepped = self
+            .stepped
+            .and_then(|place| found.get(place))
+            .map(|change| change.start);
+        // The list has yet to scroll to the last step.
+        if let Some(stepped) = stepped
+            && self.list.0.borrow().deferred_scroll_to_item.is_some()
+        {
+            return StepOrigin::At(stepped);
+        }
+        let selected = self
+            .shown_selection(cx)
+            .and_then(TextSelection::row_to_step_from);
+        step_origin(stepped, selected, &self.rows_in_view(cx))
+    }
+
+    pub(super) fn rows_in_view(&self, cx: &App) -> Range<usize> {
+        let handle = &self.list.0.borrow().base_handle;
+        rows_in_view(
+            f32::from(handle.offset().y),
+            f32::from(handle.bounds().size.height),
+            row_height(file_font(cx).1),
+        )
+    }
+
+    /// The rows of the change last stepped to, which the view boxes.
+    pub(super) fn stepped_rows(&self, cx: &App) -> Option<Range<usize>> {
+        self.shown_changes(cx).get(self.stepped?).cloned()
+    }
+
+    fn stepped_change(&self) -> Option<ChangeAnchor> {
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        ChangeAnchor::of(&rows.unified, self.stepped?)
+    }
+
+    /// The user's, or find's: one off the stepped change lets go of its box,
+    /// as the next step counts from here.
+    pub(super) fn select(&mut self, selection: TextSelection, cx: &App) {
+        let row = selection.range.start.row;
+        self.selection = Some(selection);
+        if self
+            .stepped_rows(cx)
+            .is_some_and(|boxed| !boxed.contains(&row))
+        {
+            self.stepped = None;
+        }
     }
 
     /// The bar draws arrows only over rows with line changes.
@@ -494,6 +569,7 @@ impl FileTab {
                 // Text set from code arrives here after its search already ran.
                 TextFieldEvent::Changed(text) if *text != view.find.text => {
                     let text = text.clone();
+                    view.go_to = None;
                     view.search(&text, true, cx);
                 }
                 TextFieldEvent::Changed(_) => {}
@@ -513,6 +589,7 @@ impl FileTab {
             .take()
             .is_some_and(|field| field.focus_handle(cx).is_focused(window));
         self.find = FindState::default();
+        self.go_to = None;
         if had_keyboard {
             window.focus(&self.focus_handle, cx);
         }
@@ -531,6 +608,7 @@ impl FileTab {
     }
 
     pub(crate) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
+        self.go_to = None;
         self.find.step(direction);
         if let Some(found) = self.find.selected_match() {
             self.reveal_row(found.row);
@@ -543,28 +621,6 @@ impl FileTab {
 impl Focusable for FileTab {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
-    }
-}
-
-/// What the strip's dot says of the file, from its read: gone is deleted,
-/// nothing committed to diff against is added, anything else differing modified.
-fn change_of(built: &Built, is_file_gone: bool) -> Option<ChangeKind> {
-    if is_file_gone {
-        return Some(ChangeKind::Deleted);
-    }
-    match built {
-        Built::Text(rows) if rows.counts.is_empty() && !rows.has_mode_change => None,
-        Built::Text(rows) => Some(
-            match rows.unified.iter().all(|row| row.kind == RowKind::Added) {
-                true => ChangeKind::Added,
-                false => ChangeKind::Modified,
-            },
-        ),
-        Built::Image(copies) => match copies.as_slice() {
-            [_, _] => Some(ChangeKind::Modified),
-            _ => None,
-        },
-        Built::Binary(_) | Built::Missing | Built::TooLarge(_) | Built::Unreadable => None,
     }
 }
 
@@ -699,7 +755,10 @@ mod tests {
     fn line_three_with_points() -> GoTo {
         GoTo {
             line: 3,
-            find_text: Some("points".to_owned()),
+            found: Some(LineMatch {
+                text: "points".to_owned(),
+                column: 0,
+            }),
         }
     }
 
@@ -761,19 +820,6 @@ mod tests {
             refusal(CycleDirection::Previous, cx),
             Some(BarRefusal::NoChangeThatWay)
         );
-    }
-
-    #[test]
-    fn a_gone_file_is_deleted_a_file_all_added_is_added_and_an_unchanged_one_has_no_dot() {
-        assert_eq!(
-            change_of(&Built::Text(three_rows()), true),
-            Some(ChangeKind::Deleted)
-        );
-        assert_eq!(
-            change_of(&Built::Text(one_added_line()), false),
-            Some(ChangeKind::Added)
-        );
-        assert_eq!(change_of(&Built::Text(three_rows()), false), None);
     }
 
     #[gpui::test]
@@ -1062,6 +1108,224 @@ mod tests {
         cx.simulate_keystrokes("cmd-f");
 
         assert_eq!(view.read_with(cx, |view, _| view.find.selected), Some(1));
+    }
+
+    fn patched_rows(lines: &[&str]) -> FileRows {
+        let (mut old, mut new) = (0, 0);
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                use multishell_daemon::LineKind::{Added, Context, Removed};
+                let (mark, text) = line.split_at(1);
+                let kind = match mark {
+                    "-" => Removed,
+                    "+" => Added,
+                    _ => Context,
+                };
+                old += u32::from(kind != Added);
+                new += u32::from(kind != Removed);
+                multishell_daemon::DiffLine::new(
+                    kind,
+                    (kind != Added).then_some(old),
+                    (kind != Removed).then_some(new),
+                    text,
+                )
+            })
+            .collect();
+        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+    }
+
+    /// Two hundred lines, those at `added` each a change of its own.
+    fn long_tab<'a>(
+        added: &[usize],
+        cx: &'a mut gpui::TestAppContext,
+    ) -> (Entity<FileTab>, &'a mut gpui::VisualTestContext) {
+        let (view, cx) = shown_tab(cx);
+        let lines: Vec<&str> = (0..200)
+            .map(|row| {
+                if added.contains(&row) {
+                    "+new"
+                } else {
+                    " kept"
+                }
+            })
+            .collect();
+        show_rows(&view, &lines, cx);
+        (view, cx)
+    }
+
+    fn show_rows(view: &Entity<FileTab>, lines: &[&str], cx: &mut gpui::VisualTestContext) {
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(patched_rows(lines)), false, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    fn step(
+        view: &Entity<FileTab>,
+        direction: CycleDirection,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<usize> {
+        view.update(cx, |view, cx| view.step_change(direction, cx));
+        cx.run_until_parked();
+        boxed_row(view, cx)
+    }
+
+    fn boxed_row(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> Option<usize> {
+        view.read_with(cx, |view, cx| view.stepped_rows(cx).map(|rows| rows.start))
+    }
+
+    #[gpui::test]
+    fn a_step_after_a_scroll_by_hand_goes_on_from_what_is_in_view(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = long_tab(&[2, 100, 198], cx);
+        let row = row_height(12.0);
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(2));
+
+        scroll_list(&view, -100.0 * row, cx);
+
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(100));
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(198));
+        scroll_list(&view, -90.0 * row, cx);
+        assert_eq!(step(&view, CycleDirection::Previous, cx), Some(2));
+    }
+
+    #[gpui::test]
+    fn two_steps_before_a_draw_go_two_changes_on(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = long_tab(&[2, 100, 198], cx);
+
+        view.update(cx, |view, cx| {
+            view.step_change(CycleDirection::Next, cx);
+            view.step_change(CycleDirection::Next, cx);
+        });
+
+        assert_eq!(boxed_row(&view, cx), Some(100));
+    }
+
+    #[gpui::test]
+    fn shift_and_down_with_nothing_selected_starts_at_the_first_row_in_view(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = long_tab(&[], cx);
+        scroll_list(&view, -50.0 * row_height(12.0), cx);
+
+        cx.simulate_keystrokes("shift-down");
+
+        let rows = view.read_with(cx, |view, _| {
+            let range = view.selection.as_ref().unwrap().range.clone();
+            (range.start.row, range.end.row)
+        });
+        assert_eq!(rows, (50, 51));
+    }
+
+    #[gpui::test]
+    fn the_box_stays_on_its_change_over_a_re_read_and_a_hide(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        show_rows(&view, &[" a", "-b", "+B", " c", "+d"], cx);
+        step(&view, CycleDirection::Next, cx);
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(4));
+
+        show_rows(&view, &["+new", " a", "-b", "+B", " c", "+d", "+e"], cx);
+        assert_eq!(boxed_row(&view, cx), Some(5));
+
+        view.update(cx, |view, cx| view.set_in_front(false, cx));
+        assert_eq!(boxed_row(&view, cx), None);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        show_rows(&view, &[" a", "-b", "+B", " c", "+d"], cx);
+        assert_eq!(boxed_row(&view, cx), Some(4));
+
+        show_rows(&view, &[" a", "-b", "+B", " c"], cx);
+        assert_eq!(boxed_row(&view, cx), None);
+    }
+
+    #[gpui::test]
+    fn the_box_survives_a_second_hide_before_the_rows_are_back(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        show_rows(&view, &[" a", "+b"], cx);
+        step(&view, CycleDirection::Next, cx);
+
+        view.update(cx, |view, cx| {
+            view.set_in_front(false, cx);
+            view.set_in_front(true, cx);
+            view.set_in_front(false, cx);
+            view.set_in_front(true, cx);
+        });
+        show_rows(&view, &[" a", "+b"], cx);
+
+        assert_eq!(boxed_row(&view, cx), Some(1));
+    }
+
+    #[gpui::test]
+    fn a_click_off_the_box_lets_it_go_and_the_next_step_counts_from_the_click(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        show_rows(&view, &["+a", " b", "+c", " d", " e", "+f"], cx);
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(0));
+        let (inside, outside) = (in_gutter(&view, 0, cx), in_gutter(&view, 4, cx));
+
+        cx.simulate_click(inside, gpui::Modifiers::none());
+        assert_eq!(boxed_row(&view, cx), Some(0));
+        cx.simulate_click(outside, gpui::Modifiers::none());
+        assert_eq!(boxed_row(&view, cx), None);
+
+        assert_eq!(step(&view, CycleDirection::Next, cx), Some(5));
+    }
+
+    fn match_at(line: usize, text: &str, column: usize) -> GoTo {
+        let found = Some(LineMatch {
+            text: text.to_owned(),
+            column,
+        });
+        GoTo { line, found }
+    }
+
+    fn chosen(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> Option<(usize, usize)> {
+        view.read_with(cx, |view, _| {
+            let found = view.find.selected_match()?;
+            Some((found.row, found.range.start))
+        })
+    }
+
+    #[gpui::test]
+    fn a_search_line_selects_the_match_at_its_column_past_the_lines_tabs(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        show_rows(&view, &[" total", " \ttotals + total\tx", " end"], cx);
+
+        view.update_in(cx, |view, window, cx| {
+            view.go_to(match_at(2, "total", 10), window, cx);
+        });
+        assert_eq!(chosen(&view, cx), Some((1, 13)));
+        view.update_in(cx, |view, window, cx| {
+            view.go_to(match_at(2, "total\tx", 10), window, cx);
+        });
+        assert_eq!(chosen(&view, cx), Some((1, 13)));
+    }
+
+    #[gpui::test]
+    fn a_search_line_waits_for_the_read_on_its_way_unless_a_step_moves_on(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        show_rows(&view, &[" total", " b"], cx);
+        let newer = [" b", " b", " total", " total"];
+        for (steps, expected) in [(0, (3, 0)), (1, (2, 0))] {
+            view.update_in(cx, |view, window, cx| {
+                view.reading = Some(Task::ready(()));
+                view.go_to(match_at(4, "total", 0), window, cx);
+                for _ in 0..steps {
+                    view.step_find(CycleDirection::Next, cx);
+                }
+                view.reading = None;
+            });
+            show_rows(&view, &newer, cx);
+            assert_eq!(chosen(&view, cx), Some(expected), "{steps}");
+            show_rows(&view, &[" total", " b"], cx);
+        }
     }
 
     fn bind_the_find_field(cx: &mut gpui::VisualTestContext) {

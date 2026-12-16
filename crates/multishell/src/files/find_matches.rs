@@ -12,6 +12,14 @@ pub(crate) struct FindMatch {
     pub(crate) range: Range<usize>,
 }
 
+/// A match found outside the tab, as git gives it: its text, and the byte of
+/// the line on disk it starts at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LineMatch {
+    pub(crate) text: String,
+    pub(crate) column: usize,
+}
+
 /// Every match of `find_text` in `text`, case ignored, leftmost first and apart.
 pub(crate) fn ranges_of(find_text: &str, text: &str) -> Vec<Range<usize>> {
     if find_text.is_empty() {

@@ -95,7 +95,7 @@ Newest at the bottom.
   line selected, so Return opens its first line. Not saved: a stale list after a
   relaunch would mislead.
 - **A match opens its file tab with the find bar holding the text that
-  matched** (with file tabs, step 12 of the Rust port), the match on that line selected, so Cmd+G walks the rest of the
+  matched**, the match on that line selected, so Cmd+G walks the rest of the
   file. Find in a file tab is literal and folds case, so a regular expression's
   match is found as its text. The line on disk and the column git matched at are
   taken by the tab's next find of that text, read or not, so a whole word's

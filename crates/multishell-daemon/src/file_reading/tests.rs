@@ -112,7 +112,13 @@ async fn a_file_git_never_had_that_is_gone_is_missing() {
 
     let read = read(&top, "never.txt", &since("main")).await;
 
-    assert_eq!(read, FileRead::of(FileContent::Missing, true));
+    assert_eq!(
+        read,
+        FileRead {
+            change: Some(ChangeKind::Deleted),
+            ..FileRead::of(FileContent::Missing, true)
+        }
+    );
 }
 
 #[tokio::test]
@@ -353,5 +359,141 @@ async fn a_click_opens_text_and_images_and_refuses_what_is_neither() {
         FileOpening::DefaultApplication {
             file: top.join("spec.pdf")
         }
+    );
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfirst\0";
+
+async fn change(top: &Path, path: &str, order: &FileReadOrder) -> Option<ChangeKind> {
+    read(top, path, order).await.change
+}
+
+#[tokio::test]
+async fn a_file_with_no_rows_to_tell_says_what_git_says_of_its_change() {
+    let large = vec![b'a'; TEXT_SIZE_LIMIT as usize + 1];
+    for (path, committed, edited) in [
+        ("logo.png", PNG, &b"\x89PNG\r\n\x1a\nsecond\0"[..]),
+        ("blob.bin", b"\0\x01", b"\0\x02"),
+        ("big.txt", &large, &[large.as_slice(), b"b"].concat()),
+        ("filled.txt", b"", b"text\n"),
+        ("emptied.txt", b"text\n", b""),
+    ] {
+        let (_scratch, top) = repository();
+        write(&top, path, committed);
+        assert_eq!(
+            change(&top, path, &head()).await,
+            Some(ChangeKind::Added),
+            "{path}"
+        );
+        git_in(&top, &["add", path]);
+        git_in(&top, &["commit", "-q", "-m", "seed"]);
+        assert_eq!(change(&top, path, &head()).await, None, "{path}");
+        write(&top, path, edited);
+        assert_eq!(
+            change(&top, path, &head()).await,
+            Some(ChangeKind::Modified),
+            "{path}"
+        );
+        std::fs::remove_file(top.join(path)).unwrap();
+        assert_eq!(
+            change(&top, path, &head()).await,
+            Some(ChangeKind::Deleted),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_empty_new_file_is_added_and_an_ignored_one_has_no_change() {
+    let (_scratch, top) = repository();
+    commit(&top, &[(".gitignore", "*.log\n")], "seed");
+    write(&top, "new.txt", b"");
+    write(&top, "new.log", b"");
+
+    assert_eq!(
+        change(&top, "new.txt", &head()).await,
+        Some(ChangeKind::Added)
+    );
+    assert_eq!(change(&top, "new.log", &head()).await, None);
+}
+
+#[tokio::test]
+async fn a_file_the_disk_refuses_still_says_it_changed() {
+    let (_scratch, top) = repository();
+    commit(&top, &[("a.txt", "one\n")], "seed");
+    write(&top, "a.txt", b"one\ntwo\n");
+    let closed = std::os::unix::fs::PermissionsExt::from_mode(0o000);
+    std::fs::set_permissions(top.join("a.txt"), closed).unwrap();
+
+    let refused = read(&top, "a.txt", &head()).await;
+
+    assert_eq!(refused.content, FileContent::Unreadable);
+    assert_eq!(refused.change, Some(ChangeKind::Modified));
+}
+
+#[tokio::test]
+async fn since_the_base_a_committed_image_is_still_the_branchs_change() {
+    let (_scratch, top) = repository();
+    commit(&top, &[("a.txt", "one\n")], "seed");
+    git_in(&top, &["branch", "base"]);
+    write(&top, "logo.png", PNG);
+    git_in(&top, &["add", "logo.png"]);
+    git_in(&top, &["commit", "-q", "-m", "logo"]);
+
+    assert_eq!(change(&top, "logo.png", &head()).await, None);
+    assert_eq!(
+        change(&top, "logo.png", &since("base")).await,
+        Some(ChangeKind::Added)
+    );
+}
+
+#[tokio::test]
+async fn rows_say_a_change_an_edit_a_mode_or_neither_made() {
+    let (_scratch, top) = repository();
+    commit(
+        &top,
+        &[
+            ("a.txt", "one\n"),
+            ("run.sh", "echo\n"),
+            ("same.txt", "x\n"),
+        ],
+        "seed",
+    );
+    write(&top, "a.txt", b"one\ntwo\n");
+    let runnable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(top.join("run.sh"), runnable).unwrap();
+
+    assert_eq!(
+        change(&top, "a.txt", &head()).await,
+        Some(ChangeKind::Modified)
+    );
+    assert_eq!(
+        change(&top, "run.sh", &head()).await,
+        Some(ChangeKind::Modified)
+    );
+    assert_eq!(change(&top, "same.txt", &head()).await, None);
+}
+
+#[tokio::test]
+async fn a_file_out_of_the_index_is_added_or_deleted_where_git_ignores_it() {
+    let (_scratch, top) = repository();
+    commit(
+        &top,
+        &[
+            ("a.txt", "one\n"),
+            ("b.log", "one\n"),
+            (".gitignore", "*.log\n"),
+        ],
+        "seed",
+    );
+    git_in(&top, &["rm", "-q", "--cached", "a.txt", "b.log"]);
+
+    assert_eq!(
+        change(&top, "a.txt", &head()).await,
+        Some(ChangeKind::Added)
+    );
+    assert_eq!(
+        change(&top, "b.log", &head()).await,
+        Some(ChangeKind::Deleted)
     );
 }

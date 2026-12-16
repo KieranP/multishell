@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use multishell_daemon::{TextSearchFileHits, TextSearchHit, TextSearchResults};
 
+use crate::files::LineMatch;
 use crate::words::t;
 
 /// How far into a line its first match may sit before the start is cut, and
@@ -171,6 +172,17 @@ pub(crate) fn hit_runs(hit: &TextSearchHit) -> Vec<HitRun> {
         push(ELLIPSIS, false);
     }
     runs
+}
+
+/// What `hit`'s line matched first, as its file tab finds it again.
+pub(crate) fn first_match(results: &TextSearchResults, hit: &HitId) -> Option<LineMatch> {
+    let file = results.files.iter().find(|file| file.path == hit.path)?;
+    let line = file.hits.iter().find(|it| it.line == hit.line)?;
+    let range = line.matches.first()?;
+    Some(LineMatch {
+        text: line.text.get(range.clone())?.to_owned(),
+        column: line.text_offset + range.start,
+    })
 }
 
 /// The widest line number listed, which sets the numbers' column.

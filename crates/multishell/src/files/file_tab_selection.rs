@@ -190,9 +190,9 @@ impl FileTab {
             .shown_selection(cx)
             .filter(|selection| event.modifiers.shift && selection.column == column)
             .map(|selection| selection.extended(drawn, place));
-        self.selection = Some(
-            grown.unwrap_or_else(|| TextSelection::press(column, drawn, place, event.click_count)),
-        );
+        let selection =
+            grown.unwrap_or_else(|| TextSelection::press(column, drawn, place, event.click_count));
+        self.select(selection, cx);
         self.pointer.is_selecting = true;
         self.pointer.position = Some(event.position);
         cx.notify();
@@ -230,7 +230,7 @@ impl FileTab {
         };
         let held = self.shown_selection(cx);
         let selection = TextSelection::for_menu(held, column, drawn, place);
-        self.selection = Some(selection);
+        self.select(selection, cx);
         self.text_menu = Some(event.position);
         cx.notify();
     }
@@ -275,7 +275,7 @@ impl FileTab {
             return;
         };
         let extended = selection.extended(drawn, place);
-        self.selection = Some(extended);
+        self.select(extended, cx);
     }
 
     fn autoscroll_direction(&self) -> i32 {
@@ -346,7 +346,8 @@ impl FileTab {
         let Some(drawn) = column_rows(rows, column) else {
             return;
         };
-        self.selection = Some(TextSelection::all(column, drawn));
+        let selection = TextSelection::all(column, drawn);
+        self.select(selection, cx);
         self.write_selection_clipboard(cx);
         cx.notify();
     }
@@ -362,7 +363,8 @@ impl FileTab {
             offset,
         };
         let range = at(found.range.start)..at(found.range.end);
-        self.selection = Some(TextSelection::of(searched_column(rows, cx), range));
+        let selection = TextSelection::of(searched_column(rows, cx), range);
+        self.select(selection, cx);
     }
 
     /// After a re-read, the selection on the same rows, or none once they changed.

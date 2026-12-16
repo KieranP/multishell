@@ -1,5 +1,5 @@
-//! What a file shows in place of its text, and whether an editor is offered
-//! beside it: for a file that is there but that this app cannot draw.
+//! What a file shows in place of its text, and the button beside it: an
+//! editor for a file this app cannot draw, its own tab for one All changes does not.
 
 use gpui::{Div, SharedString, Stateful, prelude::*};
 use multishell_core::model::worktree::WorktreeId;
@@ -9,52 +9,95 @@ use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::editor_launch::open_file_in_editor;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
+use crate::workspace::open_file_in_tab;
 
 const OPEN_IN_EDITOR_SELECTOR: &str = "notice-open-in-editor";
+const OPEN_FILE_SELECTOR: &str = "notice-open-file";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Notice {
     pub(super) text: String,
-    pub(super) offers_editor: bool,
+    pub(super) action: Option<NoticeAction>,
+}
+
+/// What a notice's button opens the file in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoticeAction {
+    /// Its own tab, for a file All changes holds no rows of but a tab shows.
+    Tab,
+    Editor,
 }
 
 impl Notice {
-    pub(super) fn without_editor(text: String) -> Notice {
+    pub(super) fn without_action(text: String) -> Notice {
+        Notice { text, action: None }
+    }
+
+    pub(super) fn opening_a_tab(text: String) -> Notice {
         Notice {
             text,
-            offers_editor: false,
+            action: Some(NoticeAction::Tab),
         }
     }
 
-    fn with_editor(text: String) -> Notice {
+    fn opening_an_editor(text: String) -> Notice {
         Notice {
             text,
-            offers_editor: true,
+            action: Some(NoticeAction::Editor),
         }
     }
 
     pub(super) fn binary(bytes: u64) -> Notice {
-        Notice::with_editor(t!("file-binary-notice", size = byte_size(bytes)))
+        Notice::opening_an_editor(t!("file-binary-notice", size = byte_size(bytes)))
     }
 
     pub(super) fn too_large(bytes: u64) -> Notice {
-        Notice::with_editor(t!("file-too-large-notice", size = byte_size(bytes)))
+        Notice::opening_an_editor(t!("file-too-large-notice", size = byte_size(bytes)))
     }
 
     pub(super) fn unreadable() -> Notice {
-        Notice::with_editor(t!("file-unreadable-notice"))
+        Notice::opening_an_editor(t!("file-unreadable-notice"))
     }
 
     pub(super) fn missing() -> Notice {
-        Notice::without_editor(t!("file-missing-notice"))
+        Notice::without_action(t!("file-missing-notice"))
     }
 }
 
-/// `path` is relative to `worktree`.
-pub(super) fn open_in_editor_button(
+impl NoticeAction {
+    /// An editor opens only a file on this machine; a tab reads any host's.
+    pub(super) fn is_offered(self, is_on_this_machine: bool) -> bool {
+        self == NoticeAction::Tab || is_on_this_machine
+    }
+
+    /// `path` is relative to `worktree`.
+    pub(super) fn button(
+        self,
+        id: impl Into<SharedString>,
+        worktree: &WorktreeId,
+        path: &str,
+        theme: &Theme,
+    ) -> Stateful<Div> {
+        let (worktree, path) = (worktree.clone(), path.to_owned());
+        let (label, selector) = match self {
+            NoticeAction::Tab => (t!("all-changes-open-file"), OPEN_FILE_SELECTOR),
+            NoticeAction::Editor => (t!("action-open-in-editor"), OPEN_IN_EDITOR_SELECTOR),
+        };
+        page_button(id, label, theme)
+            .debug_selector(|| selector.to_owned())
+            .on_click(move |_, _, cx| match self {
+                NoticeAction::Tab => open_file_in_tab(&worktree, &path, cx),
+                NoticeAction::Editor => {
+                    open_file_in_editor(&worktree, &worktree.join(&path), None, cx);
+                }
+            })
+    }
+}
+
+/// A button under or beside what a tab says in place of rows.
+pub(super) fn page_button(
     id: impl Into<SharedString>,
-    worktree: &WorktreeId,
-    path: &str,
+    label: String,
     theme: &Theme,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
@@ -64,11 +107,7 @@ pub(super) fn open_in_editor_button(
         text: color(InterfaceColorKey::TextSecondary),
         hovered_text: color(InterfaceColorKey::Text),
     };
-    let (worktree, file) = (worktree.clone(), worktree.join(path));
-    block_button(id, t!("action-open-in-editor"), None, colors)
-        .flex_none()
-        .debug_selector(|| OPEN_IN_EDITOR_SELECTOR.to_owned())
-        .on_click(move |_, _, cx| open_file_in_editor(&worktree, &file, None, cx))
+    block_button(id, label, None, colors).flex_none()
 }
 
 #[cfg(test)]
@@ -77,21 +116,24 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use multishell_core::model::settings::ChangeScope;
     use multishell_core::model::tabs::TabId;
     use multishell_core::model::worktree::Worktree;
     use multishell_core::store::{StateFile, WorkspaceStore};
-    use multishell_daemon::ChangeKind;
+    use multishell_daemon::{ChangeKind, DefaultBranchName};
     use tempfile::TempDir;
 
     use super::super::all_changes::{AllChangesTab, ChangedFile, Content};
+    use super::super::all_changes_view::SHOW_BRANCH_SELECTOR;
     use super::super::file_tab::{FileTab, Shown};
     use super::*;
     use crate::appearance::{Appearance, ui_font_family};
     use crate::files_panel::ListedChange;
+    use crate::git_state::hear_default_branch_for_test;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
     use crate::platform::text_editor_opens_for_test;
     use crate::theme::default_theme;
-    use crate::workspace_state::set_store_for_test;
+    use crate::workspace_state::{saved_workspace, set_store_for_test};
 
     const REPOSITORY: &str = "/repos/demo";
     const FILE: &str = "assets/a b.bin";
@@ -162,9 +204,9 @@ mod tests {
             Notice::too_large(3),
             Notice::unreadable(),
         ] {
-            assert!(notice.offers_editor, "{}", notice.text);
+            assert_eq!(notice.action, Some(NoticeAction::Editor), "{}", notice.text);
         }
-        assert!(!Notice::missing().offers_editor);
+        assert_eq!(Notice::missing().action, None);
     }
 
     #[gpui::test]
@@ -203,5 +245,52 @@ mod tests {
         assert_eq!(shown.debug_bounds(OPEN_IN_EDITOR_SELECTOR), None);
         let listed = all_changes_showing(Notice::binary(3), cx);
         assert_eq!(listed.debug_bounds(OPEN_IN_EDITOR_SELECTOR), None);
+    }
+
+    #[gpui::test]
+    fn a_notice_naming_the_files_tab_offers_it_on_any_host(cx: &mut TestAppContext) {
+        let _folder = project_on(Some("build-box"), cx);
+
+        let listed = all_changes_showing(Notice::opening_a_tab("An image.".to_owned()), cx);
+
+        assert!(listed.debug_bounds(OPEN_FILE_SELECTOR).is_some());
+        assert_eq!(listed.debug_bounds(OPEN_IN_EDITOR_SELECTOR), None);
+    }
+
+    fn empty_all_changes(cx: &mut TestAppContext) -> &mut VisualTestContext {
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(PathBuf::from(REPOSITORY), cx));
+        view.update(cx, |view, cx| {
+            view.has_listed = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx
+    }
+
+    #[gpui::test]
+    fn an_empty_modified_tab_shows_the_branch_where_the_project_has_a_base(
+        cx: &mut TestAppContext,
+    ) {
+        let _folder = project_on(None, cx);
+        let shown = empty_all_changes(cx);
+        assert_eq!(shown.debug_bounds(SHOW_BRANCH_SELECTOR), None);
+        shown.update(|window, cx| {
+            let base = DefaultBranchName {
+                short_name: "origin/main".to_owned(),
+                name_without_remote: "main".to_owned(),
+            };
+            hear_default_branch_for_test(PathBuf::from(REPOSITORY), base, cx);
+            window.refresh();
+        });
+        shown.run_until_parked();
+
+        let button = shown.debug_bounds(SHOW_BRANCH_SELECTOR).unwrap();
+        shown.simulate_click(button.center(), Modifiers::none());
+        shown.run_until_parked();
+
+        let scope = shown.update(|_, cx| saved_workspace(cx).unwrap().change_scope);
+        assert_eq!(scope, ChangeScope::Branch);
+        assert_eq!(shown.debug_bounds(SHOW_BRANCH_SELECTOR), None);
     }
 }

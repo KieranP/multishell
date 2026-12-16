@@ -1,6 +1,8 @@
 //! A file tab's scroll held by its top line, not its row, which Unified, Split
 //! and the font size each move; see Docs/design/files/file-tabs.md.
 
+use std::ops::Range;
+
 use multishell_core::model::tabs::FileTabScroll;
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
@@ -42,6 +44,14 @@ pub(crate) fn top_row(offset_y: f32, row_height: f32) -> f64 {
         return 0.0;
     }
     f64::from((-offset_y).max(0.0) / row_height)
+}
+
+/// The rows a view `height` tall shows of a list scrolled `offset_y` down,
+/// those partly in view included.
+pub(crate) fn rows_in_view(offset_y: f32, height: f32, row_height: f32) -> Range<usize> {
+    let first = top_row(offset_y, row_height).floor() as usize;
+    let end = top_row(offset_y - height, row_height).ceil() as usize;
+    first..end
 }
 
 /// The list's offset that puts `row` at the top.

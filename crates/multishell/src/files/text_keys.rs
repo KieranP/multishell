@@ -242,7 +242,7 @@ impl FileTab {
         };
         let selection = self.shown_selection(cx).cloned().unwrap_or_else(|| {
             let top = TextPoint {
-                row: self.list.logical_scroll_top_index(),
+                row: self.rows_in_view(cx).start,
                 offset: 0,
             };
             TextSelection::of(searched_column(rows, cx), top..top)
@@ -259,7 +259,7 @@ impl FileTab {
             action.direction,
             self.page_rows(cx),
         );
-        self.selection = Some(selection.with_caret(caret.point));
+        self.select(selection.with_caret(caret.point), cx);
         self.last_caret = Some(caret);
         self.list
             .scroll_to_item(caret.point.row, ScrollStrategy::Nearest);

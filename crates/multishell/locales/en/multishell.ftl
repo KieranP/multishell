@@ -413,6 +413,7 @@ all-changes-collapse-all = Collapse All Files
 all-changes-expand = Expand File
 all-changes-expand-all = Expand All Files
 all-changes-open-file = Open File
+all-changes-show-branch = Show Branch
 
 menu-quick-switcher = Quick Switcher…
 menu-quick-switcher-commands = Quick Switcher Commands…

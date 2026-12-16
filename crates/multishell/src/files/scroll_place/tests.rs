@@ -122,3 +122,9 @@ fn the_list_offset_and_the_top_row_convert_by_the_row_height() {
     assert_eq!(top_row(0.0, 17.0), 0.0);
     assert_eq!(offset_for_row(2.5, 10.0), -25.0);
 }
+
+#[test]
+fn the_rows_in_view_hold_those_partly_in_it() {
+    assert_eq!(rows_in_view(-25.0, 40.0, 10.0), 2..7);
+    assert_eq!(rows_in_view(0.0, 40.0, 10.0), 0..4);
+}

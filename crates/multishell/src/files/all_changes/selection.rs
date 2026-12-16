@@ -234,7 +234,7 @@ impl AllChangesTab {
             .map(|(_, selection)| selection.extended(drawn, place));
         let selection =
             grown.unwrap_or_else(|| TextSelection::press(column, drawn, place, event.click_count));
-        self.selection = Some(FileSelection { path, selection });
+        self.select(FileSelection { path, selection });
         self.pointer.is_selecting = true;
         self.pointer.position = Some(event.position);
         cx.notify();
@@ -281,7 +281,7 @@ impl AllChangesTab {
             .filter(|(held, _)| *held == file)
             .map(|(_, selection)| selection);
         let selection = TextSelection::for_menu(held, column, drawn, place);
-        self.selection = Some(FileSelection { path, selection });
+        self.select(FileSelection { path, selection });
         self.text_menu = Some(event.position);
         cx.notify();
     }
@@ -330,8 +330,11 @@ impl AllChangesTab {
             return;
         };
         let extended = selection.extended(drawn, place);
-        if let Some(held) = self.selection.as_mut() {
-            held.selection = extended;
+        if let Some(held) = self.selection.take() {
+            self.select(FileSelection {
+                selection: extended,
+                ..held
+            });
         }
     }
 
@@ -415,7 +418,7 @@ impl AllChangesTab {
             return;
         };
         let selection = TextSelection::all(column, drawn);
-        self.selection = Some(FileSelection { path, selection });
+        self.select(FileSelection { path, selection });
         self.write_selection_clipboard(cx);
         cx.notify();
     }
@@ -437,7 +440,7 @@ impl AllChangesTab {
         };
         let at = |offset| TextPoint { row: *row, offset };
         let range = at(found.range.start)..at(found.range.end);
-        self.selection = Some(FileSelection {
+        self.select(FileSelection {
             path,
             selection: TextSelection::of(column, range),
         });

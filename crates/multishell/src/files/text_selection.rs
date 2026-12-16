@@ -116,6 +116,13 @@ impl TextSelection {
         self.range.is_empty()
     }
 
+    /// The row a change step counts from; `None` for a caret at the very top,
+    /// which has not gone past a change on the first row.
+    pub(crate) fn row_to_step_from(&self) -> Option<usize> {
+        let is_at_top = self.range == (TextPoint::default()..TextPoint::default());
+        (!is_at_top).then_some(self.range.start.row)
+    }
+
     /// The end a Shift and arrow moves: the one the last drag or key reached.
     pub(crate) fn caret(&self) -> TextPoint {
         if self.is_before_its_anchor() {

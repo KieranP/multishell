@@ -341,6 +341,14 @@ capture.sh does.
   - [x] `tabs find`.
 - [x] 12m. Find in file and All changes tabs: Cmd+F taking the selected text,
       and Shift+Return for the previous match.
+- [x] 12n. A search line opening its file with that very match selected, by line
+      and column, for a regular expression too.
+- [x] 12o. The stepped change: its box kept across a re-read and dropped by a
+      click elsewhere, and the arrows counting from what is in view.
+- [x] 12p. All changes: Show Branch on an empty Modified tab; Open File beside
+      an image's or a capped file's notice.
+- [x] 12q. The tab's change dot for images, binary, too large, unreadable and
+      empty new files.
 
 </details>
 

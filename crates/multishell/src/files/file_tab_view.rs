@@ -11,13 +11,11 @@ use multishell_core::model::settings::{ChangeScope, FileTabLayout};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
-use super::change_steps::{change_at, changes};
 use super::diff_rows::LineCounts;
 use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height, widest_chars};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
-use super::notice::open_in_editor_button;
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
@@ -122,11 +120,7 @@ impl FileTab {
         {
             column.selected = Some(selection.range.clone());
         }
-        let searched = columns.last().map(|column| column.rows.clone());
-        let stepped = self.stepped.and_then(|start| {
-            let rows = searched.as_ref()?;
-            change_at(&changes(rows.iter().map(|row| row.kind)), start)
-        });
+        let stepped = self.stepped_rows(cx);
         let widest_text = widest_chars(&columns) as f32 * digit_width;
         // A re-read or a saved scroll can leave the offset past a narrower file's text.
         let viewport_width = f32::from(window.viewport_size().width);
@@ -479,10 +473,13 @@ impl Render for FileTab {
             Shown::Text(_) => None,
             Shown::Image(copies) => Some(image_body(copies, theme, metrics)),
             Shown::Notice(shown) => {
-                let offers_editor = shown.offers_editor && is_on_this_machine(&self.worktree, cx);
-                let button = offers_editor.then(|| {
-                    open_in_editor_button("file-tab-editor", &self.worktree, &self.path, theme)
-                });
+                let is_local = is_on_this_machine(&self.worktree, cx);
+                let button = shown
+                    .action
+                    .filter(|action| action.is_offered(is_local))
+                    .map(|action| {
+                        action.button("file-tab-notice", &self.worktree, &self.path, theme)
+                    });
                 Some(notice(&shown.text, button, theme, metrics))
             }
             Shown::Nothing => Some(div().into_any_element()),

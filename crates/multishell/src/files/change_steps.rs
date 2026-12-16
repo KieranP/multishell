@@ -13,9 +13,14 @@ pub(crate) const CONTEXT_ROWS_ABOVE_A_CHANGE: usize = 3;
 /// Each run of rows other than context, a split side's padding included, so a
 /// removal is a stop in either layout.
 pub(crate) fn changes(kinds: impl Iterator<Item = RowKind>) -> Vec<Range<usize>> {
+    runs(kinds.map(RowKind::is_change))
+}
+
+/// `changes`, over rows already told apart.
+pub(crate) fn runs(is_change: impl Iterator<Item = bool>) -> Vec<Range<usize>> {
     let mut changes: Vec<Range<usize>> = Vec::new();
-    for (row, kind) in kinds.enumerate() {
-        if !kind.is_change() {
+    for (row, is_change) in is_change.enumerate() {
+        if !is_change {
             continue;
         }
         match changes.last_mut() {
@@ -26,28 +31,45 @@ pub(crate) fn changes(kinds: impl Iterator<Item = RowKind>) -> Vec<Range<usize>>
     changes
 }
 
-/// The change a step lands on, counting from `origin`, the change last
-/// stepped to or the first row in view; `None` counts from before the first row.
+/// Where a step counts from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StepOrigin {
+    /// A row in view the user is at, so a change there is not the next one.
+    At(usize),
+    /// The first row in view, where a change is still to be stepped to.
+    TopOfView(usize),
+}
+
+/// The change last stepped to, else the selection's row, whichever is in
+/// view, else the top: a scroll by hand then a step goes on from what is read.
+pub(crate) fn step_origin(
+    stepped: Option<usize>,
+    selected: Option<usize>,
+    in_view: &Range<usize>,
+) -> StepOrigin {
+    [stepped, selected]
+        .into_iter()
+        .flatten()
+        .find(|row| in_view.contains(row))
+        .map_or(StepOrigin::TopOfView(in_view.start), StepOrigin::At)
+}
+
+/// The start of the change a step lands on.
 pub(crate) fn step(
     changes: &[Range<usize>],
-    origin: Option<usize>,
+    origin: StepOrigin,
     direction: CycleDirection,
 ) -> Option<usize> {
-    match (direction, origin) {
-        (CycleDirection::Next, None) => changes.first().map(|change| change.start),
-        (CycleDirection::Next, Some(origin)) => {
-            let index = changes.partition_point(|change| change.start <= origin);
-            changes.get(index).map(|change| change.start)
-        }
-        (CycleDirection::Previous, None) => None,
-        (CycleDirection::Previous, Some(origin)) => {
-            let index = changes.partition_point(|change| change.start < origin);
-            index
-                .checked_sub(1)
-                .and_then(|index| changes.get(index))
-                .map(|change| change.start)
-        }
-    }
+    let is_before = |change: &Range<usize>| match (origin, direction) {
+        (StepOrigin::At(row), CycleDirection::Next) => change.start <= row,
+        (StepOrigin::At(row) | StepOrigin::TopOfView(row), _) => change.start < row,
+    };
+    let index = changes.partition_point(is_before);
+    let landed = match direction {
+        CycleDirection::Next => changes.get(index),
+        CycleDirection::Previous => changes.get(index.checked_sub(1)?),
+    };
+    landed.map(|change| change.start)
 }
 
 /// Why a step or find asked from the command line is refused: no rows to act
@@ -100,21 +122,31 @@ mod tests {
     }
 
     #[test]
-    fn a_step_down_from_the_opening_caret_lands_on_a_change_on_the_first_row() {
+    fn a_step_down_from_the_top_lands_on_a_change_on_the_first_row() {
         let found = changes([Added, Added].into_iter());
+        let top = StepOrigin::TopOfView(0);
 
-        assert_eq!(step(&found, None, CycleDirection::Next), Some(0));
-        assert_eq!(step(&found, None, CycleDirection::Previous), None);
+        assert_eq!(step(&found, top, CycleDirection::Next), Some(0));
+        assert_eq!(step(&found, top, CycleDirection::Previous), None);
     }
 
     #[test]
     fn steps_stop_at_either_end() {
         let found = [2..3, 8..10];
 
-        assert_eq!(step(&found, Some(2), CycleDirection::Next), Some(8));
-        assert_eq!(step(&found, Some(8), CycleDirection::Next), None);
-        assert_eq!(step(&found, Some(8), CycleDirection::Previous), Some(2));
-        assert_eq!(step(&found, Some(2), CycleDirection::Previous), None);
+        assert_eq!(
+            step(&found, StepOrigin::At(2), CycleDirection::Next),
+            Some(8)
+        );
+        assert_eq!(step(&found, StepOrigin::At(8), CycleDirection::Next), None);
+        assert_eq!(
+            step(&found, StepOrigin::At(8), CycleDirection::Previous),
+            Some(2)
+        );
+        assert_eq!(
+            step(&found, StepOrigin::At(2), CycleDirection::Previous),
+            None
+        );
     }
 
     #[test]
@@ -146,7 +178,47 @@ mod tests {
     fn a_step_from_a_row_scrolled_to_counts_from_that_row() {
         let found = [2..3, 8..10, 20..21];
 
-        assert_eq!(step(&found, Some(5), CycleDirection::Next), Some(8));
-        assert_eq!(step(&found, Some(5), CycleDirection::Previous), Some(2));
+        assert_eq!(
+            step(&found, StepOrigin::At(5), CycleDirection::Next),
+            Some(8)
+        );
+        assert_eq!(
+            step(&found, StepOrigin::At(5), CycleDirection::Previous),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn a_step_counts_from_the_change_stepped_to_then_the_selection_then_the_top_in_view() {
+        assert_eq!(
+            step_origin(Some(12), Some(15), &(10..20)),
+            StepOrigin::At(12)
+        );
+        assert_eq!(
+            step_origin(Some(30), Some(15), &(10..20)),
+            StepOrigin::At(15)
+        );
+        assert_eq!(
+            step_origin(Some(30), Some(2), &(10..20)),
+            StepOrigin::TopOfView(10)
+        );
+    }
+
+    #[test]
+    fn a_change_at_the_top_of_the_view_is_the_next_one_until_stepped_to() {
+        let found = [2..3, 8..10, 20..21];
+
+        assert_eq!(
+            step(&found, StepOrigin::TopOfView(8), CycleDirection::Next),
+            Some(8)
+        );
+        assert_eq!(
+            step(&found, StepOrigin::At(8), CycleDirection::Next),
+            Some(20)
+        );
+        assert_eq!(
+            step(&found, StepOrigin::TopOfView(8), CycleDirection::Previous),
+            Some(2)
+        );
     }
 }
