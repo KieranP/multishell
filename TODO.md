@@ -70,8 +70,6 @@ These land in the app only as a step uses them, and are deleted when empty.
 Waiting for a later step:
 
 - PR and CI pages (14): a saved panel mode naming one shows Files.
-- 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
-  SF Symbols cannot be bundled.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
 - Builds for other systems sit beside the app until packaging (19).
@@ -113,7 +111,7 @@ Left, with a reason:
 Only the owner can check, on screen: live typing, key repeat, IME candidates,
 cursor blink, trackpad speed, VoiceOver and Orca labels, the waiting pulse,
 drags, sheets, menus and dialogs, the New Worktree sheet's agent toggle, the
-sort menu, the filter field, the Hidden section, the hand-drawn project glyphs,
+sort menu, the filter field, the Hidden section, the project icon palette,
 and the project name's weight against SF Pro Medium.
 
 </details>
@@ -246,7 +244,7 @@ capture.sh does.
 - [x] 5b. Typed settings.
 - [x] 5c. Add, remove and reorder projects in the sidebar; missing ones dimmed.
 - [x] 5d. The projects filter, sort menu and removal prompt.
-- [x] 5e. Project icons and tints for 25 of Swift's symbol names.
+- [x] 5e. Project icons and tints.
 - [x] 5f. `projects add` and `projects list`.
 - [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
@@ -778,8 +776,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 20. Updating from the base and fetching</summary>
+<details>
+<summary>[x] 20. Updating from the base and fetching</summary>
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
@@ -794,20 +792,16 @@ capture.sh does.
   - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
-- [ ] 20c. An update stopped on conflicts:
+- [x] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
   - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [x] Abort, asking where an agent is working.
-  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
-        pane then shown, and an alert where the paste fails.
-  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
-        a new tab by itself, global and per project, which saves but does nothing
-        today.
-        With both, the row's tooltip takes Swift's words for a stop on conflicts:
-        "The worktree's menu sends them to an agent or aborts."
-        `worktrees update` then prints the `pane` it opened, and its usage says so.
+  - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [x] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, and the `pane` `worktrees update` prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
@@ -858,7 +852,9 @@ capture.sh does.
 
 - [ ] 23a. README.md and COMPAT.md for the Rust app.
 - [ ] 23b. REVIEW.md's Swift names replaced by the Rust ones.
-- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped.
+- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped, and
+      Phosphor Icons (MIT), whose licence text is in
+      `crates/multishell/resources/icons/projects/LICENSE`.
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
 
 </details>

@@ -13,7 +13,7 @@ use multishell_daemon::{SessionState, WorktreeStatus};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::folding::character_count;
-use crate::icons::Icon;
+use crate::project_glyphs::ProjectGlyph;
 use crate::sidebar::split_branch_name;
 
 /// Between a path's steps, which matching takes as a break between words.
@@ -49,7 +49,7 @@ pub(crate) enum SwitcherRowKind {
     File,
     FileTab,
     Project {
-        glyph: Icon,
+        glyph: ProjectGlyph,
         tint: Option<usize>,
         is_missing: bool,
     },

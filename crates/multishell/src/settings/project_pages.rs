@@ -29,9 +29,9 @@ use super::form::{
     label_with_info, labeled, override_columns,
 };
 use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
-use super::icon_palette::icon_group;
 use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
+use super::project_icon::icon_group;
 use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
@@ -139,7 +139,7 @@ pub(super) fn groups(
     };
     let trust = trust_card(&project, section, colors, cx);
     let groups = match section {
-        SettingsSection::General => page.general(view, cx),
+        SettingsSection::General => page.general(view, window, cx),
         SettingsSection::Worktrees => page.worktrees(view, window, cx),
         SettingsSection::HooksCreate => page.hooks_create(view, window, cx),
         SettingsSection::HooksDelete => page.hooks_delete(view, window, cx),
@@ -381,7 +381,12 @@ impl ProjectPage<'_> {
         vec![field_box(&field, true, true, self.colors).into_any_element()]
     }
 
-    fn general(&self, view: &mut SettingsView, cx: &mut Context<SettingsView>) -> Vec<AnyElement> {
+    fn general(
+        &self,
+        view: &mut SettingsView,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Vec<AnyElement> {
         let colors = self.colors;
         let folder = self.project.folder().to_path_buf();
         let home = std::env::home_dir().filter(|_| self.project.host.is_none());
@@ -486,7 +491,15 @@ impl ProjectPage<'_> {
             cx,
         );
         let sidebar = self.table(t!("project-table-sidebar"), vec![sort, active]);
-        let icon = icon_group(view, self.project, &self.in_force, &self.file, colors, cx);
+        let icon = icon_group(
+            view,
+            self.project,
+            &self.in_force,
+            &self.file,
+            colors,
+            window,
+            cx,
+        );
         let id = self.project.id().clone();
         let name = self.project.name();
         let removal = group(
@@ -657,7 +670,7 @@ impl ProjectPage<'_> {
             cx,
         );
         let has_agent = has_agent(self.workspace, settings);
-        let global_sends = self.workspace.sends_conflicts_to_preferred_agent;
+        let global_sends = self.workspace.sends_conflicts_to_preferred_agent_globally();
         let conflicts = self.override_row(
             OverrideRow {
                 id: "project-send-conflicts",
@@ -1089,7 +1102,7 @@ impl ProjectPage<'_> {
         let has_agent = agent_id.is_some();
         let auto_start_tab = Inherited::new(
             self.file_in_force.auto_starts_agent,
-            self.workspace.auto_starts_agent,
+            self.workspace.auto_starts_agent_globally(),
         );
         let tab = self.bool_row(
             "project-auto-start-tab",
@@ -1106,7 +1119,7 @@ impl ProjectPage<'_> {
         );
         let auto_start_create = Inherited::new(
             self.file_in_force.auto_starts_agent_on_create,
-            self.workspace.auto_starts_agent_on_create,
+            self.workspace.auto_starts_agent_on_create_globally(),
         );
         let create = self.bool_row(
             "project-auto-start-create",

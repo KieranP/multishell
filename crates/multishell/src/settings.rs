@@ -15,6 +15,7 @@ mod icon_palette;
 mod inherited;
 mod labels;
 mod location;
+mod project_icon;
 mod project_pages;
 #[cfg(test)]
 mod screen_reader_tests;

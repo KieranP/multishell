@@ -1573,3 +1573,37 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Not yet heard in VoiceOver or Orca
 
 </details>
+
+<details>
+<summary>41fce7b1 Conflicts sent to an agent (20c)</summary>
+
+- Send Conflicts To in a worktree's menus: an agent there, its pane then shown, or a new agent tab
+- The setting that sends an update's conflicts to the preferred agent in a new tab out of view
+- `worktrees update` prints the pane it opened, and is refused in the alert's words where none opened
+- Drawn menus have submenus
+- Fixed: a global agent switch stayed on for a project with its own agent while All Projects named none
+- Not yet seen on screen, nor run with a real agent
+
+</details>
+
+<details>
+<summary>fbda3ac0 Every project icon Swift offered (16)</summary>
+
+- All 387 icon names have a Phosphor drawing of their own, in place of 25 hand-drawn ones
+- The icon is picked from Swift's grid: 14 groups under pinned headers, a bar that jumps to one, and the arrow keys
+- Tint swatches have Swift's outline, checked disc for no tint, and ring
+- New Project's keys in its tooltip and in the New Worktree sheet with no projects
+- The grid stays inside the window, where Swift's could leave it, so it covers its own field
+
+</details>
+
+<details>
+<summary>0a8959d0 Spoken labels for the dashboard, the switcher and the Review page (17h)</summary>
+
+- Dashboard columns and cards say their state, place, what the pane runs and its message
+- A quick switcher row is said as an arrow reaches it, and typing says nothing
+- The worker chip says each worker with its task, parent and failure
+- A comment on the Review page has an undrawn Delete or Dismiss
+- The play button says Working while an action runs, and a menu item its detail and keys
+
+</details>

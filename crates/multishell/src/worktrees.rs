@@ -48,9 +48,12 @@ pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
     forget_auto_renames_but, set_name_field_open,
 };
+#[cfg(test)]
+pub(crate) use base_update::ConflictTab;
 pub(crate) use base_update::{
-    BaseUpdateStep, UpdateStop, abort_label, ask_to_abort, ask_to_update, base_update_step,
-    can_update, step_words, stop_help, stop_text, updatable_base, update_on_request, update_stop,
+    BaseUpdateStep, EndedUpdate, UpdateStop, abort_label, ask_to_abort, ask_to_update,
+    base_update_step, can_update, send_conflicts_to_new_agent_tab, step_words, stop_help,
+    stop_text, updatable_base, update_on_request, update_stop,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
 pub(crate) use folder_check::require_folder;

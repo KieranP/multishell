@@ -88,7 +88,7 @@ pub(crate) fn note_miss(
     if workspace.session(recipient.pane).is_none() {
         return note_pane_gone(page, &recipient.worktree, cx);
     }
-    let miss = t!("handoff-not-pasted", agent = recipient.agent_name.as_str());
+    let miss = super::not_pasted_words(&recipient.agent_name);
     say_over_foot(page, &recipient.worktree, miss, cx);
 }
 

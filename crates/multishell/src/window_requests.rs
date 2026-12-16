@@ -36,7 +36,7 @@ use crate::tabs::PanePlace;
 use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
-    self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
+    self, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
 };
 
 mod action_requests;
@@ -779,7 +779,7 @@ fn update_worktree(
 ) {
     cx.spawn(async move |cx| {
         let reply = match worktrees::update_on_request(&order, &is_withdrawn, cx).await {
-            Ok(outcome) => json_reply(&update_receipt(&outcome)),
+            Ok(ended) => json_reply(&update_receipt(&ended)),
             Err(refusal) => ControlReply::refused(refusal),
         };
         client.answer_window_request(ask, reply);
@@ -787,14 +787,19 @@ fn update_worktree(
     .detach();
 }
 
-fn update_receipt(outcome: &BaseUpdateOutcome) -> Value {
-    let (word, conflicts) = match outcome {
+/// `pane` only where one was opened on the conflicts.
+fn update_receipt(ended: &EndedUpdate) -> Value {
+    let (word, conflicts) = match &ended.outcome {
         BaseUpdateOutcome::Updated => ("updated", &[][..]),
         BaseUpdateOutcome::Stopped { conflicted_paths } => {
             ("conflicts", conflicted_paths.as_slice())
         }
     };
-    json!({"conflicts": conflicts, "outcome": word})
+    let mut receipt = json!({"conflicts": conflicts, "outcome": word});
+    if let Some(pane) = ended.opened_pane() {
+        receipt["pane"] = wire_uuid::text(pane.uuid()).into();
+    }
+    receipt
 }
 
 /// Git is read first, past the pace and in the background too, unless the
@@ -966,8 +971,10 @@ pub(crate) fn draw_in_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use gpui::{point, px, size};
+    use multishell_core::shared::id::SessionId;
 
     use super::*;
+    use crate::worktrees::ConflictTab;
 
     #[test]
     fn the_helper_is_refused_a_worktree_or_a_new_tab_there_where_its_folder_is_missing() {
@@ -1023,17 +1030,33 @@ mod tests {
     }
 
     #[test]
-    fn an_updates_receipt_says_how_it_ended_and_lists_the_conflicted_paths() {
-        let stopped = BaseUpdateOutcome::Stopped {
-            conflicted_paths: vec!["a.txt".to_owned()],
+    fn an_updates_receipt_says_how_it_ended_its_conflicts_and_the_pane_opened_on_them() {
+        let stopped = |conflict_tab| EndedUpdate {
+            outcome: BaseUpdateOutcome::Stopped {
+                conflicted_paths: vec!["a.txt".to_owned()],
+            },
+            conflict_tab,
         };
+        let updated = EndedUpdate {
+            outcome: BaseUpdateOutcome::Updated,
+            conflict_tab: ConflictTab::NotWanted,
+        };
+        let pane = SessionId::new();
 
         assert_eq!(
-            update_receipt(&stopped),
+            update_receipt(&stopped(ConflictTab::NotWanted)),
             json!({"conflicts": ["a.txt"], "outcome": "conflicts"})
         );
         assert_eq!(
-            update_receipt(&BaseUpdateOutcome::Updated),
+            update_receipt(&stopped(ConflictTab::Opened(pane))),
+            json!({
+                "conflicts": ["a.txt"],
+                "outcome": "conflicts",
+                "pane": wire_uuid::text(pane.uuid()),
+            })
+        );
+        assert_eq!(
+            update_receipt(&updated),
             json!({"conflicts": [], "outcome": "updated"})
         );
     }

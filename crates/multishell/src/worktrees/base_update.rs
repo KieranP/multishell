@@ -3,6 +3,7 @@
 //! run. See Docs/design/worktrees/updating-from-base.md.
 
 mod abort;
+mod conflicts;
 mod on_request;
 mod wording;
 
@@ -30,6 +31,7 @@ use crate::workspace_state::saved_workspace;
 use wording::Alert;
 
 pub(crate) use abort::ask_to_abort;
+pub(crate) use conflicts::{ConflictTab, send_conflicts_to_new_agent_tab};
 pub(crate) use on_request::update_on_request;
 pub(crate) use wording::{abort_label, step_words, stop_help, stop_text};
 
@@ -102,12 +104,20 @@ pub(crate) fn ask_to_update(
     let Some(asked) = AskedUpdate::of(worktree, method, cx) else {
         return;
     };
-    cx.spawn(async move |cx| {
-        if let Err(not_updated) = asked.update_asking_first(window, cx).await {
-            asked.tell(not_updated, cx).await;
-        }
-    })
+    cx.spawn(
+        async move |cx| match asked.update_asking_first(window, cx).await {
+            Ok(ended) => asked.target.tell_if_not_opened(ended.conflict_tab, cx),
+            Err(not_updated) => asked.tell(not_updated, cx).await,
+        },
+    )
     .detach();
+}
+
+/// An update git ran to its end or its stop.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EndedUpdate {
+    pub(crate) outcome: BaseUpdateOutcome,
+    pub(crate) conflict_tab: ConflictTab,
 }
 
 /// What a Confirm agreed to. A reason found later that it does not cover asks
@@ -174,6 +184,17 @@ impl Target {
 
     fn client(&self) -> Result<&Client, ClientError> {
         self.client.as_ref().ok_or(ClientError::Disconnected)
+    }
+
+    /// A stopped rebase detaches the worktree, so its branch is named for it.
+    fn name(&self, rebased_branch: Option<String>, cx: &App) -> String {
+        let id = &self.worktree;
+        let workspace = saved_workspace(cx);
+        workspace
+            .and_then(|it| it.custom_worktree_names.get(id).cloned())
+            .or(rebased_branch)
+            .or_else(|| Some(workspace?.worktree(id)?.name()))
+            .unwrap_or_default()
     }
 
     fn is_listed(&self, cx: &App) -> bool {
@@ -255,7 +276,7 @@ impl AskedUpdate {
         &self,
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
-    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+    ) -> Result<EndedUpdate, NotUpdated> {
         let (base_ref, mut question) = self.check_first(cx).await?;
         let mut consent = Consent::default();
         loop {
@@ -277,19 +298,26 @@ impl AskedUpdate {
         checked
     }
 
+    /// Opens the project's agent on the conflicts where its settings say so,
+    /// the row's step over by then.
     async fn update(
         &self,
         base_ref: &str,
         consent: Consent,
         is_withdrawn: &dyn Fn() -> bool,
         cx: &mut AsyncApp,
-    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+    ) -> Result<EndedUpdate, NotUpdated> {
         self.begin(BaseUpdateStep::Fetching, cx)?;
         let updated = self
             .fetch_then_update(base_ref, consent, is_withdrawn, cx)
             .await;
         self.target.end(cx);
-        updated
+        let outcome = updated?;
+        let conflict_tab = self.send_conflicts_unasked(&outcome, cx).await;
+        Ok(EndedUpdate {
+            outcome,
+            conflict_tab,
+        })
     }
 
     /// Everything is read again after the fetch, which can take minutes while

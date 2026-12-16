@@ -47,6 +47,7 @@ use crate::panel_widths::{
 };
 use crate::platform::beep;
 use crate::presentations::PresentationKind;
+use crate::project_glyphs::project_glyph;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::questions::{QuestionHold, hold_for_sheet, is_question_standing};
 use crate::quick_switcher::{
@@ -58,7 +59,7 @@ use crate::shared_settings::{
     self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
 };
 use crate::side_columns::SideColumnWidths;
-use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
+use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot};
 use crate::tabs::{OpenPanes, PanePlace, TabArea, TabPosition};
 use crate::terminal::TerminalPane;
 use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};
@@ -152,7 +153,8 @@ struct FilesPanelResize;
 
 impl Workspace {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
-        let sidebar = cx.new(Sidebar::new);
+        let panes = cx.new(|_| OpenPanes::default());
+        let sidebar = cx.new(|cx| Sidebar::new(panes.clone(), cx));
         let sidebar_events = cx.subscribe_in(
             &sidebar,
             window,
@@ -169,13 +171,15 @@ impl Workspace {
                 SidebarEvent::ClearWorktreeState(worktree) => {
                     workspace.clear_worktree_state(worktree, cx);
                 }
+                SidebarEvent::SendConflicts(recipient) => {
+                    workspace.send_conflicts(recipient.clone(), window, cx);
+                }
                 SidebarEvent::ReturnKeyboard => {
                     workspace.focused_worktree = None;
                     workspace.focus_selected(window, cx);
                 }
             },
         );
-        let panes = cx.new(|_| OpenPanes::default());
         cx.observe(&panes, |workspace, _, cx| {
             workspace.refresh_board(cx);
             cx.notify();

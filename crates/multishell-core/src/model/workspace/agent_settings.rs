@@ -22,13 +22,31 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    /// The global switch as it reads: off while All Projects names no agent,
+    /// whatever was saved, so a project's own agent does not bring it back.
+    pub fn auto_starts_agent_globally(&self) -> bool {
+        self.auto_starts_agent && self.has_global_agent()
+    }
+
+    pub fn auto_starts_agent_on_create_globally(&self) -> bool {
+        self.auto_starts_agent_on_create && self.has_global_agent()
+    }
+
+    pub fn sends_conflicts_to_preferred_agent_globally(&self) -> bool {
+        self.sends_conflicts_to_preferred_agent && self.has_global_agent()
+    }
+
+    fn has_global_agent(&self) -> bool {
+        effective_id(self.preferred_agent_id.as_deref(), None).is_some()
+    }
+
     /// Whether a new tab in this project starts its agent: the project's say
     /// where it has one, else the global, and only with an agent in force.
     pub fn auto_starts_agent(&self, project: &Project) -> bool {
         project
             .settings
             .auto_starts_agent
-            .unwrap_or(self.auto_starts_agent)
+            .unwrap_or_else(|| self.auto_starts_agent_globally())
             && self.effective_agent_id(project).is_some()
     }
 
@@ -37,7 +55,17 @@ impl Workspace {
         project
             .settings
             .auto_starts_agent_on_create
-            .unwrap_or(self.auto_starts_agent_on_create)
+            .unwrap_or_else(|| self.auto_starts_agent_on_create_globally())
+            && self.effective_agent_id(project).is_some()
+    }
+
+    /// Whether a merge or rebase here that stops on conflicts opens the agent
+    /// on them unasked.
+    pub fn sends_conflicts_to_preferred_agent(&self, project: &Project) -> bool {
+        project
+            .settings
+            .sends_conflicts_to_preferred_agent
+            .unwrap_or_else(|| self.sends_conflicts_to_preferred_agent_globally())
             && self.effective_agent_id(project).is_some()
     }
 }
@@ -121,5 +149,54 @@ mod tests {
         on_create.settings.auto_starts_agent_on_create = Some(true);
         assert!(workspace.auto_starts_agent_on_create(&on_create));
         assert!(!workspace.auto_starts_agent_on_create(&project(None, None)));
+    }
+
+    #[test]
+    fn a_global_switch_is_off_with_no_global_agent_until_the_project_turns_it_on() {
+        let switched_on = |agent: Option<&str>| Workspace {
+            preferred_agent_id: agent.map(str::to_owned),
+            auto_starts_agent: true,
+            auto_starts_agent_on_create: true,
+            sends_conflicts_to_preferred_agent: true,
+            ..Workspace::default()
+        };
+        let in_force = |workspace: &Workspace, project: &Project| {
+            [
+                workspace.auto_starts_agent(project),
+                workspace.auto_starts_agent_on_create(project),
+                workspace.sends_conflicts_to_preferred_agent(project),
+            ]
+        };
+        let with_its_own_agent = project(Some("codex"), None);
+        let mut turned_on = with_its_own_agent.clone();
+        turned_on.settings.auto_starts_agent = Some(true);
+        turned_on.settings.auto_starts_agent_on_create = Some(true);
+        turned_on.settings.sends_conflicts_to_preferred_agent = Some(true);
+
+        for no_agent in [None, Some("none")] {
+            let workspace = switched_on(no_agent);
+            assert_eq!(in_force(&workspace, &with_its_own_agent), [false; 3]);
+            assert_eq!(in_force(&workspace, &turned_on), [true; 3]);
+        }
+        let workspace = switched_on(Some("claude"));
+        assert_eq!(in_force(&workspace, &with_its_own_agent), [true; 3]);
+        assert_eq!(
+            in_force(&workspace, &project(Some("none"), None)),
+            [false; 3]
+        );
+    }
+
+    #[test]
+    fn a_projects_own_say_on_sending_conflicts_beats_the_global() {
+        let mut workspace = workspace();
+        let mut own = project(None, None);
+        own.settings.sends_conflicts_to_preferred_agent = Some(true);
+        assert!(workspace.sends_conflicts_to_preferred_agent(&own));
+        assert!(!workspace.sends_conflicts_to_preferred_agent(&project(None, None)));
+
+        workspace.sends_conflicts_to_preferred_agent = true;
+        own.settings.sends_conflicts_to_preferred_agent = Some(false);
+        assert!(!workspace.sends_conflicts_to_preferred_agent(&own));
+        assert!(workspace.sends_conflicts_to_preferred_agent(&project(None, None)));
     }
 }
