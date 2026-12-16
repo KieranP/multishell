@@ -37,16 +37,15 @@ done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h), in a web view on
-  macOS and the default browser on Linux. The page's HTML and the switch are in;
-  nothing draws the page yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h), which the owner asked
+  for first. The page's HTML and the switch are in, and nothing draws the page
+  yet. The Mac's web view and the Linux button that opens the browser are both
+  being built.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
   four times, and its findings are being fixed. Heavy terminal output and an
-  idle shell still cost more than Swift's (22f).
-
-Step 14, which the owner asked for first, is done, so the worktrees below that
-were paused for it take up their next items.
+  idle shell still cost more than Swift's (22f); the output's cause is known and
+  being fixed.
 
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
@@ -58,8 +57,8 @@ starting an item, check that none of them holds it:
 | `rendered-pages` | 12h: pages in the default browser on Linux, in progress      |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
-| `parity-2`       | 12h: the Mac's web view; next, 22e's wording and dialogs     |
-| `files-parity`   | 22f: why heavy terminal output is slow, in progress          |
+| `parity-2`       | 12h: the Mac's web view, in progress; next, 22e's wording    |
+| `files-parity`   | 22f: heavy terminal output made faster, in progress          |
 | `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | 22e: `worktrees create` and the hooks' faults, in progress   |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
@@ -145,8 +144,9 @@ shape the work:
   and behaviour so any feature can reuse them (`text_field`, not `name_field`).
   Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
   crates.io `gpui`. Revisit if it moves to the `gpui` crate.
-- **The system draws rendered pages** (12h): WKWebView on macOS, the default
-  browser on Linux. No HTML engine is bundled.
+- **The system draws rendered pages** (12h): WKWebView in GPUI's `NativeView` on
+  macOS, the default browser on Linux. No HTML engine is bundled, and not `wry`,
+  which cannot run our script with the page's scripts off.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
 - **Screenshots in every build**: `multishell-cli debug screenshot <path>`

@@ -21,6 +21,9 @@ To look at on screen, as no test can show it:
 - Live typing, key repeat, IME candidates, cursor blink, trackpad speed, left
   and right Option, and the pointer hiding while typing.
 - Drags, sheets, menus, submenus, dialogs, scroll bars and the waiting pulse.
+- A rendered page on a Mac, once 12h draws it: a menu and a sheet over it, a
+  divider dragged beside it, pinch zoom, Space, Cmd+C, and Cmd+W with the page
+  holding the keyboard.
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
 - The banner's sound and click in the signed app (19b).
@@ -40,11 +43,17 @@ To run once:
 <details open>
 <summary><b>Before the port is called done</b></summary>
 
-- The full test suites once more. On Linux, lint and all 5,573 tests passed on
-  2026-12-17 at abe53670. On macOS the whole suite last ran after 17f; each
-  merge since has run only the tests near it.
-- `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
-  runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
+- The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
+  at abe53670, and lint at 374c2f10. On macOS the whole suite last ran after
+  17f; each merge since has run only the tests near it.
+- Four tests that failed once on 2026-12-17 and passed when run again, with no
+  cause found for any:
+  - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
+    runs. Perhaps it pushes before FSEvents is live.
+  - `a_branch_whose_only_commit_is_a_merge_of_the_trunk_is_not_merged` got no
+    verdict, so a git read failed or did not start.
+  - `the_app_beside_the_helper_is_started_and_open_returns_once_it_answers` and
+    `each_command_asks_for_what_its_words_say` each timed out after 30 seconds.
 - The linker says the app's debug test binary holds more unwind data than its
   compact table can index. Check the release build does not say so.
 - A code review and cleanup pass over the whole branch. It starts with
@@ -229,7 +238,7 @@ capture.sh does.
   - [ ] Background images and opacity, padding balance and colour, and alpha
         blending.
   - [ ] Bold and italic families, styles, variations, code point maps, thicken
-        and the `adjust-` keys.
+        and the `adjust-` keys. Written in `step-3`, not yet built or tested.
   - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.
@@ -401,17 +410,23 @@ capture.sh does.
         with no view to use them yet.
   - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
-  - [ ] macOS: the page in a web view that follows its pane, with menus,
-        popovers and dialogs still above it, and no page scripts.
+  - [x] macOS: a trial of the web view in GPUI's own `NativeView`, which draws
+        menus, popovers and dialogs above it. `wry` was tried and left out: it
+        resolves no relative link and cannot run our script with the page's off.
+  - [ ] macOS: the page in that view, following its pane, with no page scripts.
+        In progress in `parity-2`, with the colours and links below.
   - [ ] macOS: worktree images through the daemon, inline `data:` images, and
         remote ones from public addresses alone.
   - [ ] macOS: the theme's colours and the file font, and pinch zoom.
   - [ ] macOS: links by the pane's rule, with a beep for a refused one.
   - [ ] macOS: find, and the scroll kept until quit and across a re-read.
+  - [ ] macOS: `debug screenshot` with the page in the shot, as GPUI's own
+        capture leaves a hole where the web view is.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
-  - [ ] Linux: the page opened in the default browser, with its images, for a
-        file on this machine or on a remote host.
+  - [ ] Linux: a button that opens the page in the default browser, with its
+        images, for a file on this machine or on a remote host. GPUI's
+        `NativeView` is macOS only. In progress in `rendered-pages`.
 - [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
@@ -956,17 +971,21 @@ capture.sh does.
         an agent not installed, answered with the alert's words.
   - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
-  - [ ] Found by reading the docs against the code: a server a hook leaves in the
-        background gets SIGPIPE, a hook ending as its timeout fires reads as
-        timed out, a search is not run again for an edit that leaves the counts
-        alone, and editors are looked for on an async thread. No test holds that
-        git reads write nothing under `.git`, nor the themes' contrast figures,
-        which the header's lit glyphs miss in three themes.
+  - [ ] `worktrees create` answered with the alert's words where the first tab's
+        agent is not installed. In progress in `step-16`.
+  - [ ] Found by reading the docs against the code, and in progress in
+        `step-16`: a server a hook leaves in the background gets SIGPIPE, a hook
+        ending as its timeout fires reads as timed out, and editors are looked
+        for on an async thread.
+  - [ ] Found the same way, not begun: a search is not run again for an edit
+        that leaves the counts alone. No test holds that git reads write nothing
+        under `.git`, nor the themes' contrast figures, which the header's lit
+        glyphs miss in three themes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics
         memory not mapped in and heap in use, promised files, the quit question
-        from the Dock and at log out, mouse buttons past forward and a key let go
-        under Cmd, and the date and number patterns of a Linux locale.
+        from the Dock and at log out, mouse buttons past forward and a key let
+        go under Cmd, and the date and number patterns of a Linux locale.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes. Measured on
@@ -974,8 +993,13 @@ capture.sh does.
       0.24; 20 more tabs 97 MB against 200; a diff of 400 files open 98 MB
       against 208; a search of 60,000 files 0.7 s each.
   - [ ] Heavy output is slower: 134 MB of coloured lines at 50 MB/s on 6.8 s of
-        CPU, against 86 MB/s on 2.4 s.
-  - [ ] One idle shell takes 0.13% of a core against 0.05%.
+        CPU, against 86 MB/s on 2.4 s. Each 1 KB the pty gives makes its own
+        trip through the app. In progress in `files-parity`: gathering up to 64
+        KB a trip as Ghostty does, faster scans for escapes, and one wait for
+        the shell's exit. Expected to leave 1.3 times Swift's CPU, the rest
+        being the second parse that a daemon costs.
+  - [ ] One idle shell takes 0.13% of a core against 0.05%. Its cause is looked
+        for with the output's.
   - [ ] With the window in view: scrolling, frame times and the Files panel of a
         large repository, which Swift refuses to list while covered.
   - [ ] The static Linux helper against a glibc one on an idle machine, to
