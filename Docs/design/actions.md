@@ -128,7 +128,8 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   action's name took its keys, and a trailing space lost them at the next
   launch, the read trimming what the keys were stored under.
 - **No action starts in a worktree a create or remove is running in**, as no new
-  tab does; `actions run` is refused there as `tabs open` is.
+  tab does; `actions run` is refused there as `tabs open` is. Both menus list its
+  actions greyed, since a pick there would do nothing.
 
 - **Only the keys of actions in force are taken from the panes.** A row with no
   command, or a file's action deleted or not trusted, runs nothing, and its keys

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{
     AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight,
     HoverListenerMode, Hsla, MouseButton, Pixels, Point, Role, ScrollHandle, SharedString,
-    Stateful, Toggled, Window, anchored, deferred, div, prelude::*, px, svg,
+    Stateful, Toggled, Window, anchored, deferred, div, prelude::*, px, relative, svg,
 };
 
 pub(crate) use self::menu_keyboard::has_open_menu;
@@ -20,11 +20,14 @@ use self::menu_state::{Choose, Dismiss, MenuRow, MenuState, RowAct};
 use self::submenu::SubmenuRow;
 use super::screen_reader::{DisabledControl, ScreenReaderText, announcement};
 use crate::icons::Icon;
+use crate::metrics::TEXT_LINE_HEIGHT;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// As an AppKit menu sets its items: a row's height and its text's inset.
 const ITEM_HEIGHT: f32 = 22.0;
 const ITEM_SIDE_INSET: f32 = 10.0;
+/// What AppKit adds to an item's height for a subtitle.
+const SUBTITLE_HEIGHT: f32 = 12.0;
 const MARK_GAP: f32 = 6.0;
 const MARK_SIDE: f32 = 14.0;
 const SEPARATOR_HEIGHT: f32 = 9.0;
@@ -35,9 +38,10 @@ const MENU_MIN_WIDTH: f32 = 160.0;
 /// AppKit draws an item it cannot act on at about this share of its text.
 const DISABLED_TEXT_OPACITY: f32 = 0.35;
 const HEADING_TEXT_OPACITY: f32 = 0.6;
-const DETAIL_TEXT_OPACITY: f32 = 0.6;
+const SUBTITLE_TEXT_OPACITY: f32 = 0.6;
+const KEYS_TEXT_OPACITY: f32 = 0.6;
 const KEYS_GAP: f32 = 18.0;
-const HEADING_SIZE_BELOW_ITEMS: f32 = 2.0;
+const SMALL_SIZE_BELOW_ITEMS: f32 = 2.0;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
 
@@ -55,8 +59,8 @@ pub(crate) enum ContextMenuItem {
         is_checked: Option<bool>,
         /// Drawn between the mark and the label, as an AppKit item's image.
         icon: Option<AnyElement>,
-        /// Dimmed after the label.
-        detail: Option<SharedString>,
+        /// Small and dimmed under the label.
+        subtitle: Option<SharedString>,
         /// At the row's end, as a menu bar draws an item's keys.
         keys: Option<SharedString>,
         /// `None` draws the item dimmed and leaves it inert.
@@ -83,7 +87,7 @@ impl ContextMenuItem {
             mark: None,
             is_checked: None,
             icon: None,
-            detail: None,
+            subtitle: None,
             keys: None,
             on_click: Some(Rc::new(on_click)),
         }
@@ -161,9 +165,9 @@ impl ContextMenuItem {
         self
     }
 
-    pub(crate) fn with_detail(mut self, text: impl Into<SharedString>) -> ContextMenuItem {
-        if let ContextMenuItem::Action { detail, .. } = &mut self {
-            *detail = Some(text.into());
+    pub(crate) fn with_subtitle(mut self, text: impl Into<SharedString>) -> ContextMenuItem {
+        if let ContextMenuItem::Action { subtitle, .. } = &mut self {
+            *subtitle = Some(text.into());
         }
         self
     }
@@ -180,13 +184,13 @@ impl ContextMenuItem {
             ContextMenuItem::Action {
                 label,
                 is_checked,
-                detail,
+                subtitle,
                 keys,
                 on_click,
                 ..
             } => MenuRow {
                 label: label.clone(),
-                spoken: spoken_item(label, detail.as_ref(), keys.as_ref()).into(),
+                spoken: spoken_item(label, subtitle.as_ref(), keys.as_ref()).into(),
                 is_checked: *is_checked == Some(true),
                 act: on_click.clone().map_or(RowAct::Inert, RowAct::Choose),
             },
@@ -439,6 +443,7 @@ fn menu_card(
     let (moved, left, scrolled) = (follow.clone(), follow.clone(), follow);
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .role(Role::Menu)
         .track_scroll(drawn)
         .occlude()
@@ -502,7 +507,7 @@ fn menu_rows(
                 .items_center()
                 .h(px(ITEM_HEIGHT))
                 .px(px(ITEM_SIDE_INSET))
-                .text_size(px(font_size - HEADING_SIZE_BELOW_ITEMS))
+                .text_size(px(font_size - SMALL_SIZE_BELOW_ITEMS))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text)
                 .opacity(HEADING_TEXT_OPACITY)
@@ -513,11 +518,11 @@ fn menu_rows(
                 mark,
                 is_checked,
                 icon,
-                detail,
+                subtitle,
                 keys,
                 on_click,
             } => {
-                let spoken = spoken_item(&label, detail.as_ref(), keys.as_ref());
+                let spoken = spoken_item(&label, subtitle.as_ref(), keys.as_ref());
                 let row = item_row(index)
                     .map(|row| match is_checked {
                         Some(is_checked) => row
@@ -528,13 +533,17 @@ fn menu_rows(
                     .aria_label(spoken)
                     .when(has_marks, |row| row.child(mark_square(mark)))
                     .children(icon)
-                    .child(label)
-                    .children(detail.map(|it| div().opacity(DETAIL_TEXT_OPACITY).child(it)))
+                    .map(|row| match subtitle {
+                        Some(subtitle) => row
+                            .h(px(ITEM_HEIGHT + SUBTITLE_HEIGHT))
+                            .child(label_over_subtitle(label, subtitle, font_size)),
+                        None => row.child(label),
+                    })
                     .children(keys.map(|it| {
                         div()
                             .ml_auto()
                             .pl(px(KEYS_GAP))
-                            .opacity(DETAIL_TEXT_OPACITY)
+                            .opacity(KEYS_TEXT_OPACITY)
                             .child(it)
                     }));
                 match on_click {
@@ -565,12 +574,23 @@ fn menu_rows(
         .collect()
 }
 
+fn label_over_subtitle(label: SharedString, subtitle: SharedString, font_size: f32) -> Div {
+    let lines = div().line_height(relative(TEXT_LINE_HEIGHT));
+    lines.child(label).child(
+        div()
+            .debug_selector(|| "context-menu-subtitle".to_owned())
+            .text_size(px(font_size - SMALL_SIZE_BELOW_ITEMS))
+            .opacity(SUBTITLE_TEXT_OPACITY)
+            .child(subtitle),
+    )
+}
+
 fn spoken_item(
     label: &SharedString,
-    detail: Option<&SharedString>,
+    subtitle: Option<&SharedString>,
     keys: Option<&SharedString>,
 ) -> String {
-    let parts = [Some(label), detail, keys].into_iter().flatten();
+    let parts = [Some(label), subtitle, keys].into_iter().flatten();
     parts
         .map(SharedString::as_ref)
         .collect::<Vec<_>>()

@@ -23,11 +23,11 @@ use crate::words::t;
 pub(super) const WORKTREE_MENU_BUTTON: &str = "worktree-actions";
 
 /// The buttons' width with the header's end after them.
-pub(super) fn header_buttons_width(shows_panel: bool) -> f32 {
-    let toggle = if shows_panel {
-        0.0
-    } else {
+pub(super) fn header_buttons_width(shows_toggle: bool) -> f32 {
+    let toggle = if shows_toggle {
         ITEM_GAP + HEADER_GLYPH_BUTTON_SIDE
+    } else {
+        0.0
     };
     let play_and_menu = HEADER_GLYPH_BUTTON_SIDE * 2.0 + ITEM_GAP;
     play_and_menu + toggle + PANEL_SIDE_INSET
@@ -37,7 +37,7 @@ impl Workspace {
     pub(super) fn header_buttons(
         &self,
         worktree: &WorktreeId,
-        shows_panel: bool,
+        shows_toggle: bool,
         cx: &Context<Workspace>,
     ) -> AnyElement {
         let theme = cx.global::<Appearance>().theme;
@@ -50,7 +50,7 @@ impl Workspace {
             .pr(px(PANEL_SIDE_INSET))
             .child(self.play_button(worktree, cx))
             .child(self.worktree_menu_button(worktree, cx))
-            .when(!shows_panel, |buttons| {
+            .when(shows_toggle, |buttons| {
                 buttons.child(files_panel_toggle(false, theme))
             })
             .into_any_element()

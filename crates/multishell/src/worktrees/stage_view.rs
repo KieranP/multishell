@@ -7,28 +7,25 @@ use std::path::Path;
 use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px, svg};
 
 use super::stages::{self, Stage, StageFailure, WorktreeStage};
-use crate::components::block_button::{BlockButtonColors, block_button};
+use crate::components::placeholder::placeholder;
 use crate::components::progress_spinner::progress_spinner;
+use crate::components::system_button::{SystemButtonStyle, system_button};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
-// Fixed, as the no-tabs placeholder's are.
-const TITLE_SIZE: f32 = 15.0;
-const DETAIL_SIZE: f32 = 13.0;
-const OUTPUT_SIZE: f32 = 12.0;
 /// AppKit's large spinner.
 const SPINNER_SIZE: f32 = 32.0;
 const WARNING_SIZE: f32 = 34.0;
-const SYMBOL_GAP: f32 = 20.0;
-const PADDING: f32 = 48.0;
-const LINE_GAP: f32 = 10.0;
-const TEXT_MAX_WIDTH: f32 = 520.0;
-const OUTPUT_MAX_LINES: usize = 15;
+const FOOTER_GAP: f32 = 18.0;
+const OUTPUT_TEXT_SIZE: f32 = 11.0;
+/// SwiftUI's line for monospaced text of that size.
+const OUTPUT_LINE_HEIGHT: f32 = 14.0;
+const OUTPUT_MAX_WIDTH: f32 = 520.0;
+const OUTPUT_HEIGHT: f32 = 180.0;
 const OUTPUT_PADDING: f32 = 10.0;
 const OUTPUT_CORNER_RADIUS: f32 = 6.0;
 
@@ -117,21 +114,18 @@ pub(crate) fn stage_view(
             .into_any_element(),
         None => progress_spinner(theme, SPINNER_SIZE),
     };
-    let colors = BlockButtonColors {
-        background: color(InterfaceColorKey::BlockBackground),
-        border: color(InterfaceColorKey::Border),
-        text: color(InterfaceColorKey::TextSecondary),
-        hovered_text: color(InterfaceColorKey::Text),
-    };
     let key = folder.to_path_buf();
     let button = if stage.failure.is_some() {
+        let prominent = SystemButtonStyle::Prominent;
+        let label = t!("action-dismiss");
         Some(
-            block_button("dismiss-stage", t!("action-dismiss"), None, colors)
+            system_button("dismiss-stage", label, None, prominent, theme, window)
                 .on_click(move |_, _, cx| stages::dismiss(&key, cx)),
         )
     } else {
         cancel_help(stage).map(|help| {
-            block_button("cancel-stage", t!("action-cancel"), None, colors)
+            let (label, plain) = (t!("action-cancel"), SystemButtonStyle::Plain);
+            system_button("cancel-stage", label, None, plain, theme, window)
                 .with_tooltip(help)
                 .on_click(move |_, _, cx| stages::cancel(&key, cx))
         })
@@ -143,65 +137,37 @@ pub(crate) fn stage_view(
         .filter(|said| !said.is_empty())
         .map(|said| {
             let colors = TextFieldColors {
-                text: color(InterfaceColorKey::TextSecondary),
+                text: color(InterfaceColorKey::Text),
                 placeholder: color(InterfaceColorKey::TextTertiary),
                 selection: color(InterfaceColorKey::SelectionBackground),
             };
             let key = ElementId::from(SharedString::from(stage_output_id(folder)));
             let output = window.use_keyed_state(key, cx, |window, cx| {
-                TextField::selectable_text(said, colors, window, cx)
-                    .multi_line(1..=OUTPUT_MAX_LINES)
+                TextField::selectable_text(said, colors, window, cx).filling_height()
             });
             output.update(cx, |output, cx| output.set_colors(colors, cx));
             output
         });
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(LINE_GAP))
-        .p(px(PADDING))
-        .bg(color(InterfaceColorKey::Background))
-        .child(div().mb(px(SYMBOL_GAP - LINE_GAP)).child(symbol))
-        .child(
-            div()
-                .max_w(px(TEXT_MAX_WIDTH))
-                .text_center()
-                .text_size(px(TITLE_SIZE))
-                .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(title)),
-        )
-        .child(
-            div()
-                .max_w(px(TEXT_MAX_WIDTH))
-                .text_center()
-                .text_size(px(DETAIL_SIZE))
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(detail)),
-        )
+    placeholder(symbol, title, detail, theme)
         .when_some(said, |view, said| {
             view.child(
                 div()
+                    .mt(px(FOOTER_GAP))
                     .w_full()
-                    .max_w(px(TEXT_MAX_WIDTH))
+                    .max_w(px(OUTPUT_MAX_WIDTH))
+                    .h(px(OUTPUT_HEIGHT))
+                    .min_h_0()
                     .p(px(OUTPUT_PADDING))
                     .rounded(px(OUTPUT_CORNER_RADIUS))
                     .bg(color(InterfaceColorKey::BlockBackground))
                     .font_family(MONOSPACED_FAMILY)
-                    .text_size(px(OUTPUT_SIZE))
+                    .text_size(px(OUTPUT_TEXT_SIZE))
+                    .line_height(px(OUTPUT_LINE_HEIGHT))
                     .debug_selector(|| "stage-output".to_owned())
                     .child(said),
             )
         })
-        .when_some(button, |view, button| {
-            view.child(
-                div()
-                    .mt(px(PLACEHOLDER_FOOTER_GAP - LINE_GAP))
-                    .child(button),
-            )
-        })
+        .children(button.map(|button| button.mt(px(FOOTER_GAP))))
         .into_any_element()
 }
 
@@ -212,6 +178,8 @@ fn stage_output_id(folder: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use gpui::{VisualTestContext, size};
 
     use super::*;
 
@@ -254,15 +222,13 @@ mod tests {
         assert_eq!(cancel_help(&stage(Stage::AddingWorktree, None)), None);
     }
 
-    #[test]
-    fn a_failed_hooks_output_is_selected_and_copied_from_the_pane() {
-        use crate::components::text_field;
+    /// The pane of a post-create hook that failed saying two lines, in the active window.
+    fn failed_hooks_pane() -> (tempfile::TempDir, VisualTestContext) {
         let folder = PathBuf::from("/repos/demo");
-        let (_state, mut store) = crate::workspace::tests::store_with_one_project();
+        let (state, mut store) = crate::workspace::tests::store_with_one_project();
         store.select_worktree(Some(&folder));
         let (mut cx, window) = crate::workspace::tests::window_over(store);
         cx.update(|cx| {
-            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             stages::begin(&folder, &folder, "main", Stage::PostCreateHook, cx);
             let failure = StageFailure::PostCreateHook {
                 did_finish: true,
@@ -273,8 +239,47 @@ mod tests {
         window
             .update(&mut cx, |_, window, _| window.activate_window())
             .unwrap();
-        let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+        let visual = VisualTestContext::from_window(window.into(), &cx);
         visual.run_until_parked();
+        (state, visual)
+    }
+
+    #[test]
+    fn a_failed_hook_is_titled_in_18_points_over_a_box_180_tall_and_a_system_button() {
+        let (_state, mut visual) = failed_hooks_pane();
+        let mut bounds = |selector| visual.debug_bounds(selector).unwrap();
+
+        assert_eq!(bounds("placeholder-title").size.height, px(21.5));
+        assert_eq!(bounds("stage-output").size, size(px(520.0), px(180.0)));
+        assert_eq!(bounds("dismiss-stage").size.height, px(24.0));
+        assert_eq!(
+            bounds("dismiss-stage").top() - bounds("stage-output").bottom(),
+            px(18.0)
+        );
+    }
+
+    #[test]
+    fn in_the_smallest_window_the_output_gives_way_and_dismiss_stays_in_view() {
+        let (_state, mut visual) = failed_hooks_pane();
+        let window = size(px(720.0), px(420.0));
+        visual.simulate_resize(window);
+        visual.run_until_parked();
+
+        let output = visual.debug_bounds("stage-output").unwrap();
+        let dismiss = visual.debug_bounds("dismiss-stage").unwrap();
+
+        assert!(output.size.height < px(180.0), "{output:?}");
+        assert!(output.size.height > px(60.0), "{output:?}");
+        assert!(dismiss.bottom() < window.height, "{dismiss:?}");
+    }
+
+    #[test]
+    fn a_failed_hooks_output_is_selected_and_copied_from_the_pane() {
+        use crate::components::text_field;
+        let (_state, mut visual) = failed_hooks_pane();
+        visual.update(|_, cx| {
+            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+        });
         let output = visual.debug_bounds("stage-output").unwrap();
 
         visual.simulate_click(output.center(), gpui::Modifiers::none());

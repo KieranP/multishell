@@ -31,6 +31,7 @@ pub(crate) mod sheet_text;
 pub(crate) mod slider;
 pub(crate) mod split_divider;
 pub(crate) mod state_dot;
+pub(crate) mod system_button;
 pub(crate) mod system_colors;
 pub(crate) mod text_field;
 pub(crate) mod text_highlight;

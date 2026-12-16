@@ -102,6 +102,26 @@ pub(crate) fn branch_name_form(
     BranchNameForm::Leaf { leaf }
 }
 
+/// The widest form of `name` that `room` fits and the width it is drawn at.
+/// A name the user gave is no branch, so a `/` in it parts nothing.
+pub(crate) fn fitted_name(
+    name: &str,
+    is_branch: bool,
+    room: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> (BranchNameForm, f32) {
+    let form = if is_branch {
+        branch_name_form(name, room, width_of)
+    } else {
+        BranchNameForm::Leaf {
+            leaf: name.to_owned(),
+        }
+    };
+    let (prefix, leaf) = form.clone().into_drawn();
+    let width = width_of(&format!("{}{leaf}", prefix.unwrap_or_default()));
+    (form, width.min(room).max(0.0))
+}
+
 /// A branch in the `form` its room allows, the prefix in a colour of its own.
 pub(crate) fn branch_name_text(form: BranchNameForm, prefix_color: Hsla, leaf_color: Hsla) -> Div {
     let (prefix, leaf) = form.into_drawn();
@@ -697,7 +717,7 @@ pub(crate) fn git_counts_width(badge: &GitBadge, metrics: Metrics, width_of: Tex
         .map(|(_, text)| {
             width_of(
                 text,
-                TextFace::Interface(FontWeight::MEDIUM),
+                TextFace::InterfaceDigits(FontWeight::MEDIUM),
                 metrics.badge(),
             )
         })
@@ -731,6 +751,7 @@ pub(crate) fn git_counts(
         .whitespace_nowrap()
         .text_size(px(metrics.badge()))
         .font_weight(FontWeight::MEDIUM)
+        .font_features(tabular_digits())
         .children(parts)
         .into_any_element()
 }

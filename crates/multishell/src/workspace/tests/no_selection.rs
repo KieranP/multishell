@@ -25,3 +25,20 @@ fn with_nothing_selected_new_project_is_offered_only_where_there_is_no_project()
     let (empty, _) = WorkspaceStore::restored_from(state_file);
     assert!(shows_new_project_button(empty));
 }
+
+#[test]
+fn with_no_project_the_placeholder_stands_midway_down_the_detail() {
+    let folder = tempfile::tempdir().unwrap();
+    let state_file = StateFile::new(folder.path().join("state.json"));
+    let (empty, _) = WorkspaceStore::restored_from(state_file);
+    let (cx, window) = window_over(empty);
+    let mut cx = VisualTestContext::from_window(window.into(), &cx);
+    cx.simulate_resize(gpui::size(px(1000.0), px(840.0)));
+    cx.run_until_parked();
+
+    let button = cx.debug_bounds("placeholder-new-project").unwrap();
+
+    let middle_of_detail = (840.0 + HEADER_HEIGHT) / 2.0;
+    assert!(button.top() > px(middle_of_detail), "{button:?}");
+    assert_eq!(button.size.height, px(24.0));
+}

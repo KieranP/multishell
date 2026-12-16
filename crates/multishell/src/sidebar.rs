@@ -97,8 +97,7 @@ pub(crate) use sort_menu::order_name;
 #[cfg(test)]
 pub(crate) use worktree_row::NAME_FIELD_SELECTOR;
 pub(crate) use worktree_row::{
-    BranchNameForm, branch_name_form, branch_name_text, git_counts, git_counts_width,
-    split_branch_name,
+    BranchNameForm, branch_name_text, fitted_name, git_counts, git_counts_width, split_branch_name,
 };
 
 /// Below the Projects label, before the first row.

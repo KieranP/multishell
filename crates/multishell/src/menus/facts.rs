@@ -7,7 +7,7 @@ use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
 use crate::debug_tools::are_debug_tools_on;
 use crate::files_panel::{PanelPage, saved_page};
-use crate::project_actions::{OfferedAction, actions_offered_in};
+use crate::project_actions::{OfferedAction, actions_of, can_run_actions_in};
 use crate::theme::every_theme;
 use crate::workspace::{Workspace, worktree_in_view};
 use crate::workspace_state::saved_workspace;
@@ -18,6 +18,7 @@ pub(crate) struct MenuFacts {
     /// The selected worktree's in force, as the play menu groups them.
     pub(crate) actions: Vec<Vec<OfferedAction>>,
     pub(crate) are_debug_tools_on: bool,
+    pub(crate) can_run_actions: bool,
     pub(crate) has_project: bool,
     pub(crate) has_worktree_in_view: bool,
     /// A sheet holds the window, so nothing under it acts.
@@ -60,12 +61,13 @@ impl MenuFacts {
 
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> MenuFacts {
         let saved = saved_workspace(cx);
+        let selected = saved.and_then(|it| it.selected_worktree_id.as_ref());
         MenuFacts {
-            actions: saved
-                .and_then(|it| it.selected_worktree_id.as_ref())
-                .map(|worktree| actions_offered_in(worktree, cx).in_force)
+            actions: selected
+                .map(|worktree| actions_of(worktree, cx).in_force)
                 .unwrap_or_default(),
             are_debug_tools_on: are_debug_tools_on(cx),
+            can_run_actions: selected.is_some_and(|it| can_run_actions_in(it, cx)),
             has_project: saved.is_some_and(|it| !it.projects.is_empty()),
             has_worktree_in_view: worktree_in_view(cx).is_some(),
             is_sheet_up: workspace.is_sheet_up(),
@@ -87,7 +89,7 @@ pub(super) fn can_act(command: &MenuCommand, facts: &MenuFacts) -> bool {
     use ShortcutCommand::*;
     let shortcut = match command {
         MenuCommand::Shortcut(shortcut) => shortcut,
-        MenuCommand::RunAction(_) => return !facts.is_sheet_up,
+        MenuCommand::RunAction(_) => return facts.can_run_actions && !facts.is_sheet_up,
         _ => return true,
     };
     if command.is_for_keyboard_holder() {

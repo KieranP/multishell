@@ -771,7 +771,7 @@ impl Workspace {
     }
 
     /// `header_text` drawn, else a clear band where the title bar
-    /// sits. Its buttons act on a worktree in view, not on one being made.
+    /// sits. A worktree git does not list yet has no buttons.
     fn header(
         &self,
         width: f32,
@@ -784,12 +784,13 @@ impl Workspace {
             return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
         };
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
-        let Some(worktree) = worktree_in_view(cx) else {
+        let Some(worktree) = worktree_in_header(cx) else {
             return worktree_header(text, width, appearance.theme, appearance.metrics, &width_of);
         };
+        let shows_toggle = !shows_panel && worktree_in_view(cx).is_some();
         let header = worktree_header(
             text,
-            width - header_buttons_width(shows_panel),
+            width - header_buttons_width(shows_toggle),
             appearance.theme,
             appearance.metrics,
             &width_of,
@@ -803,7 +804,7 @@ impl Workspace {
                 .theme
                 .interface_color(InterfaceColorKey::Background, InterfaceSection::Header))
             .child(div().flex_1().min_w_0().child(header))
-            .child(self.header_buttons(worktree, shows_panel, cx))
+            .child(self.header_buttons(worktree.id(), shows_toggle, cx))
             .into_any_element()
     }
 
@@ -1114,7 +1115,7 @@ impl Workspace {
         let selected =
             saved_workspace(cx).and_then(|workspace| workspace.selected_worktree_id.as_deref());
         let Some(shown) = creation.or(selected).map(Path::to_path_buf) else {
-            return Some(no_selection_placeholder::render(cx).into_any_element());
+            return Some(no_selection_placeholder::render(window, cx).into_any_element());
         };
         if let Some(stage) = stage_of(&shown, cx).cloned() {
             return Some(stage_view(&shown, &stage, theme, window, cx));
@@ -1202,10 +1203,11 @@ impl Render for Workspace {
         self.update_seen_worktree(window, cx);
         self.settle_edge_drag(cx);
         menus::follow(self, cx);
-        if self.header_menu.as_ref() != worktree_in_view(cx) {
+        let in_header = worktree_in_header(cx).map(Worktree::id);
+        if self.header_menu.as_ref() != in_header {
             self.header_menu = None;
         }
-        if self.play_menu.as_ref() != worktree_in_view(cx) {
+        if self.play_menu.as_ref() != in_header {
             self.play_menu = None;
         }
         let appearance = cx.global::<Appearance>();
@@ -1403,15 +1405,25 @@ fn creation_in_view(cx: &App) -> Option<(&Path, &WorktreeStage)> {
     Some((folder, stage_of(folder, cx)?))
 }
 
+/// The worktree the header names and its buttons act on, mid-stage or not;
+/// none under the board, which draws its own.
+fn worktree_in_header(cx: &App) -> Option<&Worktree> {
+    if agents::is_board_shown(cx) {
+        return None;
+    }
+    let workspace = saved_workspace(cx)?;
+    match creation_in_view(cx) {
+        Some((folder, _)) => workspace.worktree(folder),
+        None => workspace.selected_worktree(),
+    }
+}
+
 /// What the header names: the worktree the detail is about, one still being
 /// created by its branch; `None` where there is none.
 fn header_text(cx: &App) -> Option<HeaderText> {
     let workspace = saved_workspace(cx)?;
     let creation = creation_in_view(cx);
-    let worktree = match creation {
-        Some((folder, _)) => workspace.worktree(folder),
-        None => workspace.selected_worktree(),
-    };
+    let worktree = worktree_in_header(cx);
     let (project, folder, worktree_name) = match (worktree, creation) {
         (Some(worktree), _) => (
             &worktree.project_id,

@@ -889,14 +889,17 @@ capture.sh does.
         ended, and what a project's row answers to.
   - [x] Creates and removals that can lose work or run a hook out of place.
   - [x] The sidebar's look, red alert buttons and the New Worktree sheet.
-  - [ ] The sidebar's and dialogs' wording, and the create and remove pane's
-        text sizes and prominent Dismiss.
+  - [ ] The sidebar's and dialogs' wording.
+  - [x] The create and remove pane's look, the header's play and ⋯ buttons while
+        it shows, and the empty detail's New Project.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
         failing at its start, and the switcher behind another app.
+  - [x] A board card's git counts, project name and border, and the play menu's
+        place and its runs' words.
   - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
         lights.
   - [ ] What is left of panes and the switcher.
-  - [ ] The stage pane, the header, the board and notifications.
+  - [ ] Notifications.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
   - [x] The Files panel's and file tabs' look.

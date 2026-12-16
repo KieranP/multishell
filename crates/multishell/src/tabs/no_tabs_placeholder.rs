@@ -11,8 +11,11 @@ use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of};
 use crate::agents::{MarkLight, PaneMark, lit_pane_mark};
 use crate::appearance::Appearance;
 use crate::components::block_button::{BUTTON_TEXT_SIZE, block_button};
-use crate::components::placeholder::{PADDING, TITLE_SIZE, placeholder, placeholder_button_colors};
+use crate::components::placeholder::{
+    PADDING, TITLE_SIZE, placeholder, placeholder_button_colors, placeholder_symbol,
+};
 use crate::icons::{Icon, TERMINAL_ASPECT_RATIO};
+use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::text_width::{TextFace, line_width_in};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -92,6 +95,7 @@ pub(super) fn render(
             .collect();
 
     let buttons = div()
+        .mt(px(PLACEHOLDER_FOOTER_GAP))
         .w_full()
         .max_w(px(BUTTONS_MAX_WIDTH))
         .flex()
@@ -101,14 +105,8 @@ pub(super) fn render(
         .gap(px(BUTTON_GAP))
         .child(shell_button)
         .children(agent_buttons);
-    placeholder(
-        Icon::Terminal,
-        TERMINAL_ASPECT_RATIO,
-        title,
-        caption,
-        Some(buttons),
-        theme,
-    )
+    let symbol = placeholder_symbol(Icon::Terminal, TERMINAL_ASPECT_RATIO, theme);
+    placeholder(symbol, title, caption, theme).child(buttons)
 }
 
 #[cfg(test)]

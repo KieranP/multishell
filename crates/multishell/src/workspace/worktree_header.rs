@@ -12,9 +12,7 @@ use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
 use crate::project_glyphs::ProjectGlyph;
-use crate::sidebar::{
-    BranchNameForm, DIMMED_PROJECT_ICON_OPACITY, branch_name_form, branch_name_text, project_icon,
-};
+use crate::sidebar::{DIMMED_PROJECT_ICON_OPACITY, branch_name_text, fitted_name, project_icon};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -64,26 +62,6 @@ pub(super) fn header_fit(width: f32, widths: HeaderWidths, path_floor: f32) -> H
         branch,
         path: path_fit(room, widths.path, path_floor),
     }
-}
-
-/// The widest form of `name` that `room` fits and the width it is drawn at.
-/// A name the user gave is no branch, so a `/` in it parts nothing.
-fn fitted_name(
-    name: &str,
-    is_branch: bool,
-    room: f32,
-    width_of: &dyn Fn(&str) -> f32,
-) -> (BranchNameForm, f32) {
-    let form = if is_branch {
-        branch_name_form(name, room, width_of)
-    } else {
-        BranchNameForm::Leaf {
-            leaf: name.to_owned(),
-        }
-    };
-    let (prefix, leaf) = form.clone().into_drawn();
-    let width = width_of(&format!("{}{leaf}", prefix.unwrap_or_default()));
-    (form, width.min(room).max(0.0))
 }
 
 /// `path` with `home` shown as `~`, as the Swift app drew a local folder.

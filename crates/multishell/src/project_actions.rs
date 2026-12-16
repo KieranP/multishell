@@ -53,20 +53,17 @@ pub(crate) enum ActionRunState {
     Failed,
 }
 
-/// The actions `worktree` offers; none while a create or a removal has it.
-pub(crate) fn actions_offered_in(worktree: &WorktreeId, cx: &App) -> OfferedActions {
-    if is_busy(worktree, cx) {
-        return OfferedActions::default();
-    }
-    actions_of(worktree, cx)
-}
-
-/// Its project's, though a create or a removal has `worktree` and runs none.
+/// Its project's, listed even while a create or a removal has `worktree`.
 pub(crate) fn actions_of(worktree: &WorktreeId, cx: &App) -> OfferedActions {
     saved_workspace(cx)
         .and_then(|workspace| workspace.project(&workspace.worktree(worktree)?.project_id))
         .map(|project| OfferedActions::of(project, settings_in_file(project.id(), cx)))
         .unwrap_or_default()
+}
+
+/// No action starts while a create or a removal has the worktree.
+pub(crate) fn can_run_actions_in(worktree: &WorktreeId, cx: &App) -> bool {
+    !is_busy(worktree, cx)
 }
 
 fn is_busy(worktree: &WorktreeId, cx: &App) -> bool {

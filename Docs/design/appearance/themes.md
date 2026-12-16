@@ -49,7 +49,8 @@ reloaded. Newest at the bottom.
   spinners, which AppKit draws.
 - **Controls AppKit would draw in its own grey are drawn by the app** inside the
   themed areas, segmented switches, menu buttons, toggles and every field's
-  prompt among them.
+  prompt among them. The buttons of a create or remove's pane and of the empty
+  detail keep the system's grey and accent.
 - **MonochromeThemeTests renders the window with every colour white, then
   black**, and fails on any other pixel, which is the test for a part the theme
   does not reach. It allows two steps a channel: a menu button's glyph is
