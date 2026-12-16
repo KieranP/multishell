@@ -13,6 +13,7 @@ use multishell_daemon::{
 
 use crate::appearance::{Appearance, chosen_ui_font_family};
 use crate::components::text_field;
+use crate::drops_directory;
 use crate::files;
 use crate::files_panel;
 use crate::find;
@@ -113,6 +114,7 @@ pub fn run() {
         menus::init(os, cx);
         open_workspace_window(cx, screenshot_path, is_unattended);
         review_comments::start(cx);
+        drops_directory::start(cx);
         if !is_unattended {
             cx.activate(true);
         }

@@ -45,7 +45,7 @@ use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::show_modified_files;
-use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
+use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
 use crate::menus::command_keys_label;
@@ -954,22 +954,23 @@ impl Sidebar {
             let git = row_git_state(worktree, cx);
             let auto_rename = worktrees::auto_rename_state(&id, cx);
             let stage = worktrees::stage_of(&id, cx).map(stage_title);
-            let activities = row_activities(
-                stage.clone(),
-                worktrees::base_update_step(&id, cx),
-                auto_rename,
-            );
+            let activities = |crowded_stop| {
+                let step = worktrees::base_update_step(&id, cx);
+                row_activities(stage.clone(), step, crowded_stop, auto_rename)
+            };
+            let activity_count = activities(None).len();
             let badges = |fit| {
                 badges_width(
                     &git,
                     tabs.terminal_count,
-                    activities.len(),
+                    activity_count,
                     fit,
                     metrics,
                     width_of,
                 )
             };
             let (fit, badges_width) = row_badge_fit(room, badges);
+            let activities = activities(git.crowded_stop(fit));
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
             let name = name_form(&branch, badges_width);
@@ -993,11 +994,7 @@ impl Sidebar {
                 ),
                 is_locked: worktree.is_locked,
                 merged: merged_tooltip.clone(),
-                git_summary: git
-                    .status
-                    .as_ref()
-                    .filter(|status| !status.is_clean_and_in_sync())
-                    .map(status_summary),
+                git_summary: git.summary(),
                 terminal_count: tabs.terminal_count,
             });
             let name_field = self
@@ -1097,7 +1094,7 @@ impl Sidebar {
         };
         for (folder, stage) in creations {
             let (title, has_failed) = stage_title(&stage);
-            let activities = row_activities(Some((title.clone(), has_failed)), None, None);
+            let activities = row_activities(Some((title.clone(), has_failed)), None, None, None);
             let activity_width = badges_width(
                 &RowGitState::default(),
                 0,
@@ -1291,6 +1288,7 @@ fn row_git_state(worktree: &Worktree, cx: &App) -> RowGitState {
     RowGitState {
         is_locked: worktree.is_locked,
         shows_merged: shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
+        stop: worktrees::update_stop(worktree.id(), cx),
         status: status.cloned(),
     }
 }

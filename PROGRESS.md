@@ -1276,3 +1276,31 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The app and the host daemon raise their open-file limit at launch.
 
 </details>
+
+<details>
+<summary>f20f94ae Pasted images (3i)</summary>
+
+- Pasting a copied image types the path of a file saved once per copy, or a mention of it where an agent holds the pane.
+- Saved images are swept at launch once a week old.
+- On Linux a copy pastes one image, and on Wayland any text beside it hides it.
+
+</details>
+
+<details>
+<summary>8f0b45c7 An update stopped on conflicts, in the app (20c)</summary>
+
+- A worktree whose merge or rebase stopped says so on its row with its conflicts counted, or shows a warning where the row is crowded.
+- Abort Merge and Abort Rebase replace the two updates in that worktree's menu, asking first where an agent is working.
+- An abort leaves another stop that took the first one's place, and says so.
+
+</details>
+
+<details>
+<summary>3c3517c1 Undo and redo in text fields (17g)</summary>
+
+- Each text field undoes and redoes its own edits, a word, a run of deletions or a paste at a time.
+- Undo and Redo are in the Edit menu, greyed where the field with the keyboard has no step to take.
+- `ui menu` greys Cut, Copy, Paste and Select All by the same rule, and refuses one that nothing would take.
+- Typing in the middle of the Files filter no longer sends the caret to the end.
+
+</details>

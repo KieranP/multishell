@@ -59,6 +59,11 @@ impl StatePaths {
         self.directory.join(format!("reviews{}", self.variant))
     }
 
+    /// Pasted images and files sent to an agent, where Swift kept them.
+    pub fn drops_directory(&self) -> PathBuf {
+        self.directory.join(format!("drops{}", self.variant))
+    }
+
     /// Where hooks and the helper reach this host's daemon. In the state
     /// directory rather than a temporary one, so a hook finds it untold.
     pub fn socket_file(&self) -> PathBuf {
@@ -213,11 +218,14 @@ mod tests {
     }
 
     #[test]
-    fn review_files_are_in_the_folder_the_swift_build_kept_and_a_debug_builds_in_its_own() {
+    fn review_files_and_drops_are_in_the_folders_the_swift_build_kept_and_a_debug_builds_in_its_own()
+     {
         let release = StatePaths::new(PathBuf::from("/state"), String::new());
         let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
         assert_eq!(release.reviews_directory(), Path::new("/state/reviews"));
         assert_eq!(debug.reviews_directory(), Path::new("/state/reviews.debug"));
+        assert_eq!(release.drops_directory(), Path::new("/state/drops"));
+        assert_eq!(debug.drops_directory(), Path::new("/state/drops.debug"));
     }
 
     #[test]

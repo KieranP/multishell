@@ -176,13 +176,13 @@ capture.sh does.
   - [x] A beep for a refused link.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
-- [ ] 3i. Files and images dropped or pasted on a pane:
+- [x] 3i. Files and images dropped or pasted on a pane:
   - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
   - [x] A border on the pane under the drag. Promised files are left out: GPUI
         0.3.0 registers its window only for file names, so a drag of promises
         never reaches the app.
-  - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
+  - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
   - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
@@ -789,14 +789,16 @@ capture.sh does.
 - [ ] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
-  - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
+  - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
-  - [ ] Abort, asking where an agent is working.
+  - [x] Abort, asking where an agent is working.
   - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
         pane then shown, and an alert where the paste fails.
   - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
         a new tab by itself, global and per project, which saves but does nothing
         today.
+        With both, the row's tooltip takes Swift's words for a stop on conflicts:
+        "The worktree's menu sends them to an agent or aborts."
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
