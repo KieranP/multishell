@@ -72,6 +72,13 @@ pub(crate) fn init_for_test(home: &std::path::Path, cx: &mut App) {
     load_settings(home.to_path_buf(), None, cx);
 }
 
+/// The key a pane pastes at by default on this platform.
+#[cfg(test)]
+pub(crate) const PASTE_KEY: &str = match cfg!(target_os = "macos") {
+    true => "cmd-v",
+    false => "ctrl-shift-v",
+};
+
 /// A reread that found `change` made to the file.
 #[cfg(test)]
 pub(crate) fn change_settings_for_test(change: impl FnOnce(&mut TerminalSettings), cx: &mut App) {
