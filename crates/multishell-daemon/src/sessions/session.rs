@@ -11,6 +11,7 @@ use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
+use super::named_images::{NamedImages, OutputPiece};
 use super::password_prompt::PasswordPrompt;
 use super::screen::{ClipboardQuestion, FORM_FEED, RESET, Screen, ScreenEvent};
 use super::session_state::StateKeeper;
@@ -65,6 +66,7 @@ pub(super) struct Session {
     child: Option<process::Child>,
     controller: pty_process::Pty,
     screen: Screen,
+    named_images: NamedImages,
     subscribers: Vec<Subscriber>,
     /// Keys, pastes and the screen's answers not yet taken by the pty.
     pending_input: VecDeque<u8>,
@@ -118,6 +120,8 @@ impl Session {
             screen.set_colors(colors).map_err(io::Error::other)?;
         }
         screen.set_rules(&launch.rules).map_err(io::Error::other)?;
+        let mut named_images = NamedImages::default();
+        named_images.set_rules(&launch.rules);
         let start = program(launch, integration);
         let mut environment = vec![
             ("TERM".to_owned(), PLAIN_TERM.to_owned()),
@@ -168,6 +172,7 @@ impl Session {
             child: Some(child),
             controller,
             screen,
+            named_images,
             subscribers: Vec::new(),
             pending_input: VecDeque::new(),
             is_closing: false,
@@ -250,6 +255,10 @@ impl Session {
         self.exit = Some(exit);
         self.password_prompt.end();
         self.take_last_output(&mut buffer).await;
+        let unfinished = self.named_images.take_held();
+        if !unfinished.is_empty() {
+            self.pass_on(unfinished).await;
+        }
         if let Some(registered) = registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -314,6 +323,7 @@ impl Session {
             }
             SessionCommand::SetRules(rules) => {
                 let _unchanged = self.screen.set_rules(&rules);
+                self.named_images.set_rules(&rules);
             }
             SessionCommand::ClearState => {
                 self.change_state(|keeper, now| {
@@ -401,10 +411,23 @@ impl Session {
         self.subscribers.push(Subscriber { connection, frames });
     }
 
+    async fn take_output(&mut self, bytes: &[u8]) {
+        for piece in self.named_images.split(bytes) {
+            match piece {
+                OutputPiece::AsWritten(output) => self.pass_on(output).await,
+                OutputPiece::NamedImage(image) => {
+                    for command in image.read(self.named_images.storage_limit()).await {
+                        self.pass_on(command).await;
+                    }
+                }
+            }
+        }
+    }
+
     /// The output goes out before the change it made, so an app's screen
     /// already shows what its tab's title or dot says.
-    async fn take_output(&mut self, bytes: &[u8]) {
-        let answers = self.screen.write(bytes);
+    async fn pass_on(&mut self, bytes: Vec<u8>) {
+        let answers = self.screen.write(&bytes);
         self.queue_input(answers);
         if let Some(question) = self.screen.take_clipboard_question()
             && !self.is_closing
@@ -413,7 +436,7 @@ impl Session {
         }
         let output = Frame::Output {
             session: self.id,
-            bytes: bytes.to_vec(),
+            bytes,
         };
         self.broadcast(output).await;
         let events = self.screen.take_events();

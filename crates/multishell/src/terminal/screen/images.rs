@@ -184,8 +184,8 @@ fn converted<const LENGTH: usize>(
 impl Screen {
     /// Moves playing animations on to the frame due now; returns how long
     /// until the next one, where any plays.
-    pub(crate) fn advance_animations(&mut self) -> Option<Duration> {
-        let now = self.clock_origin.elapsed().as_millis() as u64;
+    pub(crate) fn advance_animations(&mut self, opened_for: Duration) -> Option<Duration> {
+        let now = opened_for.as_millis() as u64;
         let mut graphics = self.terminal.kitty_graphics().ok()?;
         let due = graphics.tick_animation(now).ok()??;
         Some(Duration::from_millis(due.saturating_sub(now)).max(SHORTEST_ANIMATION_FRAME))
@@ -338,12 +338,14 @@ mod tests {
     fn an_animation_says_when_its_next_frame_is_due_and_a_still_image_never_does() {
         let mut screen = screen();
         screen.write(cell_sized("a=T,i=1").as_bytes());
-        assert_eq!(screen.advance_animations(), None);
+        assert_eq!(screen.advance_animations(Duration::ZERO), None);
 
         screen.write(cell_sized("a=f,i=1,z=500").as_bytes());
         screen.write(b"\x1b_Ga=a,i=1,s=3,v=1,r=1,z=500\x1b\\");
 
-        let next = screen.advance_animations().unwrap();
+        let next = screen
+            .advance_animations(Duration::from_millis(10))
+            .unwrap();
         assert!(next <= Duration::from_millis(500) && next > Duration::from_millis(100));
     }
 
@@ -371,22 +373,18 @@ mod tests {
             let pixels = &screen.frame().images[0].pixels;
             pixels.as_bytes(0).unwrap()[..4].to_vec()
         };
-        screen.advance_animations();
-        let first = shown(&mut screen);
-
-        let mut seen = vec![first.clone()];
-        for _ in 0..40 {
-            std::thread::sleep(Duration::from_millis(5));
-            screen.advance_animations();
-            let now = shown(&mut screen);
-            if seen.last() != Some(&now) {
-                seen.push(now);
+        let mut changes = Vec::new();
+        for milliseconds in (0..=200).step_by(5) {
+            screen.advance_animations(Duration::from_millis(milliseconds));
+            let pixel = shown(&mut screen);
+            if changes.last().is_none_or(|(_, last)| *last != pixel) {
+                changes.push((milliseconds, pixel));
             }
         }
 
-        assert_eq!(first, [0, 0, 0xff, 0xff]);
-        assert_eq!(seen.get(1), Some(&vec![0xff, 0, 0, 0xff]), "{seen:?}");
-        assert_eq!(screen.advance_animations(), None);
+        let (red, blue) = (vec![0, 0, 0xff, 0xff], vec![0xff, 0, 0, 0xff]);
+        assert_eq!(changes, [(0, red), (20, blue)]);
+        assert_eq!(screen.advance_animations(Duration::from_millis(200)), None);
     }
 
     #[test]

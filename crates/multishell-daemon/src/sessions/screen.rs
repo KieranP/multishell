@@ -531,6 +531,7 @@ mod tests {
 
         let off = TerminalRules {
             image_storage_limit: 0,
+            ..TerminalRules::default()
         };
         screen.set_rules(&off).unwrap();
 
@@ -542,6 +543,7 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         let tiny = TerminalRules {
             image_storage_limit: 2,
+            ..TerminalRules::default()
         };
         screen.set_rules(&tiny).unwrap();
 

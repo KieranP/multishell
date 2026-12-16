@@ -165,9 +165,10 @@ impl TerminalSettings {
     }
 
     /// What the daemon's terminal, which answers programs, is to go by.
-    pub(crate) fn told_to_programs(&self) -> TerminalRules {
+    pub(crate) fn told_to_programs(&self, is_on_this_machine: bool) -> TerminalRules {
         TerminalRules {
             image_storage_limit: self.image_storage_limit,
+            reads_named_images: is_on_this_machine,
         }
     }
 

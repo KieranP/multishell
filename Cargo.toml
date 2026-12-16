@@ -19,7 +19,7 @@ libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb
 process-wrap = { version = "11.1", default-features = false, features = ["process-session", "std", "tokio1"] }
 pty-process = { version = "0.5.4", features = ["async"] }
 regex = "1.13"
-rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "pty", "system", "termios"] }
+rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "pty", "shm", "system", "termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

@@ -192,7 +192,7 @@ capture.sh does.
 - [ ] 3m. The rest of what Ghostty draws:
   - [x] Images a program sends in the command itself, by the Kitty graphics
         protocol.
-  - [ ] Images a program names by file, temporary file or shared memory, in a
+  - [x] Images a program names by file, temporary file or shared memory, in a
         local pane.
   - [ ] Images kept across a reattach.
   - [x] Curly, double, dotted and dashed underlines, and overlines.

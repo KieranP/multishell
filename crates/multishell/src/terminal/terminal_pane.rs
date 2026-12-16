@@ -28,7 +28,7 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::id::SessionId as PaneId;
 use multishell_daemon::{
     Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
-    StateNews, TerminalSize,
+    StateNews, TerminalRules, TerminalSize,
 };
 use uuid::Uuid;
 
@@ -360,7 +360,10 @@ impl TerminalPane {
 
     /// Called as the pane is drawn, so a hidden one plays nothing.
     fn play_images(&mut self, cx: &mut Context<Self>) {
-        let next = self.screen.as_mut().and_then(Screen::advance_animations);
+        let next = self.screen.as_mut().and_then(|screen| {
+            let opened_for = screen.opened_for();
+            screen.advance_animations(opened_for)
+        });
         self.image_timer = next.map(|delay| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(delay).await;
@@ -434,9 +437,13 @@ impl TerminalPane {
         }
     }
 
+    fn rules(&self) -> TerminalRules {
+        self.settings.told_to_programs(self.home.host.is_none())
+    }
+
     fn send_rules(&self, cx: &App) {
         if let (Some(client), Some(session)) = (&self.client, self.session) {
-            let sent = client.set_rules(session, self.settings.told_to_programs());
+            let sent = client.set_rules(session, self.rules());
             log_failure("telling a terminal its settings", sent, cx);
         }
     }
@@ -460,7 +467,7 @@ impl TerminalPane {
             environment: session_environment(&self.home.environment, &self.settings),
             agent: self.agent.clone(),
             colors: Some(self.colors.told_to_programs()),
-            rules: self.settings.told_to_programs(),
+            rules: self.rules(),
         };
         cx.spawn(async move |this, cx| {
             let Some(mut client) = connecting.await else {

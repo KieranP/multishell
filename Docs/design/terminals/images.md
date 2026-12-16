@@ -6,10 +6,22 @@ says where each image goes; this app draws them. Newest at the bottom.
 - **Both terminals keep the images.** The daemon's answers the program, so it
   has to know which ones arrived. The app's has the pixels to draw. The bytes
   reach the app in the output it is sent anyway, over ssh too.
-- **Only pixels or a PNG inside the command are taken.** A program may also name
-  a file, a temporary file or shared memory. Those are refused, and the program
-  is told so, until the daemon reads them for a local pane. A remote pane never
-  will: the app would read a path that belongs to another machine.
+- **An image named by a file or shared memory is read by the daemon**, which
+  passes it on in the output as if the program had sent the contents. The app
+  could not read it later: a temporary file and shared memory are gone once
+  read. Only a pane of this machine may name one. A remote pane's program is
+  told it cannot, and sends the pixels instead, as it would under ssh in any
+  terminal.
+- **A named path may be anything a program likes to write**, so only a regular
+  file is opened, never a device, a FIFO or anything under `/proc`, `/sys` or
+  `/dev`. One longer than `image-storage-limit` is not read. One that takes over
+  five seconds is given up.
+- **A temporary file is deleted once read, but only in a temporary folder and
+  with `tty-graphics-protocol` in its path**, which is Kitty's rule. Symbolic
+  links are followed first, so a link there deletes nothing elsewhere.
+- **Shared memory on a Mac is read by a libghostty terminal made for it.**
+  Darwin only lets it be mapped, which no safe call does. A PNG in it reaches
+  the app as decoded pixels. On Linux it is a file and is read as one.
 - **A reattach shows no images until the program sends them again**, as after
   the app restarts. The snapshot the app gets is text.
 - **A PNG's size is read from its header first.** libghostty checks its limit of

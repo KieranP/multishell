@@ -2,6 +2,7 @@
 //! so each session is a task on one thread of their own, reached by channels.
 
 mod agent_states;
+mod named_images;
 mod password_prompt;
 mod screen;
 mod session;
