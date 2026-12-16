@@ -7,7 +7,9 @@ use gpui::{
     TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px,
 };
 
-use multishell_daemon::StatePaths;
+use multishell_daemon::{
+    BroughtForward, StatePaths, bring_running_copy_forward, raise_open_file_limit,
+};
 
 use crate::agents;
 use crate::appearance::{Appearance, chosen_ui_font_family};
@@ -16,6 +18,7 @@ use crate::files;
 use crate::files_panel::{self, PanelPage};
 use crate::find;
 use crate::git_state;
+use crate::helper_hand_over;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
@@ -71,8 +74,31 @@ pub(crate) fn state_paths() -> Option<StatePaths> {
     }
 }
 
-/// Starts the app and opens the workspace window; returns when the app quits.
+fn takes_no_focus() -> bool {
+    screenshot::requested_path().is_some() || screenshot::is_unattended_run()
+}
+
+/// Long for a running copy to answer; one still opening its window is waited for.
+const RUNNING_COPY_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Before anything of the state folder is read, so a second copy writes nothing
+/// there. One not brought forward goes on to its alert, the socket being held.
+fn is_running_copy_brought_forward() -> bool {
+    !takes_no_focus()
+        && state_paths().is_some_and(|paths| {
+            let socket = paths.socket_file();
+            bring_running_copy_forward(&socket, RUNNING_COPY_PATIENCE) == BroughtForward::Done
+        })
+}
+
+/// Starts the app and opens the workspace window; returns when the app quits,
+/// or at once where a copy of this build was running and came forward.
 pub fn run() {
+    helper_hand_over::become_helper_if_asked();
+    if is_running_copy_brought_forward() {
+        return;
+    }
+    raise_open_file_limit();
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
         cx.on_action(|_: &Quit, cx| quitting::request_quit(cx));
@@ -101,7 +127,7 @@ pub fn run() {
             notifications::withdraw_last_runs(cx);
         }
         let screenshot_path = screenshot::requested_path();
-        let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
+        let is_unattended = takes_no_focus();
         // No window of an unattended run comes to the front, and its git
         // state must still be read.
         git_state::start(is_unattended, cx);

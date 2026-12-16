@@ -81,6 +81,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
     let asked_withdrawn = asked.withdrawn();
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
+        ControlRequest::BringForward {} => main_window_requests::bring_forward(cx),
         ControlRequest::Quit { force } => quit(force, cx),
         ControlRequest::ResizeWindow { width, height } => {
             main_window_requests::resize_window(width, height, cx)

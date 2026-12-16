@@ -664,8 +664,7 @@ capture.sh does.
         link whose target is away at launch or goes later, and saves failing.
   - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] A second copy bringing the running one forward and quitting, where it
-        now alerts and saves nothing.
+  - [x] A second copy bringing the running one forward and quitting.
   - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
   - [x] Worktree alerts: no port block left, and a repository with no commits.
@@ -754,7 +753,7 @@ capture.sh does.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
-- [ ] 19f. Launch: a second launch brings the running app forward; the app hands
+- [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
 - [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`

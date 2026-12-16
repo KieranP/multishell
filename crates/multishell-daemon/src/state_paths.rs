@@ -73,6 +73,14 @@ impl StatePaths {
             .join(format!("bin{}", self.variant))
             .join(HELPER_NAME)
     }
+
+    /// What a `/usr/local/bin/multishell` the Swift build installed names; kept
+    /// pointed at the helper so that tool goes on working.
+    pub(crate) fn installed_tool_link(&self) -> PathBuf {
+        self.directory
+            .join(format!("cli{}", self.variant))
+            .join(HELPER_NAME)
+    }
 }
 
 /// `~/Library/Application Support/Multishell` on macOS, where the Swift build
@@ -216,6 +224,10 @@ mod tests {
     fn a_release_links_its_helper_where_the_swift_build_did() {
         let paths = StatePaths::new(PathBuf::from("/state"), String::new());
         assert_eq!(paths.helper_link(), Path::new("/state/bin/multishell"));
+        assert_eq!(
+            paths.installed_tool_link(),
+            Path::new("/state/cli/multishell")
+        );
     }
 
     #[test]

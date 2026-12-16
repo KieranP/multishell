@@ -1,5 +1,5 @@
-//! Connects, writes, and for a request reads the answer to EOF. Blocking, and
-//! meant for the command-line helper whose whole job this is; the app never calls it.
+//! Connects, writes, and for a request reads the answer to EOF. Blocking: for
+//! the command-line helper, and the app before it has a window to hold up.
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};

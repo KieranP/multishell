@@ -8,6 +8,9 @@ usage: multishell --version
 ";
 
 pub(crate) const APP: &str = "\
+usage: multishell open
+    Start the app this helper came with, or bring it forward, and return
+    once it answers.
 usage: multishell quit [--force]
     Quit the app without the confirmation, and return once it has gone.
     Refused while an agent is working, unless --force.
