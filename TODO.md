@@ -13,6 +13,10 @@ To decide:
   remote hosts take.
 - Whether `debug mark` may reach Instruments through a small `unsafe` file. The
   one safe crate builds a Swift package inside the app.
+- What draws a Markdown or SVG file's page. The Mac is to use the system's web
+  view. On Linux no web view can sit inside our window under Wayland, so either
+  the Blitz page stays there as it is, or pages open in the browser. The Blitz
+  page is on the branch `port-rendered-pages` and goes no further until then.
 
 To look at on screen, as no test can show it:
 
@@ -952,6 +956,12 @@ capture.sh does.
         moved, and merge verdicts gone stale.
   - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
+  - [ ] Found by reading the docs against the code: a server a hook leaves in the
+        background gets SIGPIPE, a hook ending as its timeout fires reads as
+        timed out, a search is not run again for an edit that leaves the counts
+        alone, and editors are looked for on an async thread. No test holds that
+        git reads write nothing under `.git`, nor the themes' contrast figures,
+        which the header's lit glyphs miss in three themes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics
         memory not mapped in and heap in use, promised files, the quit question
@@ -959,7 +969,15 @@ capture.sh does.
         under Cmd, and the date and number patterns of a Linux locale.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
-      diff, a large repository's panel and search, and many panes.
+      diff, a large repository's panel and search, and many panes. Measured on
+      2026-12-17 with both windows covered, Rust first: launch 0.14 s against
+      0.24; 20 more tabs 97 MB against 200; a diff of 400 files open 98 MB
+      against 208; a search of 60,000 files 0.7 s each.
+  - [ ] Heavy output is slower: 134 MB of coloured lines at 50 MB/s on 6.8 s of
+        CPU, against 86 MB/s on 2.4 s.
+  - [ ] One idle shell takes 0.13% of a core against 0.05%.
+  - [ ] With the window in view: scrolling, frame times and the Files panel of a
+        large repository, which Swift refuses to list while covered.
   - [ ] The static Linux helper against a glibc one on an idle machine, to
         settle its allocator (develop/build/helper-builds.md).
 
