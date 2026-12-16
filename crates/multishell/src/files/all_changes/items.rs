@@ -1,6 +1,7 @@
 //! The All changes tab's files flattened into the list it draws, one item a
 //! header, row, fold or notice; see Docs/design/files/all-changes-tab.md.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use super::folds::Stretch;
@@ -16,6 +17,8 @@ pub(crate) struct FileLayout {
     pub(crate) body: Body,
     /// Each drawn row's being a change, for the steps.
     pub(crate) is_change: Vec<bool>,
+    /// The drawn rows review cards open under.
+    pub(crate) rows_with_cards: BTreeSet<usize>,
     /// Still to be read, which a step lands on whole.
     pub(crate) is_unread: bool,
 }
@@ -28,6 +31,11 @@ pub(crate) enum Item {
     Row {
         file: usize,
         row: usize,
+    },
+    /// The review cards under a row, side by side in a split.
+    Cards {
+        file: usize,
+        after_row: usize,
     },
     Fold {
         file: usize,
@@ -47,6 +55,7 @@ impl Item {
         match self {
             Item::Header { file }
             | Item::Row { file, .. }
+            | Item::Cards { file, .. }
             | Item::Fold { file, .. }
             | Item::Notice { file }
             | Item::Bottom { file } => *file,
@@ -82,6 +91,12 @@ pub(crate) fn items(files: &[FileLayout]) -> (Vec<Item>, Vec<Range<usize>>) {
                                         stop.end = items.len() + 1;
                                     }
                                     items.push(Item::Row { file, row });
+                                    if layout.rows_with_cards.contains(&row) {
+                                        items.push(Item::Cards {
+                                            file,
+                                            after_row: row,
+                                        });
+                                    }
                                 }
                             }
                             Stretch::Folded(rows) => items.push(Item::Fold {
@@ -111,6 +126,7 @@ mod tests {
             is_collapsed: false,
             body: Body::Stretches(stretches),
             is_change: is_change.to_vec(),
+            rows_with_cards: BTreeSet::new(),
             is_unread: false,
         }
     }
@@ -141,6 +157,23 @@ mod tests {
     }
 
     #[test]
+    fn cards_follow_their_row_and_stay_inside_its_changes_stop() {
+        let mut file = rows_layout(&[true, true, false], vec![Stretch::Shown(0..3)]);
+        file.rows_with_cards = BTreeSet::from([0, 2]);
+
+        let (items, stops) = items(&[file]);
+
+        let cards = |after_row| Item::Cards { file: 0, after_row };
+        assert_eq!(items[1..4], [row(0), cards(0), row(1)]);
+        assert_eq!(items[4..6], [row(2), cards(2)]);
+        assert_eq!(stops.first(), Some(&(1..4)));
+    }
+
+    fn row(row: usize) -> Item {
+        Item::Row { file: 0, row }
+    }
+
+    #[test]
     fn a_collapsed_file_keeps_only_its_header_and_bottom_and_offers_no_stop() {
         let mut file = rows_layout(&[true], vec![Stretch::Shown(0..1)]);
         file.is_collapsed = true;
@@ -158,6 +191,7 @@ mod tests {
             is_collapsed: false,
             body: Body::Notice,
             is_change: Vec::new(),
+            rows_with_cards: BTreeSet::new(),
             is_unread: true,
         };
 
@@ -173,6 +207,7 @@ mod tests {
             is_collapsed: false,
             body: Body::Notice,
             is_change: Vec::new(),
+            rows_with_cards: BTreeSet::new(),
             is_unread: true,
         };
 

@@ -22,6 +22,7 @@ use super::file_tab_view::{
     layout_switch, line_counts, measured_width, offers_change_scope, scope_switch, step_button,
 };
 use super::notice::page_button;
+use super::text_selection::SelectedColumn;
 use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
@@ -60,15 +61,17 @@ pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
     let left = f32::from(list.left()) + inset;
     (left, (f32::from(list.size.width) - 2.0 * inset).max(0.0))
 }
+const ROWS_IN_A_CARDS_ESTIMATE: f32 = 6.0;
 pub(super) const SHOW_BRANCH_SELECTOR: &str = "all-changes-show-branch";
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
 /// How tall an item is drawn, a notice about two rows: its text's font is not
-/// the rows'.
+/// the rows'. Cards are estimated, their text's length deciding.
 pub(super) fn item_height(item: &Item, row_height: f32) -> f32 {
     match item {
         Item::Header { .. } => HEADER_HEIGHT,
         Item::Row { .. } => row_height,
+        Item::Cards { .. } => ROWS_IN_A_CARDS_ESTIMATE * row_height,
         Item::Fold { .. } => row_height + FOLD_HEIGHT_EXTRA,
         Item::Notice { .. } => 2.0 * row_height,
         Item::Bottom { .. } => BOX_CORNER_RADIUS + BOX_GAP,
@@ -188,6 +191,13 @@ impl AllChangesTab {
             {
                 searched.matches = Some(matches);
                 searched.selected_match = selected;
+            }
+        }
+        for (file, columns) in self.files.iter().zip(built.iter_mut()) {
+            let is_split = columns.len() > 1;
+            for (index, column) in columns.iter_mut().enumerate() {
+                let side = SelectedColumn::at(index, is_split);
+                column.gutter_mark = self.gutter_mark(&file.change.path, side);
             }
         }
         if let Some((file, selection)) = self.drawn_selection()
@@ -479,11 +489,20 @@ impl Render for AllChangesTab {
                         let files = laid_out.take();
                         entity.update(cx, |view, cx| {
                             view.note_laid_out(&files, cx);
+                            view.show_revealed_composer(cx);
                             if view.sticky_header(HEADER_HEIGHT) != drawn_sticky {
                                 cx.notify();
                             }
                         });
                     });
+                }
+                if let Item::Cards { file, after_row } = item {
+                    let cards = entity.update(cx, |view, cx| {
+                        view.cards_under_row(*file, *after_row, &look.rows, cx)
+                    });
+                    return boxed(look.colors, cards)
+                        .on_scroll(wheel_listener(&entity, *file, box_width, height))
+                        .into_any_element();
                 }
                 let view = entity.read(cx);
                 let Some(file) = view.files.get(item.file()) else {
@@ -524,6 +543,7 @@ impl Render for AllChangesTab {
             .size_full()
             .into_any_element()
         };
+        self.take_keyboard_from_undrawn_composer(window, cx);
         let following = cx.entity();
         let drags = canvas(
             |_, _, _| {},
@@ -588,7 +608,18 @@ impl Render for AllChangesTab {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(body)
+                    .child(
+                        div()
+                            .id("all-changes-rows")
+                            .size_full()
+                            .on_mouse_move(cx.listener(AllChangesTab::hover_gutter))
+                            .on_hover(cx.listener(|view, is_hovered: &bool, _, cx| {
+                                if !is_hovered {
+                                    view.leave_gutter(cx);
+                                }
+                            }))
+                            .child(body),
+                    )
                     .child(drags)
                     .children(sticky)
                     .children(bar_over_list)
@@ -694,6 +725,8 @@ fn item_element(
             };
             boxed(colors, row(*drawn, columns, &rows_look).into_any_element()).into_any_element()
         }
+        // Drawn by the view itself, whose buttons and field its cards hold.
+        Item::Cards { .. } => div().into_any_element(),
         Item::Fold { file: index, rows } => {
             fold(*index, rows.clone(), file, shows_split, look, entity)
         }

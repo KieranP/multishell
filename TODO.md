@@ -438,8 +438,7 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
-      is in file and diff tabs; All changes has none of them yet:
+- [x] 13b. Comments on lines in file, diff and All changes tabs:
   - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
@@ -449,7 +448,7 @@ capture.sh does.
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
   - [x] A removed line's comment shown only under the scope it was written in.
-  - [ ] All of it in All changes, its folds held open two lines around a
+  - [x] All of it in All changes, its folds held open two lines around a
         comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a

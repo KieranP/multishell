@@ -4,14 +4,14 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Context, Entity, Focusable, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Subscription, Window};
 use multishell_core::model::review_comment::{DiffSide, ReviewComment, ReviewCommentId};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
 use super::cards::{DRAFT_LINES, draft_colors};
 use super::line_selection::{LineSelection, quote_of};
-use super::placement::{CardKey, CardLines};
+use super::placement::{CardKey, CardLines, PlacedCard, placements};
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::files::diff_rows::{DiffRow, FileRows};
 use crate::review_comments::{change_comments, comments_in, line_label::composer_label};
@@ -56,8 +56,12 @@ impl ReviewComposer {
         }
     }
 
-    pub(crate) fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.field.focus_handle(cx).is_focused(window)
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub(crate) fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.focus_handle(cx)
     }
 
     /// What was typed, `None` for nothing but whitespace.
@@ -99,8 +103,16 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
     fn rows_of(&self, path: &str) -> Option<Arc<FileRows>>;
     /// The scope those rows were read under.
     fn scope_read(&self, cx: &App) -> ChangeScope;
+    /// `path` is to be read, its cards placed once it is.
+    fn awaits_rows_of(&self, _path: &str) -> bool {
+        false
+    }
     /// The composer's card is to come into view once it is placed.
     fn reveal_composer(&mut self);
+    /// It opened, closed or moved to other lines.
+    fn follow_composer(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+    }
 
     /// `path`'s cards on `side`, or on both: its comments, less one being
     /// edited, then the composer.
@@ -122,6 +134,31 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
             })
             .chain(composer.map(ReviewComposer::card_lines))
             .collect()
+    }
+
+    /// `path`'s cards among its rows as drawn, a split's each in its side's
+    /// column, in order down each column.
+    fn placed_cards(
+        &self,
+        path: &str,
+        rows: &FileRows,
+        is_split: bool,
+        cx: &App,
+    ) -> Vec<PlacedCard> {
+        let columns = match &rows.split {
+            Some(split) if is_split => vec![
+                (Some(DiffSide::Committed), &split.committed),
+                (Some(DiffSide::OnDisk), &split.on_disk),
+            ],
+            _ => vec![(None, &rows.unified)],
+        };
+        let mut placed = Vec::new();
+        for (column, (side, drawn)) in columns.into_iter().enumerate() {
+            let cards = self.cards_on(path, side, cx);
+            let placements = placements(&cards, drawn).into_iter();
+            placed.extend(placements.map(|placement| PlacedCard { column, placement }));
+        }
+        placed
     }
 
     /// Refused over a composer holding text, which would lose what was typed.
@@ -179,7 +216,7 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
     fn close_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         *self.composer_slot() = None;
         window.focus(&self.focus_handle(cx), cx);
-        cx.notify();
+        self.follow_composer(cx);
     }
 
     /// Stays open with no text, or no lines to keep the comment by.
@@ -208,11 +245,13 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
 /// longer has, would block every +.
 fn holds_unsaved_shown_text<V: HostsReviewCards>(view: &V, cx: &App) -> bool {
     let is_shown = view.composer().is_some_and(|composer| {
+        let has_lines = |rows: Arc<FileRows>| {
+            let mut rows = rows.unified.iter();
+            rows.any(|row| row.is_on(composer.side) && row.number_on(composer.side).is_some())
+        };
         composer.applies_under(view.scope_read(cx))
-            && view.rows_of(&composer.path).is_some_and(|rows| {
-                let mut rows = rows.unified.iter();
-                rows.any(|row| row.is_on(composer.side) && row.number_on(composer.side).is_some())
-            })
+            && (view.awaits_rows_of(&composer.path)
+                || view.rows_of(&composer.path).is_some_and(has_lines))
     });
     is_shown && view.holds_unsaved_text(cx)
 }
@@ -224,7 +263,9 @@ fn open_composer<V: HostsReviewCards>(
     cx: &mut Context<V>,
 ) {
     if holds_unsaved_shown_text(view, cx) {
-        return;
+        // Scrolled away or collapsed, it would leave the press looking broken.
+        view.reveal_composer();
+        return view.follow_composer(cx);
     }
     let colors = draft_colors(cx);
     let text = opening.text;
@@ -268,7 +309,21 @@ fn open_composer<V: HostsReviewCards>(
         _field_events: field_events,
     });
     view.reveal_composer();
-    cx.notify();
+    view.follow_composer(cx);
+}
+
+/// For a composer its scope, a read or a collapse hides: the keyboard would
+/// stay in a field no longer drawn, the tab's own keys dead until a click.
+pub(crate) fn take_keyboard_from_composer<V: HostsReviewCards>(
+    view: &V,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let has_keyboard = |composer: &ReviewComposer| composer.focus_handle(cx).is_focused(window);
+    if view.composer().is_some_and(has_keyboard) {
+        let tab = view.focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&tab, cx));
+    }
 }
 
 /// `None` where nothing was saved. An Edit whose comment was sent or removed
