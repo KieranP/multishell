@@ -1,9 +1,15 @@
-//! The state a comment's card shows beside its lines, and what its remove
-//! button is called there.
+//! The state a comment's card and its Review row show beside its lines, and
+//! what removing it is called there.
 
+use gpui::{Div, FontWeight, Hsla, div, prelude::*, px};
 use multishell_core::model::review_comment::{ReviewComment, ReviewCommentState};
 
+use crate::metrics::Metrics;
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
+
+const PILL_TINT_OPACITY: f32 = 0.18;
+const PILL_SIDE_PADDING: f32 = 6.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ReviewChip {
@@ -18,7 +24,7 @@ pub(crate) enum ReviewChip {
 
 /// Stale lines outrank waiting to be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChipTone {
+enum ChipTone {
     ToSend,
     Stale,
     Sent,
@@ -49,7 +55,7 @@ impl ReviewChip {
         }
     }
 
-    pub(crate) fn tone(&self) -> ChipTone {
+    fn tone(&self) -> ChipTone {
         match self {
             ReviewChip::ToSend => ChipTone::ToSend,
             ReviewChip::LinesChanged | ReviewChip::Outdated => ChipTone::Stale,
@@ -61,6 +67,31 @@ impl ReviewChip {
     pub(crate) fn shows_quote(&self) -> bool {
         self.tone() == ChipTone::Stale
     }
+}
+
+/// The state on a tint of its colour; a sent one takes `sent_tint`, the grey of
+/// the area it sits in.
+pub(crate) fn chip_pill(
+    chip: &ReviewChip,
+    sent_tint: Hsla,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Div {
+    let state = |key| theme.interface_color(key, InterfaceSection::States);
+    let tint = match chip.tone() {
+        ChipTone::Stale => state(InterfaceColorKey::Working),
+        ChipTone::ToSend => state(InterfaceColorKey::Waiting),
+        ChipTone::Sent => sent_tint,
+    };
+    div()
+        .flex_none()
+        .px(px(PILL_SIDE_PADDING))
+        .rounded_full()
+        .bg(tint.opacity(PILL_TINT_OPACITY))
+        .text_size(px(metrics.badge()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(tint)
+        .child(chip.title())
 }
 
 /// Delete for a comment not yet sent, Dismiss for one the agent has read.

@@ -2,6 +2,7 @@
 //! of its own, folded to its changes. See Docs/design/files/all-changes-tab.md.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -35,6 +36,8 @@ use crate::git_state;
 use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
+use crate::review_comments::count_badge::review_count_badge;
+use crate::review_comments::pending_counts;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace::open_file_in_tab;
@@ -123,6 +126,8 @@ struct ItemsLook {
     theme: &'static Theme,
     worktree: WorktreeId,
     is_on_this_machine: bool,
+    /// Each file's comments to send.
+    pending_comments: HashMap<String, usize>,
     colors: ItemColors,
     rows: RowsLook,
     metrics: Metrics,
@@ -430,6 +435,7 @@ impl Render for AllChangesTab {
                 theme,
                 worktree: self.worktree.clone(),
                 is_on_this_machine: is_on_this_machine(&self.worktree, cx),
+                pending_comments: pending_counts(&self.worktree, cx),
                 colors: ItemColors::of(theme),
                 rows: RowsLook {
                     colors: RowColors::of(theme),
@@ -490,7 +496,7 @@ impl Render for AllChangesTab {
                         let files = laid_out.take();
                         entity.update(cx, |view, cx| {
                             view.note_laid_out(&files, cx);
-                            view.show_revealed_composer(cx);
+                            view.show_revealed_card(cx);
                             if view.sticky_header(HEADER_HEIGHT) != drawn_sticky {
                                 cx.notify();
                             }
@@ -799,6 +805,8 @@ fn header(
         .lines
         .map(|(added, removed)| count_parts(super::diff_rows::LineCounts { added, removed }))
         .unwrap_or_default();
+    let pending_comments = look.pending_comments.get(&change.path);
+    let pending_comments = pending_comments.copied().unwrap_or(0);
     let collapsing = entity.clone();
     let opening = entity.clone();
     let path = change.path.clone();
@@ -901,6 +909,7 @@ fn header(
                         .children(added.map(|text| div().text_color(colors.added).child(text)))
                         .children(removed.map(|text| div().text_color(colors.removed).child(text))),
                 )
+                .children(review_count_badge(pending_comments, look.theme, metrics))
                 .child(div().flex_1())
                 .child(
                     div()

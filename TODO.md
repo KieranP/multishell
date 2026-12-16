@@ -69,7 +69,7 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 Waiting for a later step:
 
-- Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
+- PR and CI pages (14): a saved panel mode naming one shows Files.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
@@ -190,12 +190,13 @@ capture.sh does.
   - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
         `DisableSecureEventInput`, so it waits for the owner to allow one
         `unsafe` file, or for a crate with a safe API.
-  - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
+  - [x] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
-  - [ ] Pointer shapes, hiding while typing, right-click actions, and
+  - [x] Pointer shapes, hiding while typing, right-click actions, and
         focus-follows-mouse.
-  - [ ] A click at the prompt moving the cursor there, Shift-click extending a
-        selection and Option-drag selecting a rectangle.
+  - [x] Option-drag selecting a rectangle.
+  - [x] A click at the prompt moving the cursor there, and Shift-click extending
+        a selection.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.
 - [x] 3k. A pane's environment:
@@ -453,12 +454,12 @@ capture.sh does.
   - [x] A removed line's comment shown only under the scope it was written in.
   - [x] All of it in All changes, its folds held open two lines around a
         comment.
-- [ ] 13c. The Review page and the counts:
-  - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
+- [x] 13c. The Review page and the counts:
+  - [x] Counts on tab titles, Files and Changes rows and All changes headers; a
         dot on the Review glyph while comments wait.
-  - [ ] Rows grouped by file, with their lines, state and (Branch) or
+  - [x] Rows grouped by file, with their lines, state and (Branch) or
         (Modified); a click opening the tab at the card, outlined.
-  - [ ] The row menu's Delete or Dismiss, Clear sent, and the empty page.
+  - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
 - [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
   - [ ] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.
@@ -648,8 +649,8 @@ capture.sh does.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
   - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
-  - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
-        Tools, with 18a.
+  - [x] View: the Review pane and its key.
+  - [ ] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
   - [ ] Terminal: Actions, with 21a.
@@ -752,8 +753,9 @@ capture.sh does.
   - [x] The debug variant from the worktree's name, with its own bundle id.
   - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
-- [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
-      runtime and entitlements.
+- [ ] 19b. Signing:
+  - [x] With a stable local identity, else ad hoc, under the hardened runtime
+        and with the entitlements.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [ ] 19c. The Linux binary and `multishell.desktop`.
@@ -763,7 +765,7 @@ capture.sh does.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
-- [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
+- [x] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
       where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
       startup files that source Ghostty's integration.
 - [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.

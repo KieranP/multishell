@@ -2,7 +2,9 @@
 //! with it; see Docs/design/files/review-comments.md.
 
 pub(crate) mod chip;
+pub(crate) mod count_badge;
 pub(crate) mod line_label;
+pub(crate) mod review_groups;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -10,7 +12,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use gpui::{App, AppContext, Global};
-use multishell_core::model::review_comment::ReviewComment;
+use multishell_core::model::review_comment::{ReviewComment, ReviewCommentId};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::store::{ReviewFile, ReviewSaveError, UnreadableReviewFile};
 
@@ -39,6 +41,8 @@ pub(crate) struct ReviewComments {
     /// Only worktrees with a file or a comment, so a removal deletes nothing for the rest.
     by_worktree: HashMap<WorktreeId, Review>,
     worktrees_read: HashSet<WorktreeId>,
+    /// The comment last clicked on each worktree's Review page.
+    selected_by_worktree: HashMap<WorktreeId, ReviewCommentId>,
     /// Stops repeat alerts until a save lands. Apart from the state file's, so
     /// one file's success cannot reopen the other's alert.
     has_reported_save_failure: bool,
@@ -52,6 +56,7 @@ impl ReviewComments {
             directory,
             by_worktree: HashMap::new(),
             worktrees_read: HashSet::new(),
+            selected_by_worktree: HashMap::new(),
             has_reported_save_failure: false,
         }
     }
@@ -95,7 +100,7 @@ impl ReviewComments {
         worktrees
             .iter()
             .filter_map(|worktree| {
-                self.worktrees_read.remove(worktree);
+                self.forget_shown(worktree);
                 let review = self.by_worktree.get_mut(worktree)?;
                 review.comments.clear();
                 Some(review.file.clone())
@@ -108,11 +113,16 @@ impl ReviewComments {
         worktrees
             .iter()
             .filter_map(|worktree| {
-                self.worktrees_read.remove(worktree);
+                self.forget_shown(worktree);
                 let review = self.by_worktree.remove(worktree)?;
                 Some(review.write_unsaved())
             })
             .collect()
+    }
+
+    fn forget_shown(&mut self, worktree: &WorktreeId) {
+        self.worktrees_read.remove(worktree);
+        self.selected_by_worktree.remove(worktree);
     }
 
     /// What to alert: the first failure since a save last landed.
@@ -192,6 +202,55 @@ pub(crate) fn comments_in<'a>(worktree: &WorktreeId, cx: &'a App) -> &'a [Review
     cx.try_global::<ReviewComments>()
         .and_then(|reviews| reviews.by_worktree.get(worktree))
         .map_or(&[], |review| &review.comments)
+}
+
+/// The worktree's comments waiting to be sent.
+pub(crate) fn pending_count(worktree: &WorktreeId, cx: &App) -> usize {
+    let comments = comments_in(worktree, cx).iter();
+    comments.filter(|comment| comment.is_pending()).count()
+}
+
+/// Those on one of its files.
+pub(crate) fn pending_count_on(path: &str, worktree: &WorktreeId, cx: &App) -> usize {
+    let comments = comments_in(worktree, cx).iter();
+    comments
+        .filter(|comment| comment.is_pending() && comment.path == path)
+        .count()
+}
+
+/// The files with comments waiting, and how many each has.
+pub(crate) fn pending_counts(worktree: &WorktreeId, cx: &App) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for comment in comments_in(worktree, cx) {
+        if comment.is_pending() {
+            *counts.entry(comment.path.clone()).or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// The comment whose row is lit and whose card is outlined.
+pub(crate) fn selected_comment(worktree: &WorktreeId, cx: &App) -> Option<ReviewCommentId> {
+    let reviews = cx.try_global::<ReviewComments>()?;
+    reviews.selected_by_worktree.get(worktree).copied()
+}
+
+pub(crate) fn select_comment(worktree: &WorktreeId, id: ReviewCommentId, cx: &mut App) {
+    if cx.has_global::<ReviewComments>() && selected_comment(worktree, cx) != Some(id) {
+        let reviews = cx.global_mut::<ReviewComments>();
+        reviews.selected_by_worktree.insert(worktree.clone(), id);
+    }
+}
+
+/// Delete, or Dismiss once sent.
+pub(crate) fn remove_comment(worktree: &WorktreeId, id: ReviewCommentId, cx: &mut App) {
+    change_comments(worktree, cx, |comments| comments.retain(|it| it.id != id));
+}
+
+pub(crate) fn clear_sent_comments(worktree: &WorktreeId, cx: &mut App) {
+    change_comments(worktree, cx, |comments| {
+        comments.retain(ReviewComment::is_pending);
+    });
 }
 
 /// Written off the main thread at once, a comment being rarer than a keystroke;
@@ -279,7 +338,6 @@ pub(crate) fn set_comments_for_test(directory: PathBuf, cx: &mut App) {
 mod tests {
     use std::collections::BTreeSet;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Duration;
 
@@ -337,10 +395,6 @@ mod tests {
                 .map(|it| it.comments.iter().map(|it| it.text().to_owned()).collect())
                 .unwrap_or_default()
         })
-    }
-
-    fn set_mode(directory: &TempDir, mode: u32) {
-        fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode)).unwrap();
     }
 
     #[test]
@@ -441,10 +495,20 @@ mod tests {
         let (_folder, cx) = app_reading(&reviews);
         let gone = [PathBuf::from(REPOSITORY), PathBuf::from(FEATURE)];
 
-        set_mode(&reviews, 0o500);
+        let names = names_in(&reviews);
+        let kept = tempfile::tempdir().unwrap();
+        for name in &names {
+            let file = reviews.path().join(name);
+            fs::rename(&file, kept.path().join(name)).unwrap();
+            fs::create_dir(file).unwrap();
+        }
         cx.update(|cx| delete_review_files(&gone, cx));
         cx.run_until_parked();
-        set_mode(&reviews, 0o700);
+        for name in &names {
+            let file = reviews.path().join(name);
+            fs::remove_dir(&file).unwrap();
+            fs::rename(kept.path().join(name), file).unwrap();
+        }
 
         let (title, message) = cx.pending_prompt().unwrap();
         assert_eq!(title, "Something went wrong");

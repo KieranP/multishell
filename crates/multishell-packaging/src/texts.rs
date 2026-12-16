@@ -113,12 +113,16 @@ fn kept_text(name: &str) -> Option<String> {
         "block2" | "dispatch2" | "objc-sys" => "objc2",
         "lyon_geom" | "lyon_path" => "lyon",
         "pathfinder_geometry" | "pathfinder_simd" => "pathfinder",
+        "perf-event-open-sys2" | "perf-event2" => "perf-event",
+        "zed-xim-ctext" | "zed-xim-parser" => "xim",
         "anes"
         | "fluent-langneg"
+        | "harfrust"
         | "intl_pluralrules"
         | "mac-usernotifications"
         | "profiling"
         | "seahash"
+        | "spirv"
         | "svg_fmt"
         | "taffy"
         | "zune-inflate" => name,
@@ -201,5 +205,22 @@ mod tests {
                 .to_string()
                 .starts_with("no licence text ships with bare 1.0.0.")
         );
+    }
+
+    #[test]
+    fn the_crates_only_linux_links_have_their_texts_kept() {
+        let licences = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Licenses");
+        for (name, holder) in [
+            ("harfrust", "HarfBuzz developers"),
+            ("perf-event-open-sys2", "free of charge"),
+            ("perf-event2", "free of charge"),
+            ("spirv", "Apache License"),
+            ("zed-xim-ctext", "2020 Riey"),
+            ("zed-xim-parser", "2020 Riey"),
+        ] {
+            let kept = kept_text(name).unwrap_or_else(|| panic!("{name} has no text"));
+            let text = fs::read_to_string(licences.join(kept)).unwrap();
+            assert!(text.contains(holder), "{name}");
+        }
     }
 }

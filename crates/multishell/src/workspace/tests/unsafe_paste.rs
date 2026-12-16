@@ -1,7 +1,7 @@
 use gpui::{ClipboardItem, VisualTestContext};
 
 use super::*;
-use crate::terminal::unsafe_paste_sheet;
+use crate::terminal::{PASTE_KEY, unsafe_paste_sheet};
 use crate::window_requests::MainWindow;
 
 struct Pasting {
@@ -49,7 +49,7 @@ impl Pasting {
     fn paste(&mut self, text: &str) {
         self.cx
             .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-        self.cx.simulate_keystrokes("cmd-v");
+        self.cx.simulate_keystrokes(PASTE_KEY);
         self.cx.run_until_parked();
     }
 

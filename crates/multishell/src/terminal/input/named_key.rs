@@ -52,6 +52,8 @@ pub(crate) fn named_key(key: &ControlKey) -> KeyInput {
         modifiers,
         text: typed.map(String::from),
         unshifted,
+        is_caps_locked: false,
+        is_right_option: false,
     }
 }
 

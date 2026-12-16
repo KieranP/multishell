@@ -145,7 +145,6 @@ async fn a_daemon_with_no_app_and_no_running_program_ends_and_takes_its_socket_w
 
     assert!(matches!(ended, Ok(Ok(Ok(())))), "{ended:?}");
     assert!(!serving.folder.socket().exists());
-    assert!(!serving.folder.integration().exists());
 }
 
 #[tokio::test]

@@ -4,18 +4,19 @@
 use std::ops::Range;
 
 use gpui::{
-    Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, Pixels,
-    UTF16Selection, Window, point, px, size,
+    Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent,
+    ModifiersChangedEvent, Pixels, UTF16Selection, Window, point, px, size,
 };
-use libghostty_vt::key::OptionAsAlt;
+use libghostty_vt::focus;
+use libghostty_vt::key::{Action, OptionAsAlt};
 use libghostty_vt::terminal::ScrollViewport;
 
 use super::{TerminalPane, TerminalPaneEvent, log_failure};
 use crate::app::log_error;
-use crate::platform::selection_clipboard;
+use crate::platform::{moved_modifier_side, selection_clipboard};
 use crate::terminal::config::KeybindAction;
 use crate::terminal::input::{
-    KeyInput, committed_key, is_alt_meta, is_left_to_input_handler, key_input,
+    HeldKeys, KeyChange, KeyInput, committed_key, is_left_to_input_handler, key_input,
 };
 use crate::terminal::screen::PasteOrigin;
 use crate::terminal::terminal_font::stepped_font_size;
@@ -33,9 +34,19 @@ pub(super) struct KeyboardState {
     /// The key let through to the input handler, whose text comes back
     /// through it within the same key press.
     let_through: Option<KeyInput>,
+    held: HeldKeys,
+    /// The pane has the keyboard of a window in front, as the program was
+    /// told if it asked.
+    has_keyboard: bool,
     /// What an input method is composing, drawn at the cursor until it
     /// commits.
     pub(super) preedit: Option<String>,
+}
+
+impl KeyboardState {
+    pub(super) fn has_keyboard(&self) -> bool {
+        self.has_keyboard
+    }
 }
 
 impl TerminalPane {
@@ -48,17 +59,27 @@ impl TerminalPane {
         let Some(input) = key_input(&event.keystroke) else {
             return;
         };
+        let input = KeyInput {
+            is_caps_locked: self.keyboard.held.is_caps_locked(),
+            is_right_option: self.keyboard.held.is_right_option_held(),
+            ..input
+        };
         if self.run_bound_key(&input, InputSource::User, cx) {
             cx.stop_propagation();
             return;
         }
-        let is_alt_meta = is_alt_meta(self.settings.option_as_alt);
+        let is_alt_meta = input.is_alt_meta(self.settings.option_as_alt);
         if is_left_to_input_handler(&input, is_alt_meta, event.is_held) {
             self.keyboard.let_through = Some(input);
             return;
         }
         cx.stop_propagation();
-        self.type_key(&input, self.settings.option_as_alt, cx);
+        let action = match event.is_held {
+            true => Action::Repeat,
+            false => Action::Press,
+        };
+        self.keyboard.held.press(&input);
+        self.type_key(&input, action, self.settings.option_as_alt, cx);
     }
 
     /// Whether a keybind took the key, leaving nothing to type.
@@ -77,20 +98,101 @@ impl TerminalPane {
 
     /// A key whose text never came back leaves nothing for a later commit
     /// to be taken for.
-    pub(super) fn key_up(&mut self, _: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    pub(super) fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
         self.keyboard.let_through = None;
+        if let Some(released) = self.keyboard.held.release(&event.keystroke) {
+            self.send_key_changes(&[released], self.settings.option_as_alt);
+        }
+    }
+
+    /// An input method owns the modifiers while it composes.
+    pub(super) fn modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let mut changes = self.keyboard.held.change_modifiers(
+            event.modifiers,
+            event.capslock.on,
+            moved_modifier_side(),
+        );
+        if self.keyboard.preedit.is_some() {
+            changes.retain(|change| change.action == Action::Release);
+        }
+        self.send_key_changes(&changes, self.settings.option_as_alt);
+    }
+
+    /// The program is told first of the keys still down, whose releases go
+    /// to whatever has the keyboard next.
+    pub(super) fn keyboard_came_or_went(
+        &mut self,
+        has_keyboard: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if has_keyboard == self.keyboard.has_keyboard {
+            return;
+        }
+        self.keyboard.has_keyboard = has_keyboard;
+        self.follow_pointer_hiding(cx);
+        if has_keyboard {
+            let held = &mut self.keyboard.held;
+            held.begin(window.modifiers(), window.capslock().on);
+        } else {
+            let changes = self.keyboard.held.release_all();
+            self.send_key_changes(&changes, self.settings.option_as_alt);
+        }
+        self.report_focus();
+    }
+
+    /// Sent too as a program first asks, which tells it how things stand.
+    pub(super) fn report_focus(&self) {
+        if !self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.reports_focus())
+        {
+            return;
+        }
+        let event = match self.keyboard.has_keyboard {
+            true => focus::Event::Gained,
+            false => focus::Event::Lost,
+        };
+        let mut report = [0; 8];
+        match event.encode(&mut report) {
+            Ok(length) => self.send(report[..length].to_vec()),
+            Err(error) => log_error("encoding a focus report", &error),
+        }
+    }
+
+    /// Nothing but what the program asked to hear, so the selection and the
+    /// place in the scrollback stay.
+    pub(super) fn send_key_changes(&mut self, changes: &[KeyChange], option_as_alt: OptionAsAlt) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let mut sent = Vec::new();
+        for change in changes {
+            match screen.encode_key(&change.input, change.action, option_as_alt) {
+                Ok(bytes) => sent.extend(bytes),
+                Err(error) => log_error("encoding a key let go", &error),
+            }
+        }
+        self.send(sent);
     }
 
     pub(super) fn type_key(
         &mut self,
         input: &KeyInput,
+        action: Action,
         option_as_alt: OptionAsAlt,
         cx: &mut Context<Self>,
     ) {
         let Some(screen) = &mut self.screen else {
             return;
         };
-        let bytes = match screen.encode_key(input, option_as_alt) {
+        let bytes = match screen.encode_key(input, action, option_as_alt) {
             Ok(bytes) => bytes,
             Err(error) => return log_error("encoding a key", &error),
         };
@@ -112,8 +214,12 @@ impl TerminalPane {
         if text.is_empty() {
             return;
         }
+        let has_key = let_through.is_some();
         let key = committed_key(let_through, text);
-        self.type_key(&key, self.settings.option_as_alt, cx);
+        if has_key {
+            self.keyboard.held.press(&key);
+        }
+        self.type_key(&key, Action::Press, self.settings.option_as_alt, cx);
     }
 
     /// Whether the action could act, which decides where a `performable:`

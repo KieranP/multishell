@@ -6,11 +6,12 @@ mod find;
 mod frame_builder;
 mod links;
 mod mouse_reports;
+mod prompt_click;
 mod selection;
 mod text;
 
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use libghostty_vt::Terminal;
 use libghostty_vt::error::Error;
@@ -32,7 +33,8 @@ pub(crate) use selection::GridPoint;
 use super::config::TerminalSettings;
 use super::frame::Frame;
 use super::grid_geometry::SurfaceSize;
-use super::input::{KeyInput, is_alt_meta};
+use super::input::KeyInput;
+use super::prompt_marks::PromptMarks;
 use super::terminal_colors::TerminalColors;
 
 pub(crate) struct Screen {
@@ -53,9 +55,12 @@ pub(crate) struct Screen {
     frame: Frame,
     is_frame_stale: bool,
     is_at_password_prompt: bool,
+    prompt_marks: PromptMarks,
     clipboard: Rc<clipboard::ClipboardExchange>,
     /// What a click's time is measured from, for double and triple clicks.
     clock_origin: Instant,
+    /// When the last click began, after `clock_origin`.
+    last_press: Option<Duration>,
 }
 
 impl Screen {
@@ -97,6 +102,8 @@ impl Screen {
             frame: Frame::default(),
             is_frame_stale: true,
             is_at_password_prompt: false,
+            prompt_marks: PromptMarks::default(),
+            last_press: None,
             clipboard,
             clock_origin: Instant::now(),
         };
@@ -134,6 +141,7 @@ impl Screen {
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
+        self.prompt_marks.read(bytes);
         self.withdraw_offer();
     }
 
@@ -161,6 +169,7 @@ impl Screen {
     pub(crate) fn encode_key(
         &mut self,
         input: &KeyInput,
+        action: key::Action,
         option_as_alt: OptionAsAlt,
     ) -> Result<Vec<u8>, Error> {
         // Syncing resets the encoder's Option setting, so it is set after.
@@ -174,11 +183,11 @@ impl Screen {
             consumed.set(key::Mods::SHIFT, mods.contains(key::Mods::SHIFT));
             consumed.set(
                 key::Mods::ALT,
-                mods.contains(key::Mods::ALT) && !is_alt_meta(option_as_alt),
+                mods.contains(key::Mods::ALT) && !input.is_alt_meta(option_as_alt),
             );
         }
         event
-            .set_action(key::Action::Press)
+            .set_action(action)
             .set_key(input.key)
             .set_mods(mods)
             .set_consumed_mods(consumed)
@@ -232,6 +241,12 @@ impl Screen {
         self.mode(Mode::DECCKM)
     }
 
+    /// Whether the program asked to hear of the keyboard coming and going
+    /// (mode 1004).
+    pub(crate) fn reports_focus(&self) -> bool {
+        self.mode(Mode::FOCUS_EVENT)
+    }
+
     pub(crate) fn scroll(&mut self, scroll: ScrollViewport) {
         if self.terminal.scroll_viewport(scroll).is_ok() {
             self.is_frame_stale = true;
@@ -274,10 +289,16 @@ mod tests {
         screen_of(20, 4, &TerminalSettings::default())
     }
 
+    fn press(screen: &mut Screen, input: &KeyInput) -> Vec<u8> {
+        screen
+            .encode_key(input, key::Action::Press, OptionAsAlt::False)
+            .unwrap()
+    }
+
     fn typed(screen: &mut Screen, keystroke: &'static str) -> Vec<u8> {
         let keystroke = gpui::Keystroke::parse(keystroke).unwrap();
         let input = key_input(&keystroke).unwrap();
-        screen.encode_key(&input, OptionAsAlt::False).unwrap()
+        press(screen, &input)
     }
 
     #[test]
@@ -302,15 +323,9 @@ mod tests {
     fn composed_text_reaches_the_program_as_typed_even_under_kittys_protocol() {
         let mut screen = screen();
         let accent = committed_key(None, "é");
-        assert_eq!(
-            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
-            "é".as_bytes()
-        );
+        assert_eq!(press(&mut screen, &accent), "é".as_bytes());
         screen.write(b"\x1b[>31u");
-        assert_eq!(
-            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
-            "é".as_bytes()
-        );
+        assert_eq!(press(&mut screen, &accent), "é".as_bytes());
     }
 
     #[test]

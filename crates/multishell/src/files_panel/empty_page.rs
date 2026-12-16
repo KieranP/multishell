@@ -1,0 +1,49 @@
+//! What a page with nothing to list says in its place.
+
+use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
+
+use crate::icons::Icon;
+use crate::metrics::Metrics;
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+
+const ITEM_GAP: f32 = 10.0;
+const PADDING: f32 = 24.0;
+
+pub(super) fn empty_page(
+    icon: Icon,
+    title: String,
+    detail: Option<String>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Div {
+    let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(ITEM_GAP))
+        .p(px(PADDING))
+        .text_center()
+        .child(
+            svg()
+                .path(icon.path())
+                .size(px(metrics.body_size() * 2.0))
+                .text_color(color(InterfaceColorKey::TextTertiary)),
+        )
+        .child(
+            div()
+                .text_size(px(metrics.body_size()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color(InterfaceColorKey::Text))
+                .child(SharedString::from(title)),
+        )
+        .children(detail.map(|detail| {
+            div()
+                .text_size(px(metrics.caption()))
+                .text_color(color(InterfaceColorKey::TextSecondary))
+                .child(SharedString::from(detail))
+        }))
+}

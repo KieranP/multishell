@@ -187,6 +187,9 @@ impl Workspace {
                 FilesPanelEvent::OpenFile(opening) => {
                     workspace.open_file(opening.clone(), window, cx);
                 }
+                FilesPanelEvent::ShowComment { worktree, comment } => {
+                    workspace.show_review_comment(worktree, *comment, cx);
+                }
             },
         );
         let board = cx.new(|cx| AgentBoardView::new(sidebar.clone(), cx));

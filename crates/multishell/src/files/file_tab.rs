@@ -10,6 +10,7 @@ use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Subscription, SvgRenderer, Task,
     UniformListScrollHandle, Window,
 };
+use multishell_core::model::review_comment::ReviewCommentId;
 use multishell_core::model::settings::{ChangeScope, DiffAlgorithm, FileTabLayout};
 use multishell_core::model::tabs::{FileTabScroll, TabId};
 use multishell_core::model::worktree::WorktreeId;
@@ -33,7 +34,9 @@ use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
-use super::review::{GutterPointer, ReviewComposer, follow_comments, scope_read_against};
+use super::review::{
+    GutterPointer, HostsReviewCards, ReviewComposer, follow_comments, scope_read_against,
+};
 use super::scroll_place::rows_in_view;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
@@ -98,7 +101,7 @@ pub(crate) struct FileTab {
     is_in_front: bool,
     read_key: Option<ReadKey>,
     reading: Option<Task<()>>,
-    is_read_owed: bool,
+    pub(super) is_read_owed: bool,
     /// Whether a hidden tab's file is still there, for its strike and dot.
     looking: Option<Task<()>>,
     last_read_cost: Duration,
@@ -317,6 +320,17 @@ impl FileTab {
     #[cfg(test)]
     pub(crate) fn line_to_show_for_test(&self) -> Option<usize> {
         self.go_to.as_ref().map(|it| it.line)
+    }
+
+    /// A Review row's comment, whose card is shown over the place kept for the tab.
+    pub(crate) fn go_to_comment(&mut self, id: ReviewCommentId, cx: &mut Context<FileTab>) {
+        self.forget_place();
+        self.go_to = None;
+        self.reveal_comment(id, cx);
+    }
+
+    pub(super) fn is_read_awaited(&self) -> bool {
+        self.is_read_owed || self.reading.is_some()
     }
 
     fn read_key(&self, cx: &App) -> Option<ReadKey> {
@@ -755,6 +769,14 @@ impl Focusable for FileTab {
 pub(super) fn shows_split(rows: &FileRows, cx: &App) -> bool {
     rows.offers_split()
         && saved_workspace(cx).is_some_and(|it| it.file_tab_layout == FileTabLayout::Split)
+}
+
+/// The scope the worktree's tabs read under: Modified where no base is known.
+pub(crate) fn shown_scope(worktree: &WorktreeId, cx: &App) -> ChangeScope {
+    let order = read_order(worktree, cx);
+    order.map_or(ChangeScope::Modified, |order| {
+        scope_read_against(&order.since)
+    })
 }
 
 /// What a file of the worktree is read against: the scope and base the

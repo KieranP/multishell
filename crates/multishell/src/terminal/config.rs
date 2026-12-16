@@ -25,8 +25,11 @@ mod value;
 
 pub(crate) use bold_color::BoldColor;
 pub(crate) use clipboard_access::ClipboardAccess;
+#[cfg(test)]
+pub(crate) use copy_on_select::CopyOnSelect;
 pub(crate) use keybind_action::KeybindAction;
 pub(crate) use middle_click_action::MiddleClickAction;
 pub(crate) use mouse_shift_capture::MouseShiftCapture;
+pub(crate) use right_click_action::RightClickAction;
 pub(crate) use scroll_multiplier::ScrollMultiplier;
 pub(crate) use terminal_settings::TerminalSettings;

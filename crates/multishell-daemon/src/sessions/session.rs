@@ -32,7 +32,8 @@ const READ_CHUNK: usize = 64 * 1024;
 /// After the program exits, output its last writes left in the pty arrives
 /// within this; past it, a background job holding the pty keeps it open.
 const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
-const TERM: &str = "xterm-256color";
+/// What every host can look up, for a session without our terminfo.
+const PLAIN_TERM: &str = "xterm-256color";
 /// The engine is Ghostty's, and the integration's terminal half writes its
 /// marks only where the terminal names itself so.
 const TERM_PROGRAM: &str = "ghostty";
@@ -95,7 +96,7 @@ impl Session {
         }
         let start = program(launch, integration);
         let mut environment = vec![
-            ("TERM".to_owned(), TERM.to_owned()),
+            ("TERM".to_owned(), PLAIN_TERM.to_owned()),
             ("COLORTERM".to_owned(), "truecolor".to_owned()),
             ("TERM_PROGRAM".to_owned(), TERM_PROGRAM.to_owned()),
             (PANE_ID_VARIABLE.to_owned(), wire_uuid::text(launch.pane)),
@@ -103,6 +104,9 @@ impl Session {
         ];
         if let Some(socket) = socket {
             environment.push((SOCKET_VARIABLE.to_owned(), socket.display().to_string()));
+        }
+        if let Some(files) = integration {
+            environment.extend(files.terminal_environment());
         }
         environment.extend(launch.environment.iter().cloned());
         if let Some(folder) = helper_folder {

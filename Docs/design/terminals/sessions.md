@@ -196,3 +196,15 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   Reports add the agent, pid and duration in step 4. The daemon keeps the state
   for every client, each telling it when it shows the session in a pane being
   looked at.
+- **A session's TERM is `xterm-ghostty`, with `TERMINFO` naming an entry the
+  daemon writes**, so the bundle, a bare debug build, Linux and a remote host's
+  panes all have it and nothing goes into `~/.terminfo`. A `term` line in the
+  user's Ghostty config wins. A session whose files could not be written gets
+  `xterm-256color`.
+- **Cost: a host reached by typing `ssh` in a pane lacks the entry**, and its
+  full-screen programs refuse the terminal, unless `ssh-env` or `ssh-terminfo`
+  is among the features (terminals/shell-integration.md). Ghostty's own panes do
+  the same.
+- **`GHOSTTY_RESOURCES_DIR` names a folder of stand-ins**, so a startup file's
+  line sourcing Ghostty's integration finds a file and adds no second set of
+  marks. It replaces one inherited from a Ghostty tab.

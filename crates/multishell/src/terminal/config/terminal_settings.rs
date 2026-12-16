@@ -73,7 +73,8 @@ pub(crate) struct TerminalSettings {
     pub(crate) scroll_to_bottom: ScrollToBottom,
     pub(crate) title_report: bool,
     pub(crate) enquiry_response: String,
-    pub(crate) term: String,
+    /// `None` for the terminal's own name, which the session's host gives it.
+    pub(crate) term: Option<String>,
     pub(crate) shell_integration_features: ShellIntegrationFeatures,
     pub(crate) keybinds: Keybinds,
 }
@@ -136,7 +137,7 @@ impl Default for TerminalSettings {
             scroll_to_bottom: ScrollToBottom::default(),
             title_report: false,
             enquiry_response: String::new(),
-            term: "xterm-256color".to_owned(),
+            term: None,
             shell_integration_features: ShellIntegrationFeatures::default(),
             keybinds: Keybinds::default(),
         }
@@ -257,7 +258,7 @@ impl TerminalSettings {
             ),
             "title-report" => set!(title_report, parse_bool(value)?),
             "enquiry-response" => self.enquiry_response = value.to_owned(),
-            "term" => set!(term, value.to_owned()),
+            "term" => set!(term, Some(value.to_owned())),
             "shell-integration-features" => set!(
                 shell_integration_features,
                 ShellIntegrationFeatures::parse(value, self.shell_integration_features)?
@@ -384,7 +385,8 @@ mod tests {
     #[test]
     fn a_key_outside_the_allow_list_is_dropped() {
         let read = settings(&[("command", "/bin/dash"), ("env", "A=1"), ("term", "x")]);
-        assert_eq!(read.term, "x");
+        assert_eq!(read.term.as_deref(), Some("x"));
+        assert_eq!(settings(&[("term", "x"), ("term", "")]).term, None);
         assert_eq!(read, settings(&[("term", "x")]));
     }
 

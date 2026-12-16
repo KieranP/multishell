@@ -79,7 +79,7 @@ struct OpenRequest {
 /// What the sessions' thread is asked.
 enum ThreadMessage {
     Open(Box<OpenRequest>),
-    /// Hangs up every session and removes the integration's files.
+    /// Hangs up every session.
     ShutDown(oneshot::Sender<()>),
 }
 
