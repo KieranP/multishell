@@ -9,6 +9,7 @@ use super::location::{SettingsPage, SettingsScope, SettingsSection};
 use super::shortcuts::command_title;
 use crate::icons::Icon;
 use crate::words::t;
+use crate::worktrees::HookVariable;
 
 pub(crate) fn page_title(page: SettingsPage) -> String {
     match page {
@@ -251,11 +252,7 @@ fn project_row_labels(page: SettingsPage) -> Vec<String> {
             t!("hooks-post-delete"),
         ]
         .into_iter()
-        .chain(
-            super::project_pages::HOOK_VARIABLES
-                .iter()
-                .map(|it| it.variable().to_owned()),
-        )
+        .chain(HookVariable::ALL.into_iter().map(|it| it.name().to_owned()))
         .collect(),
         SettingsPage::Integrations => vec![
             t!("integrations-github-label"),

@@ -13,7 +13,6 @@ use multishell_core::model::settings::{
 };
 use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::{CUSTOM_ID, NONE_ID, effective_id};
-use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use uuid::Uuid;
 
 use super::action_drag::{self, DraggedAction};
@@ -57,6 +56,7 @@ use crate::shared_settings::{
 use crate::sidebar::order_name;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
+use crate::worktrees::HookVariable;
 
 fn default_branch_caption(search: DefaultBranchSearch) -> String {
     match search {
@@ -107,22 +107,13 @@ struct RowPlace {
     line_after: Option<bool>,
 }
 
-/// The variables a hook runs with, in the order the Environment part lists them.
-pub(crate) const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
-    WorktreePlaceholder::ProjectPath,
-    WorktreePlaceholder::ProjectName,
-    WorktreePlaceholder::WorktreePath,
-    WorktreePlaceholder::Branch,
-    WorktreePlaceholder::Port,
-];
-
-fn hook_variable_meaning(variable: WorktreePlaceholder) -> String {
+fn hook_variable_meaning(variable: HookVariable) -> String {
     match variable {
-        WorktreePlaceholder::ProjectPath => t!("hook-variable-project-path"),
-        WorktreePlaceholder::ProjectName => t!("hook-variable-project-name"),
-        WorktreePlaceholder::WorktreePath => t!("hook-variable-worktree-path"),
-        WorktreePlaceholder::Branch => t!("hook-variable-branch"),
-        WorktreePlaceholder::Port | WorktreePlaceholder::WorktreeName => t!("hook-variable-port"),
+        HookVariable::ProjectPath => t!("hook-variable-project-path"),
+        HookVariable::ProjectName => t!("hook-variable-project-name"),
+        HookVariable::WorktreePath => t!("hook-variable-worktree-path"),
+        HookVariable::Branch => t!("hook-variable-branch"),
+        HookVariable::Port => t!("hook-variable-port"),
     }
 }
 
@@ -860,10 +851,10 @@ impl ProjectPage<'_> {
 
     fn hooks_environment(&self) -> Vec<AnyElement> {
         let colors = self.colors;
-        let rows = HOOK_VARIABLES
-            .iter()
+        let rows = HookVariable::ALL
+            .into_iter()
             .map(|variable| {
-                let name = variable.variable();
+                let name = variable.name();
                 FormRow::Row(
                     div()
                         .flex()
@@ -881,7 +872,7 @@ impl ProjectPage<'_> {
                         })
                         .child(div().flex_1())
                         .child(
-                            read_text("hook-variable-meaning", hook_variable_meaning(*variable))
+                            read_text("hook-variable-meaning", hook_variable_meaning(variable))
                                 .text_size(px(ROW_TEXT_SIZE))
                                 .text_color(colors.secondary_text),
                         )
@@ -1635,7 +1626,7 @@ mod tests {
 
     #[test]
     fn the_environment_part_lists_the_hook_variables_in_swifts_order() {
-        let names: Vec<&str> = HOOK_VARIABLES.iter().map(|it| it.variable()).collect();
+        let names = HookVariable::ALL.map(HookVariable::name);
         assert_eq!(
             names,
             [

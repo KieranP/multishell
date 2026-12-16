@@ -5,7 +5,6 @@
 (deny file-write*)
 (allow file-write*
   (subpath (string-append (param "REPO") "/target"))
-  (subpath (string-append (param "REPO") "/.build"))
   (subpath (string-append (param "HOME") "/.cargo"))
   (subpath "/private/tmp")
   (subpath "/private/var/folders")

@@ -33,13 +33,47 @@ pub(crate) struct HookWorktree {
     pub(crate) port: Option<i64>,
 }
 
-const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
-    WorktreePlaceholder::ProjectPath,
-    WorktreePlaceholder::ProjectName,
-    WorktreePlaceholder::WorktreePath,
-    WorktreePlaceholder::Branch,
-    WorktreePlaceholder::Port,
-];
+/// What a hook is told, in the order the Hooks page lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HookVariable {
+    ProjectPath,
+    ProjectName,
+    WorktreePath,
+    Branch,
+    Port,
+}
+
+impl HookVariable {
+    pub(crate) const ALL: [HookVariable; 5] = [
+        HookVariable::ProjectPath,
+        HookVariable::ProjectName,
+        HookVariable::WorktreePath,
+        HookVariable::Branch,
+        HookVariable::Port,
+    ];
+
+    /// The name an action reads the same value by.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            HookVariable::ProjectPath => WorktreePlaceholder::ProjectPath,
+            HookVariable::ProjectName => WorktreePlaceholder::ProjectName,
+            HookVariable::WorktreePath => WorktreePlaceholder::WorktreePath,
+            HookVariable::Branch => WorktreePlaceholder::Branch,
+            HookVariable::Port => WorktreePlaceholder::Port,
+        }
+        .variable()
+    }
+
+    fn value(self, project: &Project, worktree: &HookWorktree) -> Option<String> {
+        match self {
+            HookVariable::ProjectPath => Some(project.folder().display().to_string()),
+            HookVariable::ProjectName => Some(project.name()),
+            HookVariable::WorktreePath => Some(worktree.folder.display().to_string()),
+            HookVariable::Branch => Some(worktree.branch.clone()),
+            HookVariable::Port => worktree.port.map(|it| it.to_string()),
+        }
+    }
+}
 
 /// `None` where the stage's field is blank, which runs nothing.
 pub(crate) fn hook_run(
@@ -59,23 +93,15 @@ pub(crate) fn hook_run(
     if script.is_empty() {
         return None;
     }
-    let environment = HOOK_VARIABLES
-        .into_iter()
-        .filter_map(|variable| {
-            let value = match variable {
-                WorktreePlaceholder::ProjectPath => project.folder().display().to_string(),
-                WorktreePlaceholder::ProjectName => project.name(),
-                WorktreePlaceholder::WorktreePath => worktree.folder.display().to_string(),
-                WorktreePlaceholder::Branch => worktree.branch.clone(),
-                _ => worktree.port?.to_string(),
-            };
-            Some((variable.variable().to_owned(), value))
-        })
-        .collect();
-    let unset = match worktree.port {
-        None => vec![WorktreePlaceholder::Port.variable().to_owned()],
-        Some(_) => Vec::new(),
-    };
+    let mut environment = Vec::new();
+    let mut unset = Vec::new();
+    for variable in HookVariable::ALL {
+        let name = variable.name().to_owned();
+        match variable.value(project, worktree) {
+            Some(value) => environment.push((name, value)),
+            None => unset.push(name),
+        }
+    }
     let (directory, directory_if_gone) =
         working_directory(stage, project.folder(), &worktree.folder);
     Some(HookRun {
@@ -200,6 +226,7 @@ fn working_directory(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::time::Duration;
 
     use super::*;
@@ -307,6 +334,28 @@ mod tests {
         );
         assert!(run.unset.is_empty());
         assert_eq!(run.directory, Path::new("/repos/widgets-worktrees/feat"));
+    }
+
+    #[test]
+    fn every_variable_a_hook_is_listed_as_getting_has_a_value_of_its_own() {
+        let project = project_with(|it| it.settings.post_create_hook = "npm ci".to_owned());
+
+        let environment = hook_run(
+            HookStage::PostCreate,
+            &project,
+            &feat(Some(3100)),
+            &SavedWorkspace::default(),
+        )
+        .unwrap()
+        .environment;
+
+        let names: Vec<&str> = environment.iter().map(|(name, _)| name.as_str()).collect();
+        let values: HashSet<&str> = environment
+            .iter()
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(names, HookVariable::ALL.map(HookVariable::name));
+        assert_eq!(values.len(), names.len(), "{environment:?}");
     }
 
     #[test]
