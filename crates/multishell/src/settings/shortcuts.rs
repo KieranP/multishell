@@ -6,7 +6,7 @@ use gpui::{
 };
 use multishell_core::model::settings::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutKey, ShortcutModifiers,
-    ShortcutOverride, ShortcutOverrides, ShortcutRefusal,
+    ShortcutOverride, ShortcutOverrides, ShortcutPlatform, ShortcutRefusal,
 };
 
 use super::colors::SettingsColors;
@@ -17,8 +17,9 @@ use super::form::{
 use super::location::SettingsSection;
 use super::window::SettingsView;
 use crate::icons::Icon;
+use crate::menus::shortcuts_in_force;
 use crate::words::t;
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::change;
 
 /// What the last keys typed on a recording row met, short of being set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,14 +46,17 @@ pub(crate) fn judge(
     command: ShortcutCommand,
 ) -> ShortcutJudgement {
     if command.is_fixed() {
-        return ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed(command));
+        return ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed {
+            keys: overrides.keys(command).unwrap_or(keys),
+            holder: command,
+        });
     }
-    if let Some(refusal) = keys.refusal() {
+    if let Some(refusal) = keys.refusal(overrides.platform()) {
         return ShortcutJudgement::Refused(refusal);
     }
     match overrides.command_holding(keys) {
         Some(holder) if holder != command && holder.is_fixed() => {
-            ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed(holder))
+            ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed { keys, holder })
         }
         Some(holder) if holder != command => ShortcutJudgement::Taken(holder),
         _ => ShortcutJudgement::Allowed,
@@ -104,7 +108,7 @@ pub(crate) fn holder_of_default(
         return None;
     }
     overrides
-        .command_holding(command.default_combination())
+        .command_holding(overrides.default_keys(command)?)
         .filter(|holder| *holder != command)
 }
 
@@ -118,10 +122,10 @@ pub(super) fn held_modifiers(held: Modifiers) -> ShortcutModifiers {
 }
 
 /// What a recording row shows: the modifiers held so far, else its prompt.
-pub(super) fn recorder_text(held: ShortcutModifiers) -> String {
+pub(super) fn recorder_text(held: ShortcutModifiers, platform: ShortcutPlatform) -> String {
     match held == ShortcutModifiers::NONE {
         true => t!("shortcuts-type"),
-        false => held.glyphs(),
+        false => held.label(platform),
     }
 }
 
@@ -290,24 +294,27 @@ pub(crate) fn command_title(command: ShortcutCommand) -> String {
 }
 
 /// Why keys were refused, said in red under the recording row.
-pub(crate) fn refusal_text(refusal: ShortcutRefusal) -> String {
+pub(crate) fn refusal_text(refusal: ShortcutRefusal, platform: ShortcutPlatform) -> String {
+    let is_mac = platform == ShortcutPlatform::Mac;
     match refusal {
-        ShortcutRefusal::EditsText => t!("shortcuts-refused-edits-text"),
-        ShortcutRefusal::NeedsModifier => t!("shortcuts-refused-needs-modifier"),
+        ShortcutRefusal::EditsText if is_mac => t!("shortcuts-refused-edits-text"),
+        ShortcutRefusal::EditsText => t!("shortcuts-refused-edits-text-linux"),
+        ShortcutRefusal::NeedsModifier if is_mac => t!("shortcuts-refused-needs-modifier"),
+        ShortcutRefusal::NeedsModifier => t!("shortcuts-refused-needs-modifier-linux"),
         ShortcutRefusal::OptionEditsText => t!("shortcuts-refused-option-edits-text"),
         ShortcutRefusal::OptionTypesCharacter => t!("shortcuts-refused-option-character"),
         ShortcutRefusal::ProgramKey(keys) => {
-            t!("shortcuts-refused-program-key", keys = keys.glyphs())
+            t!("shortcuts-refused-program-key", keys = keys.label(platform))
         }
-        ShortcutRefusal::HeldByFixed(command) => t!(
+        ShortcutRefusal::HeldByFixed { keys, holder } => t!(
             "shortcuts-refused-fixed",
-            keys = command.default_combination().glyphs(),
-            command = command_title(command)
+            keys = keys.label(platform),
+            command = command_title(holder)
         ),
         ShortcutRefusal::Reserved(reserved) => {
             let keys = reserved
-                .combination()
-                .map(|it| it.glyphs())
+                .combination(platform)
+                .map(|it| it.label(platform))
                 .unwrap_or_default();
             t!(
                 "shortcuts-refused-reserved",
@@ -388,25 +395,19 @@ fn shell_use(keys: KeyCombination) -> Option<String> {
     })
 }
 
-/// What a pane gives up to keys without ⌘, said while a change holds them.
-pub(crate) fn warning_text(keys: KeyCombination) -> Option<String> {
-    if keys.modifiers.command {
+/// What a pane gives up to the keys, said while a change holds them.
+pub(crate) fn warning_text(keys: KeyCombination, platform: ShortcutPlatform) -> Option<String> {
+    if !keys.is_taken_from_panes(platform) {
         return None;
     }
     Some(match shell_use(keys) {
         Some(shell_use) => t!(
             "shortcuts-warning-shell",
-            keys = keys.glyphs(),
+            keys = keys.label(platform),
             purpose = shell_use
         ),
-        None => t!("shortcuts-warning", keys = keys.glyphs()),
+        None => t!("shortcuts-warning", keys = keys.label(platform)),
     })
-}
-
-pub(super) fn overrides(cx: &App) -> ShortcutOverrides {
-    saved_workspace(cx)
-        .map(|it| it.shortcut_overrides.clone())
-        .unwrap_or_default()
 }
 
 fn save(overrides: ShortcutOverrides, cx: &mut App) {
@@ -419,7 +420,7 @@ pub(super) fn take_keys(
     keys: KeyCombination,
     cx: &mut App,
 ) -> Option<RecordedKeys> {
-    match with_keys(&overrides(cx), keys, command) {
+    match with_keys(&shortcuts_in_force(cx), keys, command) {
         Ok(changed) => {
             save(changed, cx);
             None
@@ -429,28 +430,31 @@ pub(super) fn take_keys(
 }
 
 pub(super) fn replace_keys(command: ShortcutCommand, keys: KeyCombination, cx: &mut App) {
-    let changed = replaced(&overrides(cx), keys, command);
+    let changed = replaced(&shortcuts_in_force(cx), keys, command);
     save(changed, cx);
 }
 
 /// Delete while recording: no keys, the menu item staying.
 pub(super) fn remove_keys(command: ShortcutCommand, cx: &mut App) {
-    let mut changed = overrides(cx);
+    let mut changed = shortcuts_in_force(cx);
     changed.set(Some(ShortcutOverride::NoKeys), command);
     save(changed, cx);
 }
 
 /// Back on the default, or on no keys where another command took it.
 pub(super) fn follow_default(command: ShortcutCommand, cx: &mut App) {
-    let mut changed = overrides(cx);
+    let mut changed = shortcuts_in_force(cx);
     changed.set(None, command);
     save(changed, cx);
 }
 
 /// The reset arrow: done, or a question where another command holds the default.
 fn reset_keys(command: ShortcutCommand, cx: &mut App) -> Option<RecordedKeys> {
-    take_keys(command, command.default_combination(), cx)
-        .filter(|it| matches!(it, RecordedKeys::Taken { .. }))
+    let Some(default) = shortcuts_in_force(cx).default_keys(command) else {
+        follow_default(command, cx);
+        return None;
+    };
+    take_keys(command, default, cx).filter(|it| matches!(it, RecordedKeys::Taken { .. }))
 }
 
 /// Restore Defaults in the header, asking once in place before it clears every change.
@@ -459,7 +463,7 @@ pub(super) fn restore_button(
     colors: SettingsColors,
     cx: &Context<SettingsView>,
 ) -> AnyElement {
-    let is_changed = !overrides(cx).is_empty();
+    let is_changed = !shortcuts_in_force(cx).is_empty();
     if is_asking {
         return div()
             .flex_none()
@@ -499,7 +503,7 @@ pub(super) fn restore_button(
                     view.is_asking_to_restore = false;
                     view.recording = None;
                     view.recorded = None;
-                    save(ShortcutOverrides::default(), cx);
+                    save(ShortcutOverrides::on(shortcuts_in_force(cx).platform()), cx);
                     cx.notify();
                 })),
             )
@@ -528,7 +532,7 @@ pub(super) fn groups(
     colors: SettingsColors,
     cx: &Context<SettingsView>,
 ) -> Vec<AnyElement> {
-    let overrides = overrides(cx);
+    let overrides = shortcuts_in_force(cx);
     groups_of(section)
         .iter()
         .enumerate()
@@ -547,6 +551,13 @@ pub(super) fn groups(
             group(None, headings.into_iter().chain(rows).collect(), colors)
         })
         .collect()
+}
+
+fn recording_hint(platform: ShortcutPlatform) -> String {
+    match platform {
+        ShortcutPlatform::Linux => t!("shortcuts-recording-hint-linux"),
+        ShortcutPlatform::Mac => t!("shortcuts-recording-hint"),
+    }
 }
 
 fn note(text: String, color: gpui::Hsla) -> AnyElement {
@@ -568,6 +579,11 @@ fn row(
     let is_changed = overrides.get(command).is_some();
     let is_recording = view.recording == Some(command);
     let recorded = view.recorded.filter(|_| is_recording);
+    let platform = overrides.platform();
+    let label = |keys: Option<KeyCombination>| {
+        keys.map_or_else(|| t!("shortcuts-none"), |it| it.label(platform))
+    };
+    let default_label = label(overrides.default_keys(command));
     let title = command_title(command);
     let id = command.word();
     let own: Vec<AnyElement> = if command.is_fixed() {
@@ -589,25 +605,20 @@ fn row(
                 .into_any_element(),
         ]
     } else if let Some(RecordedKeys::Taken { keys, .. }) = recorded {
-        vec![keys_face(id, keys.glyphs(), false, colors).into_any_element()]
+        vec![keys_face(id, keys.label(platform), false, colors).into_any_element()]
     } else if is_recording {
-        vec![keys_face(id, recorder_text(view.held_modifiers), true, colors).into_any_element()]
+        let held = recorder_text(view.held_modifiers, platform);
+        vec![keys_face(id, held, true, colors).into_any_element()]
     } else if is_changed {
-        let keys = overrides
-            .keys(command)
-            .map_or_else(|| t!("shortcuts-none"), |it| it.glyphs());
         vec![
-            keys_face(id, keys, false, colors)
+            keys_face(id, label(overrides.keys(command)), false, colors)
                 .cursor_pointer()
                 .on_click(cx.listener(move |view, _, _, cx| view.start_recording(command, cx)))
                 .into_any_element(),
             symbol_button(
                 SharedString::from(format!("{id}-reset")),
                 Icon::UseGlobal,
-                t!(
-                    "shortcuts-reset-help",
-                    keys = command.default_combination().glyphs()
-                ),
+                t!("shortcuts-reset-help", keys = default_label.clone()),
                 colors,
             )
             .on_click(cx.listener(move |view, _, _, cx| {
@@ -639,7 +650,7 @@ fn row(
                 .child(div().flex_1().child(note(
                     t!(
                         "shortcuts-taken",
-                        keys = keys.glyphs(),
+                        keys = keys.label(platform),
                         command = command_title(holder)
                     ),
                     colors.warning,
@@ -669,15 +680,15 @@ fn row(
                 .into_any_element(),
         ),
         Some(RecordedKeys::Refused(refusal)) => {
-            notes.push(note(refusal_text(refusal), colors.destructive));
-            notes.push(note(t!("shortcuts-recording-hint"), colors.secondary_text));
+            notes.push(note(refusal_text(refusal, platform), colors.destructive));
+            notes.push(note(recording_hint(platform), colors.secondary_text));
         }
         None if is_recording => {
-            notes.push(note(t!("shortcuts-recording-hint"), colors.secondary_text));
+            notes.push(note(recording_hint(platform), colors.secondary_text));
         }
         None => {
             if let Some(ShortcutOverride::Keys(keys)) = overrides.get(command)
-                && let Some(warning) = warning_text(keys)
+                && let Some(warning) = warning_text(keys, platform)
             {
                 notes.push(note(warning, colors.warning));
             }
@@ -685,7 +696,7 @@ fn row(
                 notes.push(note(
                     t!(
                         "shortcuts-default-taken",
-                        keys = command.default_combination().glyphs(),
+                        keys = default_label.clone(),
                         command = command_title(holder)
                     ),
                     colors.warning,
@@ -699,7 +710,7 @@ fn row(
         .gap(px(4.0))
         .child(override_columns(
             setting_name(title, is_changed, colors),
-            global_value(command.default_combination().glyphs(), colors),
+            global_value(default_label, colors),
             own,
         ))
         .children(notes)
@@ -753,7 +764,7 @@ mod tests {
     #[test]
     fn keys_free_of_every_rule_are_set_on_the_command() {
         let changed = with_keys(
-            &ShortcutOverrides::default(),
+            &ShortcutOverrides::on(ShortcutPlatform::Mac),
             command_keys('k'),
             ShortcutCommand::SplitRight,
         );
@@ -765,7 +776,7 @@ mod tests {
 
     #[test]
     fn keys_another_command_holds_are_asked_about_and_replace_leaves_it_none() {
-        let overrides = ShortcutOverrides::default();
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         let taken = with_keys(&overrides, command_keys('t'), ShortcutCommand::SplitRight);
         assert_eq!(
             taken,
@@ -785,13 +796,16 @@ mod tests {
     #[test]
     fn a_fixed_commands_keys_are_refused_and_never_taken() {
         let judged = judge(
-            &ShortcutOverrides::default(),
+            &ShortcutOverrides::on(ShortcutPlatform::Mac),
             command_keys('c'),
             ShortcutCommand::SplitRight,
         );
         assert_eq!(
             judged,
-            ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed(ShortcutCommand::Copy))
+            ShortcutJudgement::Refused(ShortcutRefusal::HeldByFixed {
+                keys: command_keys('c'),
+                holder: ShortcutCommand::Copy
+            })
         );
     }
 
@@ -800,7 +814,7 @@ mod tests {
         let bare = KeyCombination::new(ShortcutKey::Character('k'), ShortcutModifiers::NONE);
         assert_eq!(
             judge(
-                &ShortcutOverrides::default(),
+                &ShortcutOverrides::on(ShortcutPlatform::Mac),
                 bare,
                 ShortcutCommand::SplitRight
             ),
@@ -810,7 +824,7 @@ mod tests {
 
     #[test]
     fn a_command_whose_default_another_holds_unasked_names_that_command() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(
             Some(ShortcutOverride::Keys(command_keys('d'))),
             ShortcutCommand::NewTab,
@@ -841,7 +855,7 @@ mod tests {
 
     #[test]
     fn a_parts_changed_count_counts_only_the_changes_among_its_own_commands() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(
             Some(ShortcutOverride::Keys(command_keys('k'))),
             ShortcutCommand::SplitRight,
@@ -903,9 +917,43 @@ mod tests {
         let control_r =
             KeyCombination::new(ShortcutKey::Character('r'), ShortcutModifiers::CONTROL);
         assert!(
-            warning_text(control_r)
+            warning_text(control_r, ShortcutPlatform::Mac)
                 .is_some_and(|it| it.contains(&t!("shortcuts-shell-history-search")))
         );
-        assert_eq!(warning_text(command_keys('k')), None);
+        assert_eq!(warning_text(command_keys('k'), ShortcutPlatform::Mac), None);
+    }
+
+    #[test]
+    fn on_linux_the_page_says_its_keys_and_refusals_in_linuxs_words() {
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Linux);
+        let said = |spelling: &str| {
+            let keys = KeyCombination::from_spelling(spelling).unwrap();
+            match judge(&overrides, keys, ShortcutCommand::SplitRight) {
+                ShortcutJudgement::Refused(refusal) => {
+                    refusal_text(refusal, ShortcutPlatform::Linux)
+                }
+                judged => panic!("{spelling} was not refused: {judged:?}"),
+            }
+        };
+        assert_eq!(
+            said("ctrl+shift+c"),
+            "Ctrl+Shift+C is Copy, which cannot change."
+        );
+        assert_eq!(
+            said("ctrl+shift+q"),
+            "Ctrl+Shift+Q is Quit Multishell, so it cannot be used here."
+        );
+        assert_eq!(
+            said("k"),
+            "A shortcut needs Ctrl, Alt or Super, unless it is an F-key."
+        );
+        assert_eq!(
+            judge(
+                &overrides,
+                KeyCombination::from_spelling("ctrl+shift+t").unwrap(),
+                ShortcutCommand::SplitRight
+            ),
+            ShortcutJudgement::Taken(ShortcutCommand::NewTab)
+        );
     }
 }

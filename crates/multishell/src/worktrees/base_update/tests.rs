@@ -3,7 +3,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use gpui::Empty;
-use multishell_daemon::{SessionSummary, SessionUpdate};
+use multishell_daemon::{SessionSummary, SessionUpdate, WorktreeStatus};
 use multishell_test_support::wait::poll_until;
 
 use super::*;
@@ -18,19 +18,19 @@ use crate::worktrees::{
 
 /// A `feature` worktree with work of its own, behind what its remote's main
 /// holds and nobody has fetched.
-struct Behind {
-    scratch: Scratch,
-    feature: PathBuf,
-    window: AnyWindowHandle,
+pub(super) struct Behind {
+    pub(super) scratch: Scratch,
+    pub(super) feature: PathBuf,
+    pub(super) window: AnyWindowHandle,
 }
 
-fn commit_file(folder: &Path, name: &str, text: &str) {
+pub(super) fn commit_file(folder: &Path, name: &str, text: &str) {
     std::fs::write(folder.join(name), text).unwrap();
     git(folder, &["add", name]);
     git(folder, &["commit", "-q", "-m", name]);
 }
 
-fn behind(main_text: &str) -> Behind {
+pub(super) fn behind(main_text: &str) -> Behind {
     let mut scratch = scratch();
     let repository = scratch.repository.clone();
     let (origin, feature) = (
@@ -82,7 +82,7 @@ impl Behind {
             .update(|cx| ask_to_update(&feature, method, window, cx));
     }
 
-    fn update(&mut self, method: UpdateMethod) -> Result<BaseUpdateOutcome, NotUpdated> {
+    pub(super) fn update(&mut self, method: UpdateMethod) -> Result<BaseUpdateOutcome, NotUpdated> {
         let (feature, window) = (self.feature.clone(), self.window);
         let updating = self.scratch.cx.update(|cx| {
             let asked = AskedUpdate::of(&feature, method, cx).unwrap();
@@ -91,12 +91,12 @@ impl Behind {
         self.scratch.finish(updating)
     }
 
-    fn until_asked(&mut self) -> String {
+    pub(super) fn until_asked(&mut self) -> String {
         self.scratch.until(|cx| cx.has_pending_prompt());
         self.scratch.cx.pending_prompt().unwrap().0
     }
 
-    fn has_taken_in_main(&self) -> bool {
+    pub(super) fn has_taken_in_main(&self) -> bool {
         Command::new("git")
             .current_dir(&self.feature)
             .args(["merge-base", "--is-ancestor", "main", "HEAD"])
@@ -105,7 +105,7 @@ impl Behind {
             .success()
     }
 
-    fn is_idle(&mut self) -> bool {
+    pub(super) fn is_idle(&mut self) -> bool {
         let feature = self.feature.clone();
         self.scratch
             .cx
@@ -278,4 +278,50 @@ fn an_agent_at_work_in_the_worktree_is_named_and_an_idle_one_is_not() {
 
     assert_eq!(named_while(true).as_deref(), Some("Codex"));
     assert_eq!(named_while(false), None);
+}
+
+#[test]
+fn a_stop_is_the_rows_to_say_but_not_one_read_while_the_apps_own_update_runs() {
+    let feature = PathBuf::from("/repos/feat");
+    let cx = gpui::TestAppContext::single();
+    let read = WorktreeStatus {
+        unfinished_update: Some(UpdateMethod::Rebase),
+        conflicted: 2,
+        ..WorktreeStatus::default()
+    };
+    cx.update(|cx| git_state::hear_status_for_test(feature.clone(), read, cx));
+    let stop_during = |step| {
+        cx.update(|cx| {
+            set_base_update_step_for_test(&feature, step, cx);
+            update_stop(&feature, cx)
+        })
+    };
+    let stop = Some(UpdateStop {
+        method: UpdateMethod::Rebase,
+        conflicts: 2,
+    });
+
+    for method in [UpdateMethod::Merge, UpdateMethod::Rebase] {
+        assert_eq!(stop_during(Some(BaseUpdateStep::Updating(method))), None);
+        assert_eq!(stop_during(Some(BaseUpdateStep::Aborting(method))), stop);
+    }
+    assert_eq!(stop_during(Some(BaseUpdateStep::Checking)), stop);
+    assert_eq!(stop_during(None), stop);
+}
+
+#[test]
+fn a_conflict_stop_is_on_the_row_once_the_update_ends() {
+    let mut behind = behind("from main\n");
+    let feature = behind.feature.clone();
+
+    behind.update(UpdateMethod::Merge).unwrap();
+
+    let stop = behind.scratch.cx.update(|cx| update_stop(&feature, cx));
+    assert_eq!(
+        stop,
+        Some(UpdateStop {
+            method: UpdateMethod::Merge,
+            conflicts: 1
+        })
+    );
 }

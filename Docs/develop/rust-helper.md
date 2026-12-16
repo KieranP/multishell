@@ -38,7 +38,8 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   client that last asked for window requests, and writes the reply back to the
   helper. With no app connected the helper gets `noWindow`. A helper that hangs
   up first is told to the app as withdrawn, which stops a `worktrees add`: the
-  hook or `git worktree add` running then, or the next one where none is.
+  hook or `git worktree add` running then, or the next one where none is. A
+  `worktrees update` stops once its fetch ends, before git writes to the branch.
 
 The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
@@ -49,7 +50,7 @@ The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-sc
 `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
 `remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
 `refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
-`show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
+`update`, `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
@@ -62,9 +63,13 @@ later step.
 
 ## Differences from Swift, and why
 
-- **`worktrees show` and `list` carry no git status, merge state or pull
-  request** until step 7 reads them, and `state` comes only from the tabs.
-  `worktrees update` is not in this build.
+- **`worktrees show` carries no pull request or CI run** until those are read,
+  and `state` comes only from the tabs.
+- **`worktrees show` names no `unfinishedUpdate` while the app's own merge or
+  rebase runs**, as the row does: git's files then read as a stop, and a script
+  polling Swift's could take a running rebase for a stopped one.
+- **`worktrees update` opens no conflict tab and prints no `pane`** until an
+  agent can be sent conflicts (13d).
 - **A clear-status answers once the daemon has taken the dots away**, or after a
   second. Swift kept the states in the app, so its listing was right at once.
 - **`tabs list` and `tabs show` start no shells.** A tab in a worktree not opened

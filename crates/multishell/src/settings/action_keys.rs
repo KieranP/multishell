@@ -5,7 +5,8 @@
 use gpui::{AnyElement, App, Context, Hsla, Keystroke, SharedString, div, prelude::*, px};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::{
-    KeyCombination, ProjectAction, ShortcutCommand, ShortcutOverrides, ShortcutRefusal,
+    KeyCombination, ProjectAction, ShortcutCommand, ShortcutOverrides, ShortcutPlatform,
+    ShortcutRefusal,
 };
 use uuid::Uuid;
 
@@ -18,6 +19,7 @@ use super::shortcuts::{
 use super::window::{SettingsView, write_store};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
+use crate::menus::shortcuts_in_force;
 use crate::shared_settings::settings_in_file;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -40,7 +42,7 @@ pub(crate) enum ActionKeysRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActionKeysNote {
     Refusal(ActionKeysRefusal),
-    /// Keys without ⌘, which a pane gives up to the action.
+    /// Keys a pane gives up to the action.
     Warning(KeyCombination),
 }
 
@@ -69,13 +71,16 @@ pub(crate) fn judge_for_action(
     overrides: &ShortcutOverrides,
     keys: KeyCombination,
 ) -> Result<(), ActionKeysRefusal> {
-    if let Some(refusal) = keys.refusal() {
+    if let Some(refusal) = keys.refusal(overrides.platform()) {
         return Err(ActionKeysRefusal::Refused(refusal));
     }
     match overrides.command_holding(keys) {
-        Some(holder) if holder.is_fixed() => Err(ActionKeysRefusal::Refused(
-            ShortcutRefusal::HeldByFixed(holder),
-        )),
+        Some(holder) if holder.is_fixed() => {
+            Err(ActionKeysRefusal::Refused(ShortcutRefusal::HeldByFixed {
+                keys,
+                holder,
+            }))
+        }
         Some(holder) => Err(ActionKeysRefusal::HeldBy { keys, holder }),
         None => Ok(()),
     }
@@ -104,25 +109,33 @@ pub(crate) fn note(
     }
     let keys = keys?;
     match judge_for_action(overrides, keys) {
-        Ok(()) => (!keys.modifiers.command).then_some(ActionKeysNote::Warning(keys)),
+        Ok(()) => keys
+            .is_taken_from_panes(overrides.platform())
+            .then_some(ActionKeysNote::Warning(keys)),
         Err(refusal) => Some(ActionKeysNote::Refusal(refusal)),
     }
 }
 
-fn note_line(note: ActionKeysNote, colors: SettingsColors) -> Option<(String, Hsla)> {
+fn note_line(
+    note: ActionKeysNote,
+    platform: ShortcutPlatform,
+    colors: SettingsColors,
+) -> Option<(String, Hsla)> {
     match note {
         ActionKeysNote::Refusal(ActionKeysRefusal::Refused(refusal)) => {
-            Some((refusal_text(refusal), colors.destructive))
+            Some((refusal_text(refusal, platform), colors.destructive))
         }
         ActionKeysNote::Refusal(ActionKeysRefusal::HeldBy { keys, holder }) => Some((
             t!(
                 "actions-keys-held",
-                keys = keys.glyphs(),
+                keys = keys.label(platform),
                 command = command_title(holder)
             ),
             colors.destructive,
         )),
-        ActionKeysNote::Warning(keys) => warning_text(keys).map(|text| (text, colors.warning)),
+        ActionKeysNote::Warning(keys) => {
+            warning_text(keys, platform).map(|text| (text, colors.warning))
+        }
     }
 }
 
@@ -179,9 +192,7 @@ pub(super) fn intercept(
     let Some(input) = recorder_input(keystroke) else {
         return false;
     };
-    let overrides = saved_workspace(cx)
-        .map(|it| it.shortcut_overrides.clone())
-        .unwrap_or_default();
+    let overrides = shortcuts_in_force(cx);
     view.recording_action = match answer(input, &overrides) {
         ActionKeysAnswer::Cancel => None,
         ActionKeysAnswer::Store(keys) => {
@@ -207,6 +218,8 @@ pub(super) fn keys_cell(
     colors: SettingsColors,
     cx: &Context<SettingsView>,
 ) -> AnyElement {
+    let overrides = shortcuts_in_force(cx);
+    let platform = overrides.platform();
     let row = action.row;
     let recording = view
         .recording_action
@@ -219,12 +232,20 @@ pub(super) fn keys_cell(
         cx.listener(move |view, _, _, cx| view.start_recording_action(project.clone(), row, cx))
     };
     let controls: Vec<AnyElement> = if recording.is_some() {
-        vec![keys_face(id, recorder_text(view.held_modifiers), true, colors).into_any_element()]
+        vec![
+            keys_face(
+                id,
+                recorder_text(view.held_modifiers, platform),
+                true,
+                colors,
+            )
+            .into_any_element(),
+        ]
     } else if let Some(keys) = keys {
         let cleared = project.clone();
         let name = action.name.clone();
         vec![
-            keys_face(id, keys.glyphs(), false, colors)
+            keys_face(id, keys.label(platform), false, colors)
                 .cursor_pointer()
                 .with_tooltip(help)
                 .on_click(start)
@@ -245,10 +266,7 @@ pub(super) fn keys_cell(
                 .into_any_element(),
         ]
     };
-    let overrides = saved_workspace(cx)
-        .map(|it| it.shortcut_overrides.clone())
-        .unwrap_or_default();
-    let note = note(recording, keys, &overrides).and_then(|it| note_line(it, colors));
+    let note = note(recording, keys, &overrides).and_then(|it| note_line(it, platform, colors));
     div()
         .flex_1()
         .min_w_0()
@@ -305,7 +323,7 @@ mod tests {
         assert_eq!(
             answer(
                 RecorderInput::Keys(control_option_s()),
-                &ShortcutOverrides::default()
+                &ShortcutOverrides::on(ShortcutPlatform::Mac)
             ),
             ActionKeysAnswer::Store(Some(control_option_s()))
         );
@@ -316,7 +334,7 @@ mod tests {
         assert_eq!(
             answer(
                 RecorderInput::Keys(command_and('t')),
-                &ShortcutOverrides::default()
+                &ShortcutOverrides::on(ShortcutPlatform::Mac)
             ),
             ActionKeysAnswer::Refuse(ActionKeysRefusal::HeldBy {
                 keys: command_and('t'),
@@ -327,12 +345,13 @@ mod tests {
 
     #[test]
     fn a_fixed_commands_keys_and_keys_the_core_refuses_are_refused_with_their_reason() {
-        let overrides = ShortcutOverrides::default();
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         assert_eq!(
             judge_for_action(&overrides, command_and('c')),
-            Err(ActionKeysRefusal::Refused(ShortcutRefusal::HeldByFixed(
-                ShortcutCommand::Copy
-            )))
+            Err(ActionKeysRefusal::Refused(ShortcutRefusal::HeldByFixed {
+                keys: command_and('c'),
+                holder: ShortcutCommand::Copy
+            }))
         );
         let bare = KeyCombination::new(ShortcutKey::Character('k'), ShortcutModifiers::NONE);
         assert_eq!(
@@ -343,14 +362,14 @@ mod tests {
 
     #[test]
     fn keys_a_menu_command_gave_up_are_free_for_an_action() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::NewTab);
         assert_eq!(judge_for_action(&overrides, command_and('t')), Ok(()));
     }
 
     #[test]
     fn escape_cancels_and_delete_stores_no_keys() {
-        let overrides = ShortcutOverrides::default();
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         assert_eq!(
             answer(RecorderInput::Cancel, &overrides),
             ActionKeysAnswer::Cancel
@@ -363,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_refusal_is_noted_while_recording_and_the_panes_warning_only_once_it_ends() {
-        let overrides = ShortcutOverrides::default();
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         let keys = Some(control_option_s());
         let refusal = ActionKeysRefusal::HeldBy {
             keys: command_and('t'),
@@ -383,14 +402,14 @@ mod tests {
 
     #[test]
     fn keys_with_command_carry_no_warning_and_no_keys_no_note() {
-        let overrides = ShortcutOverrides::default();
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         assert_eq!(note(None, Some(command_and('j')), &overrides), None);
         assert_eq!(note(None, None, &overrides), None);
     }
 
     #[test]
     fn keys_given_later_to_a_menu_command_show_as_held_by_it_under_the_action() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(
             Some(ShortcutOverride::Keys(control_option_s())),
             ShortcutCommand::NewTab,

@@ -26,13 +26,13 @@ mod window;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use gpui::{
-    App, AppContext, Bounds, DisplayId, Global, OperatingSystem, TitlebarOptions, WindowBounds,
-    WindowHandle, WindowOptions, point, px, size,
+    App, AppContext, Bounds, DisplayId, Global, TitlebarOptions, WindowBounds, WindowHandle,
+    WindowOptions, point, px, size,
 };
 use multishell_daemon::control::{ControlRefusal, ControlReply, ControlSettingsPage};
 use multishell_daemon::{Client, WindowAsk};
 
-use crate::app::{APP_ID, bind_keys_in, log_error, window_keys};
+use crate::app::{APP_ID, bind_keys_in, log_error};
 use crate::screenshot::{self, when_capturable, window_png};
 use crate::window_requests::MainWindow;
 use crate::workspace_state::saved_workspace;
@@ -43,14 +43,9 @@ use location::section_for_control_page;
 pub(crate) use location::{SettingsLocation, SettingsScope, SettingsSection};
 use window::SettingsView;
 
-/// ⌘W closes the window, and the arrows step through the sidebar's rows.
-pub(crate) fn bind_keys(os: OperatingSystem, cx: &mut App) {
-    let close = window_keys(os, "cmd-w", "ctrl-shift-w");
-    bind_keys_in(
-        window::KEY_CONTEXT,
-        vec![(close, Box::new(window::CloseSettingsWindow))],
-        cx,
-    );
+/// The arrows step through the sidebar's rows. The menus' Close Pane and
+/// Close Tab close the window.
+pub(crate) fn bind_keys(cx: &mut App) {
     bind_keys_in(
         window::SIDEBAR_KEY_CONTEXT,
         vec![

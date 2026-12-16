@@ -1,4 +1,4 @@
-use gpui::OperatingSystem;
+use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 
 use super::*;
 use crate::components::text_field;
@@ -23,7 +23,7 @@ impl FindingPane {
         let mut pane = DrawnPane::new("", (None, 13.0));
         pane.cx.update(|cx| {
             let bind = crate::app::bind_keys_in;
-            let finds = find_shortcuts(OperatingSystem::Mac);
+            let finds = find::shortcuts(&ShortcutOverrides::on(ShortcutPlatform::Mac));
             crate::app::bind_keys_in(FIND_KEY_CONTEXT, finds, cx);
             bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             bind(FIND_FIELD_KEY_CONTEXT, find::field_shortcuts(), cx);

@@ -1,4 +1,4 @@
-//! The rows a comment's card or the composer opens under.
+//! The rows a comment's card or the composer is on, and opens under.
 
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
@@ -24,7 +24,15 @@ pub(crate) struct CardLines {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CardPlacement {
     pub(crate) card: CardKey,
+    pub(crate) first_row: usize,
     pub(crate) after_row: usize,
+}
+
+/// A placement and the column it is in, from the left: a split has two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlacedCard {
+    pub(crate) column: usize,
+    pub(crate) placement: CardPlacement,
 }
 
 /// Top to bottom, cards under one row in the order given. Lines past the
@@ -39,29 +47,34 @@ pub(crate) fn placements(cards: &[CardLines], rows: &[DiffRow]) -> Vec<CardPlace
             .find(|row| row.is_on(side))
             .and_then(|row| row.number_on(side))
     };
-    let wanted: Vec<(CardKey, DiffSide, u32)> = cards
+    let wanted: Vec<(CardKey, DiffSide, [u32; 2])> = cards
         .iter()
         .filter_map(|it| {
-            let line = (*it.lines.end()).min(last_line(it.side)?);
-            Some((it.card, it.side, line))
+            let last = last_line(it.side)?;
+            let ends = [*it.lines.start(), *it.lines.end()];
+            Some((it.card, it.side, ends.map(|line| line.min(last))))
         })
         .collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
     // Only the numbers the cards name are kept: a 1 MiB file has tens of thousands of rows.
     let mut row_of: HashMap<(DiffSide, u32), usize> = HashMap::new();
     for (index, row) in rows.iter().enumerate() {
-        for (_, side, line) in &wanted {
-            if row.is_on(*side) && row.number_on(*side) == Some(*line) {
-                row_of.insert((*side, *line), index);
+        for (_, side, ends) in &wanted {
+            let number = row.number_on(*side).filter(|_| row.is_on(*side));
+            if let Some(line) = number.filter(|it| ends.contains(it)) {
+                row_of.insert((*side, line), index);
             }
         }
     }
     let mut placed: Vec<CardPlacement> = wanted
         .iter()
-        .filter_map(|(card, side, line)| {
-            let after_row = *row_of.get(&(*side, *line))?;
+        .filter_map(|(card, side, [first, last])| {
             Some(CardPlacement {
                 card: *card,
-                after_row,
+                first_row: *row_of.get(&(*side, *first))?,
+                after_row: *row_of.get(&(*side, *last))?,
             })
         })
         .collect();

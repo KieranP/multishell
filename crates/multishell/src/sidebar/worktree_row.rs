@@ -23,7 +23,9 @@ use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
-use crate::worktrees::{AutoRenameState, BaseUpdateStep, step_words};
+use crate::worktrees::{
+    AutoRenameState, BaseUpdateStep, UpdateStop, step_words, stop_help, stop_text,
+};
 
 /// Swift's StateDot on a sidebar row.
 const ROW_DOT_SIZE: f32 = 7.0;
@@ -99,11 +101,13 @@ pub(crate) enum RowActivity {
     AutoRenameFailed(String),
 }
 
-/// A create or remove first, then an update from the base, then Auto Rename,
-/// as Swift's row drew them. `stage` is its title and whether it failed.
+/// A create or remove first, then an update from the base or a crowded row's
+/// stop, then Auto Rename, as Swift's row drew them. `stage` is its title and
+/// whether it failed.
 pub(crate) fn row_activities(
     stage: Option<(String, bool)>,
     base_update: Option<BaseUpdateStep>,
+    crowded_stop: Option<String>,
     auto_rename: Option<&AutoRenameState>,
 ) -> Vec<RowActivity> {
     let mut activities = Vec::new();
@@ -113,6 +117,7 @@ pub(crate) fn row_activities(
         None => {}
     }
     activities.extend(base_update.map(step_words).map(RowActivity::Running));
+    activities.extend(crowded_stop.map(RowActivity::Failed));
     match auto_rename {
         Some(AutoRenameState::Running) => {
             activities.push(RowActivity::Running(t!("sidebar-auto-renaming")));
@@ -138,8 +143,28 @@ pub(crate) fn split_branch_name(name: &str) -> (&str, &str) {
 pub(crate) struct RowGitState {
     pub(crate) is_locked: bool,
     pub(crate) shows_merged: bool,
+    /// Said in place of the status's counts.
+    pub(crate) stop: Option<UpdateStop>,
     /// `None` until git has answered.
     pub(crate) status: Option<WorktreeStatus>,
+}
+
+impl RowGitState {
+    /// The stop or the counts in words; `None` for a clean row in sync.
+    pub(crate) fn summary(&self) -> Option<String> {
+        let counts = || {
+            self.status
+                .as_ref()
+                .filter(|status| !status.is_clean_and_in_sync())
+                .map(status_summary)
+        };
+        self.stop.map(stop_text).or_else(counts)
+    }
+
+    /// A row too crowded for its git state keeps a stop, as a warning's words.
+    pub(crate) fn crowded_stop(&self, fit: RowBadgeFit) -> Option<String> {
+        self.stop.filter(|_| fit.git.is_none()).map(stop_text)
+    }
 }
 
 pub(crate) struct WorktreeRowLook {
@@ -163,7 +188,8 @@ pub(crate) struct WorktreeRowLook {
 }
 
 /// The width the badges take at `fit`, for the row to pick the widest that
-/// leaves its name a few characters.
+/// leaves its name a few characters. `activity_count` leaves out a crowded
+/// stop's warning, which depends on the fit.
 pub(crate) fn badges_width(
     git: &RowGitState,
     tab_count: usize,
@@ -172,7 +198,8 @@ pub(crate) fn badges_width(
     metrics: Metrics,
     width_of: TextWidth,
 ) -> f32 {
-    let mut widths = vec![metrics.badge(); activity_count];
+    let glyph_count = activity_count + usize::from(git.crowded_stop(fit).is_some());
+    let mut widths = vec![metrics.badge(); glyph_count];
     if let Some(form) = fit.git {
         if git.is_locked {
             widths.push(metrics.small());
@@ -180,7 +207,10 @@ pub(crate) fn badges_width(
         if git.shows_merged {
             widths.push(metrics.badge());
         }
-        if let Some(badge) = git
+        if let Some(stop) = git.stop {
+            let face = TextFace::Interface(FontWeight::SEMIBOLD);
+            widths.push(width_of(&stop_text(stop), face, metrics.badge()));
+        } else if let Some(badge) = git
             .status
             .as_ref()
             .and_then(|status| GitBadge::of(status, form))
@@ -492,8 +522,8 @@ fn activity_glyphs(
         .collect()
 }
 
-/// The lock, the merged glyph, then the counts, each its own child so the
-/// row's gap sits between them.
+/// The lock, the merged glyph, then the stop or the counts, each its own child
+/// so the row's gap sits between them.
 fn git_badges(
     row: &gpui::ElementId,
     git: &RowGitState,
@@ -534,10 +564,16 @@ fn git_badges(
             merged_tooltip.unwrap_or_default(),
         ));
     }
-    if let Some(status) = git.status.as_ref()
-        && let Some(badge) = GitBadge::of(status, form)
-    {
+    let counts = || {
+        let status = git.status.as_ref()?;
         let arrows = panel(InterfaceColorKey::TextSecondary);
+        let counts = git_counts(GitBadge::of(status, form)?, arrows, theme, metrics);
+        Some((counts, status_summary(status)))
+    };
+    let stop = git
+        .stop
+        .map(|stop| (stop_label(stop, theme, metrics), stop_help(stop)));
+    if let Some((shown, tooltip)) = stop.or_else(counts) {
         badges.push(
             div()
                 .id((row.clone(), "git"))
@@ -548,8 +584,8 @@ fn git_badges(
                 .flex_none()
                 .role(Role::Button)
                 .aria_label(t!("action-show-modified-files"))
-                .child(git_counts(badge, arrows, theme, metrics))
-                .with_tooltip(status_summary(status))
+                .child(shown)
+                .with_tooltip(tooltip)
                 .on_click(move |event, window, cx| {
                     cx.stop_propagation();
                     show_modified_files(event, window, cx);
@@ -558,6 +594,17 @@ fn git_badges(
         );
     }
     badges
+}
+
+fn stop_label(stop: UpdateStop, theme: &Theme, metrics: Metrics) -> AnyElement {
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .text_size(px(metrics.badge()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States))
+        .child(SharedString::from(stop_text(stop)))
+        .into_any_element()
 }
 
 /// The line counts in git's colours, the arrows in `arrows`.
@@ -628,6 +675,7 @@ mod tests {
             row_activities(
                 Some(("Running git worktree add…".to_owned(), false)),
                 None,
+                None,
                 Some(&failed)
             ),
             [
@@ -641,19 +689,20 @@ mod tests {
             row_activities(
                 Some(("The post-create hook failed".to_owned(), true)),
                 None,
+                None,
                 None
             ),
             [RowActivity::Failed(
                 "The post-create hook failed".to_owned()
             )]
         );
-        assert!(row_activities(None, None, None).is_empty());
+        assert!(row_activities(None, None, None, None).is_empty());
     }
 
     #[test]
     fn a_running_auto_rename_says_it_is_asking_the_agent() {
         assert_eq!(
-            row_activities(None, None, Some(&AutoRenameState::Running)),
+            row_activities(None, None, None, Some(&AutoRenameState::Running)),
             [RowActivity::Running(
                 "Auto Rename is asking the agent for a name".to_owned()
             )]
@@ -663,12 +712,81 @@ mod tests {
     #[test]
     fn an_update_from_the_base_names_its_step_before_auto_rename() {
         let running = AutoRenameState::Running;
-        let activities = row_activities(None, Some(BaseUpdateStep::Fetching), Some(&running));
+        let activities = row_activities(None, Some(BaseUpdateStep::Fetching), None, Some(&running));
         assert_eq!(
             activities[0],
             RowActivity::Running("Fetching the base".to_owned())
         );
         assert_eq!(activities.len(), 2);
+    }
+
+    fn stopped() -> RowGitState {
+        RowGitState {
+            stop: Some(UpdateStop {
+                method: multishell_daemon::worktrees::UpdateMethod::Rebase,
+                conflicts: 2,
+            }),
+            status: Some(WorktreeStatus {
+                changed_files: 2,
+                insertions: 9,
+                ..WorktreeStatus::default()
+            }),
+            ..RowGitState::default()
+        }
+    }
+
+    const CROWDED: RowBadgeFit = RowBadgeFit {
+        shows_count: false,
+        git: None,
+    };
+
+    #[test]
+    fn a_stop_is_spoken_in_place_of_the_counts_even_with_nothing_changed() {
+        let counts = RowGitState {
+            stop: None,
+            ..stopped()
+        };
+        let unchanged = RowGitState {
+            status: Some(WorktreeStatus::default()),
+            ..stopped()
+        };
+
+        assert_eq!(counts.summary().as_deref(), Some("+9 −0"));
+        assert_eq!(
+            stopped().summary().as_deref(),
+            Some("Rebasing · 2 conflicts")
+        );
+        assert_eq!(unchanged.summary(), stopped().summary());
+    }
+
+    #[test]
+    fn a_row_too_crowded_for_its_stop_keeps_it_as_a_warning_before_auto_rename() {
+        let roomy = RowBadgeFit {
+            git: Some(GitBadgeForm::Essentials),
+            ..CROWDED
+        };
+        assert_eq!(stopped().crowded_stop(roomy), None);
+        assert_eq!(RowGitState::default().crowded_stop(CROWDED), None);
+
+        let updating = Some(BaseUpdateStep::Checking);
+        let running = AutoRenameState::Running;
+        let crowded = stopped().crowded_stop(CROWDED);
+        let activities = row_activities(None, updating, crowded, Some(&running));
+
+        assert_eq!(activities.len(), 3);
+        assert_eq!(
+            activities[1],
+            RowActivity::Failed("Rebasing · 2 conflicts".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_crowded_stops_warning_is_counted_in_the_width_its_badges_take() {
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let width = |git: &RowGitState| badges_width(git, 0, 0, CROWDED, metrics, &|_, _, _| 99.0);
+
+        assert_eq!(width(&stopped()), metrics.badge());
+        assert_eq!(width(&RowGitState::default()), 0.0);
     }
 
     #[test]

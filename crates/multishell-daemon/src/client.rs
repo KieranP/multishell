@@ -105,6 +105,12 @@ pub struct WindowRequest {
 }
 
 impl WindowRequest {
+    /// Whether the helper that asked has hung up unanswered, read when called.
+    pub fn withdrawal_check(&self) -> impl Fn() -> bool + use<> {
+        let is_withdrawn = self.is_withdrawn.clone();
+        move || *is_withdrawn.borrow()
+    }
+
     /// Ends once the helper that asked hangs up unanswered, as its Ctrl-C does;
     /// never for one answered first.
     pub fn withdrawn(&self) -> impl Future<Output = ()> + use<> {

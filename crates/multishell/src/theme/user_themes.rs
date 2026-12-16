@@ -303,7 +303,7 @@ mod tests {
         });
         cx.run_until_parked();
 
-        let listed = cx.read(crate::menus::menu_items_now);
+        let listed = cx.update(crate::menus::menu_items_now);
 
         let path = ["View", "Theme", "Mine"];
         assert!(listed.iter().any(|item| item.path == path));

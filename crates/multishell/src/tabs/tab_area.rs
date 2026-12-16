@@ -939,6 +939,7 @@ mod tests {
     use multishell_core::model::project::Project;
     use multishell_core::model::worktree::Worktree;
 
+    use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
     use multishell_core::store::{StateFile, WorkspaceStore};
 
     use super::*;
@@ -1024,10 +1025,9 @@ mod tests {
         let terminal = store.open_tab(repository, None, None).unwrap().id;
         let in_front = open(&mut store);
         store.select_worktree(Some(repository));
+        store.set_shortcut_overrides(ShortcutOverrides::on(ShortcutPlatform::Mac));
         let (mut cx, window) = window_over(store);
-        cx.update(|cx| {
-            crate::menus::init(gpui::OperatingSystem::Mac, cx);
-        });
+        cx.update(crate::menus::init);
         window
             .update(&mut cx, |_, window, _| window.activate_window())
             .unwrap();
@@ -1073,13 +1073,16 @@ mod tests {
     }
 
     fn file_tab_view(id: TabId, visual: &mut gpui::VisualTestContext) -> Entity<FileTab> {
+        tab_area(visual).read_with(visual, |area, _| area.file_tab(id).unwrap().clone())
+    }
+
+    fn tab_area(visual: &mut gpui::VisualTestContext) -> Entity<TabArea> {
         visual.update(|window, cx| {
             let workspace = window
                 .root::<crate::workspace::Workspace>()
                 .flatten()
                 .unwrap();
-            let area = workspace.read(cx).tab_areas().next().unwrap().1.clone();
-            area.read(cx).file_tab(id).unwrap().clone()
+            workspace.read(cx).tab_areas().next().unwrap().1.clone()
         })
     }
 
@@ -1113,6 +1116,32 @@ mod tests {
         visual.simulate_keystrokes("cmd-w");
         visual.run_until_parked();
 
+        assert!(!visual.has_pending_prompt());
+        assert_eq!(strips(&mut visual), [vec![terminal]]);
+    }
+
+    #[test]
+    fn closing_all_changes_asks_first_over_a_comment_being_written_and_not_over_an_empty_one() {
+        let (_folder, mut visual, terminal, in_front) =
+            window_with_a_tab_in_front(open_all_changes);
+        let view = tab_area(&mut visual).read_with(&visual, |area, _| {
+            area.all_changes_tab(in_front).unwrap().clone()
+        });
+        crate::files::open_all_changes_composer_for_test(&view, &mut visual);
+        visual.simulate_input("Guard it.");
+
+        visual.simulate_keystrokes("cmd-w");
+        let (_, message) = visual.pending_prompt().unwrap();
+        assert!(message.contains("review comment"), "{message}");
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        assert_eq!(strips(&mut visual), [vec![terminal, in_front]]);
+
+        let cancel = visual.debug_bounds("review-composer-cancel").unwrap();
+        visual.simulate_click(cancel.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+        visual.simulate_keystrokes("cmd-w");
+        visual.run_until_parked();
         assert!(!visual.has_pending_prompt());
         assert_eq!(strips(&mut visual), [vec![terminal]]);
     }

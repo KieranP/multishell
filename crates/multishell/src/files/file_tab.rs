@@ -33,7 +33,7 @@ use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
-use super::review::{GutterPointer, ReviewComposer, follow_comments};
+use super::review::{GutterPointer, ReviewComposer, follow_comments, scope_read_against};
 use super::scroll_place::rows_in_view;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
@@ -470,16 +470,10 @@ impl FileTab {
         }
     }
 
-    /// What the rows were read against: Branch falls back to Modified where
-    /// the project has no base.
+    /// What the rows were read against.
     pub(super) fn scope_of_read(&self, cx: &App) -> ChangeScope {
-        match self.read_key.clone().or_else(|| self.read_key(cx)) {
-            Some(ReadKey {
-                since: ChangesSince::BranchedFrom(_),
-                ..
-            }) => ChangeScope::Branch,
-            _ => ChangeScope::Modified,
-        }
+        let key = self.read_key.clone().or_else(|| self.read_key(cx));
+        key.map_or(ChangeScope::Modified, |key| scope_read_against(&key.since))
     }
 
     /// The rows Unified or Split shows, the find and the arrows working on
@@ -852,6 +846,8 @@ pub(crate) fn byte_size(bytes: u64) -> String {
 pub(super) mod tests {
     use super::super::diff_rows::tests::patched_rows;
     use super::super::diff_view::SCROLL_BAR;
+    use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
+
     use super::*;
     use crate::components::scroll_bar::{Scrollable, drag_thumb_for_test};
 
@@ -1023,7 +1019,7 @@ pub(super) mod tests {
         cx.update(|cx| {
             crate::app::bind_keys_in(
                 super::super::KEY_CONTEXT,
-                super::super::shortcuts(gpui::OperatingSystem::Mac),
+                super::super::shortcuts(&ShortcutOverrides::on(ShortcutPlatform::Mac)),
                 cx,
             );
         });
@@ -1048,6 +1044,26 @@ pub(super) mod tests {
         cx: &mut gpui::VisualTestContext,
     ) -> bool {
         cx.update(|window, cx| view.read(cx).focus_handle.is_focused(window))
+    }
+
+    #[gpui::test]
+    fn on_linux_the_find_keys_of_a_pane_step_through_a_file_too(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        cx.update(|_, cx| {
+            crate::app::bind_keys(&ShortcutOverrides::on(ShortcutPlatform::Linux), cx);
+        });
+        let selected = |cx: &mut gpui::VisualTestContext| {
+            let report = view.read_with(cx, |view, _| view.find_bar_report());
+            report.unwrap().selected
+        };
+        cx.simulate_keystrokes("ctrl-f");
+        cx.simulate_input("points");
+        cx.run_until_parked();
+        assert_eq!(selected(cx), Some(0));
+        cx.simulate_keystrokes("ctrl-shift-g");
+        assert_eq!(selected(cx), Some(1));
+        cx.simulate_keystrokes("ctrl-shift-h");
+        assert_eq!(selected(cx), Some(0));
     }
 
     #[gpui::test]

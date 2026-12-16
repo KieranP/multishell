@@ -1,7 +1,8 @@
 //! Keys that scroll a file's text, and Shift with them growing the selection
 //! from its caret. No caret is drawn; see Docs/design/files/file-tabs.md.
 
-use gpui::{Action, App, Context, OperatingSystem, ScrollStrategy, Window, point, px};
+use gpui::{Action, App, Context, ScrollStrategy, Window, point, px};
+use multishell_core::model::settings::ShortcutPlatform;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -37,7 +38,7 @@ pub(super) struct GrowSelection {
     pub(super) direction: CycleDirection,
 }
 
-pub(super) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
+pub(super) fn shortcuts(platform: ShortcutPlatform) -> Vec<Shortcut> {
     use CycleDirection::{Next, Previous};
     let scroll = |keys, stride, direction| -> Shortcut {
         (keys, Box::new(ScrollText { stride, direction }))
@@ -53,11 +54,15 @@ pub(super) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
         scroll("home", Stride::Whole, Previous),
         scroll("end", Stride::Whole, Next),
         scroll(
-            window_keys(os, "cmd-up", "ctrl-home"),
+            window_keys(platform, "cmd-up", "ctrl-home"),
             Stride::Whole,
             Previous,
         ),
-        scroll(window_keys(os, "cmd-down", "ctrl-end"), Stride::Whole, Next),
+        scroll(
+            window_keys(platform, "cmd-down", "ctrl-end"),
+            Stride::Whole,
+            Next,
+        ),
         grow("shift-left", Stride::Character, Previous),
         grow("shift-right", Stride::Character, Next),
         grow("shift-up", Stride::Row, Previous),
@@ -67,12 +72,12 @@ pub(super) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
         grow("shift-home", Stride::Whole, Previous),
         grow("shift-end", Stride::Whole, Next),
         grow(
-            window_keys(os, "cmd-shift-up", "ctrl-shift-home"),
+            window_keys(platform, "cmd-shift-up", "ctrl-shift-home"),
             Stride::Whole,
             Previous,
         ),
         grow(
-            window_keys(os, "cmd-shift-down", "ctrl-shift-end"),
+            window_keys(platform, "cmd-shift-down", "ctrl-shift-end"),
             Stride::Whole,
             Next,
         ),

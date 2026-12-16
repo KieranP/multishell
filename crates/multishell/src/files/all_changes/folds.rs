@@ -15,11 +15,8 @@ pub(crate) enum Stretch {
 }
 
 /// A file's rows cut into stretches: each unchanged run keeps three rows beside
-/// a change and folds the rest, unless `is_open` says the reader opened it.
-pub(crate) fn stretches(
-    is_change: &[bool],
-    is_open: impl Fn(&Range<usize>) -> bool,
-) -> Vec<Stretch> {
+/// a change and folds the rest, around the rows `is_held` says stay open.
+pub(crate) fn stretches(is_change: &[bool], is_held: impl Fn(usize) -> bool) -> Vec<Stretch> {
     let count = is_change.len();
     let mut stretches: Vec<Stretch> = Vec::new();
     let show = |range: Range<usize>, stretches: &mut Vec<Stretch>| {
@@ -43,13 +40,21 @@ pub(crate) fn stretches(
             let kept_above = if start > 0 { CONTEXT_ROWS } else { 0 };
             let kept_below = if end < count { CONTEXT_ROWS } else { 0 };
             let hidden = (start + kept_above).min(end)..end.saturating_sub(kept_below).max(start);
-            if hidden.len() < SHORTEST_FOLD || is_open(&hidden) {
-                show(start..end, &mut stretches);
-            } else {
-                show(start..hidden.start, &mut stretches);
-                stretches.push(Stretch::Folded(hidden.clone()));
-                show(hidden.end..end, &mut stretches);
+            show(start..hidden.start, &mut stretches);
+            let mut row = hidden.start;
+            while row < hidden.end {
+                let is_row_held = is_held(row);
+                let run_end = (row..hidden.end)
+                    .find(|next| is_held(*next) != is_row_held)
+                    .unwrap_or(hidden.end);
+                if is_row_held || run_end - row < SHORTEST_FOLD {
+                    show(row..run_end, &mut stretches);
+                } else {
+                    stretches.push(Stretch::Folded(row..run_end));
+                }
+                row = run_end;
             }
+            show(hidden.end..end, &mut stretches);
         }
         start = end;
     }
@@ -96,9 +101,28 @@ mod tests {
 
     #[test]
     fn a_fold_the_reader_opened_shows_its_rows() {
-        let found = stretches(&rows("x..........x"), |hidden| *hidden == (4..8));
+        let found = stretches(&rows("x..........x"), |row| (4..8).contains(&row));
 
         assert_eq!(found, [Stretch::Shown(0..12)]);
+    }
+
+    #[test]
+    fn rows_held_open_split_the_fold_around_them_and_a_piece_too_short_shows_too() {
+        let held = |rows: Range<usize>| move |row| rows.contains(&row);
+
+        assert_eq!(
+            stretches(&rows("x...................."), held(10..13)),
+            [
+                Stretch::Shown(0..4),
+                Stretch::Folded(4..10),
+                Stretch::Shown(10..13),
+                Stretch::Folded(13..21)
+            ]
+        );
+        assert_eq!(
+            stretches(&rows("x...................."), held(7..12)),
+            [Stretch::Shown(0..12), Stretch::Folded(12..21)]
+        );
     }
 
     #[test]

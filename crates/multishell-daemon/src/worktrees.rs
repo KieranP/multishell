@@ -20,7 +20,7 @@ pub(crate) use addition::{AddFailure, add_worktree};
 pub use addition::{StartPoint, WorktreeAddition};
 pub use base_update::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, CheckedBaseUpdate,
-    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    LISTED_CHANGES, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
 };
 pub(crate) use base_update::{
     abort_update, check_base_update, fetch_base, read_unfinished_update, update_from_base,

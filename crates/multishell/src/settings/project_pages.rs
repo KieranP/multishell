@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::action_drag::{self, DraggedAction};
 use super::action_keys;
-use super::app_pages::{agent_options, keys_in_parentheses, refresh_agents, shell_options};
+use super::app_pages::{agent_options, refresh_agents, shell_options};
 use super::colors::SettingsColors;
 use super::controls::{
     field_box, info_button, override_start_button, path_text, symbol_button, text_button,
@@ -40,6 +40,7 @@ use crate::components::row_insertion::insertion_line;
 use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
+use crate::menus::keys_in_parentheses;
 use crate::shared_settings::{
     self, file_actions, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
@@ -1034,7 +1035,10 @@ impl ProjectPage<'_> {
                 label: t!("project-preferred-agent"),
                 info: t!(
                     "project-preferred-agent-info",
-                    keys = keys_in_parentheses(ShortcutCommand::NewAgentTab, self.workspace)
+                    keys = keys_in_parentheses(
+                        ShortcutCommand::NewAgentTab,
+                        &self.workspace.shortcut_overrides
+                    )
                 ),
                 followed: FollowedValue::global(global_title)
                     .set_on(SettingsSection::AgentSettings),

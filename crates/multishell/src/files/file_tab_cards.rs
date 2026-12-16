@@ -6,10 +6,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Context, Entity, Focusable, IntoElement, Pixels,
-    Point, UniformListDecoration, Window, div, prelude::*, px, size,
+    AnyElement, App, AvailableSpace, Bounds, Context, Entity, IntoElement, Pixels, Point,
+    UniformListDecoration, Window, div, prelude::*, px, size,
 };
-use multishell_core::model::review_comment::DiffSide;
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
@@ -18,8 +17,8 @@ use super::diff_view::{VERTICAL_INSET, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::review::{
-    CARD_MARGIN, CARD_SIDE_MARGIN, CardKey, CardPlacement, HostsReviewCards, ReviewComposer, card,
-    placements,
+    CARD_MARGIN, CARD_SIDE_MARGIN, CardKey, HostsReviewCards, PlacedCard, ReviewComposer, card,
+    scroll_showing, take_keyboard_from_composer,
 };
 use super::row_gaps::RowGaps;
 use super::scroll_place::{offset_for_row, top_row};
@@ -35,9 +34,7 @@ pub(super) struct ShownCards {
 }
 
 struct MeasuredCard {
-    placement: CardPlacement,
-    /// From the left, a split having two.
-    column: usize,
+    placed: PlacedCard,
     height: f32,
 }
 
@@ -57,20 +54,20 @@ struct LaidCard {
 fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGaps) {
     let mut ends: BTreeMap<usize, [f32; 2]> = BTreeMap::new();
     let mut laid = Vec::new();
-    for card in measured {
-        let after_row = card.placement.after_row;
+    for MeasuredCard { placed, height } in measured {
+        let (column, after_row) = (placed.column, placed.placement.after_row);
         let ends = ends.entry(after_row).or_insert([CARD_MARGIN; 2]);
-        let Some(end) = ends.get_mut(card.column) else {
+        let Some(end) = ends.get_mut(column) else {
             continue;
         };
         laid.push(LaidCard {
-            card: card.placement.card,
+            card: placed.placement.card,
             after_row,
-            column: card.column,
+            column,
             top: *end,
-            height: card.height,
+            height: *height,
         });
-        *end += card.height + CARD_MARGIN;
+        *end += height + CARD_MARGIN;
     }
     let slots_for = |[left, right]: [f32; 2]| (left.max(right) / row_height).ceil();
     for card in &mut laid {
@@ -85,11 +82,6 @@ fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGap
     (laid, RowGaps::new(gaps))
 }
 
-/// How far down to scroll so `span` shows, its top where it is the taller.
-fn scroll_showing(span: Range<f32>, scrolled: f32, view_height: f32) -> f32 {
-    span.start.min(scrolled.max(span.end - view_height))
-}
-
 impl FileTab {
     /// Before the rows are drawn, the cards placed and measured again and the
     /// gaps set to them.
@@ -101,41 +93,23 @@ impl FileTab {
     ) {
         let row_height = row_height(file_font(cx).1);
         let width = f32::from(self.list.0.borrow().base_handle.bounds().size.width);
-        let columns = match &rows.split {
-            Some(split) if shows_split(rows, cx) => vec![
-                (Some(DiffSide::Committed), &split.committed),
-                (Some(DiffSide::OnDisk), &split.on_disk),
-            ],
-            _ => vec![(None, &rows.unified)],
-        };
-        let card_width = card_width(width, columns.len());
-        let placed: Vec<(usize, CardPlacement)> = columns
-            .into_iter()
-            .enumerate()
-            .flat_map(|(column, (side, drawn))| {
-                let cards = self.cards_on(&self.path, side, cx);
-                placements(&cards, drawn)
-                    .into_iter()
-                    .map(move |placement| (column, placement))
-            })
-            .collect();
+        let is_split = shows_split(rows, cx);
+        let card_width = card_width(width, if is_split { 2 } else { 1 });
+        let placed = self.placed_cards(&self.path, rows, is_split, cx);
         self.cards.measured_width = width;
         // Cards measured with no width would open tall gaps, only for the width to undo them.
         let measured: Vec<MeasuredCard> = if card_width > 0.0 {
             placed
                 .into_iter()
-                .filter_map(|(column, placement)| {
-                    let mut element = card(self, placement.card, card_width, cx)?;
+                .filter_map(|placed| {
+                    let card = card(self, placed.placement.card, cx)?;
+                    let mut element = card.w(px(card_width)).into_any_element();
                     let room = size(
                         AvailableSpace::Definite(px(card_width)),
                         AvailableSpace::MinContent,
                     );
                     let height = f32::from(element.layout_as_root(room, window, cx).height).ceil();
-                    Some(MeasuredCard {
-                        placement,
-                        column,
-                        height,
-                    })
+                    Some(MeasuredCard { placed, height })
                 })
                 .collect()
         } else {
@@ -190,8 +164,6 @@ impl FileTab {
         }
     }
 
-    /// A scope or a read that hides the composer would leave the keyboard in a
-    /// field no longer drawn, the tab's own keys dead until a click.
     pub(super) fn take_keyboard_from_undrawn_composer(&self, window: &mut Window, cx: &mut App) {
         let is_drawn = match &self.shown {
             Shown::Text(_) if self.cards.measured_width > 0.0 => {
@@ -201,12 +173,8 @@ impl FileTab {
             Shown::Text(_) | Shown::Nothing => return,
             Shown::Image(_) | Shown::Notice(_) => false,
         };
-        let Some(composer) = self.composer.as_ref().filter(|_| !is_drawn) else {
-            return;
-        };
-        if composer.has_keyboard(window, cx) {
-            let tab = self.focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&tab, cx));
+        if !is_drawn {
+            take_keyboard_from_composer(self, window, cx);
         }
     }
 
@@ -256,7 +224,7 @@ impl FileTab {
                     return None;
                 }
                 let left = laid.column as f32 * column_width + CARD_SIDE_MARGIN;
-                let card = card(self, laid.card, card_width, cx)?;
+                let card = card(self, laid.card, cx)?.w(px(card_width));
                 Some(
                     div()
                         .absolute()

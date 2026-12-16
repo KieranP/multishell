@@ -270,11 +270,11 @@ impl FilesPanel {
             None => (String::new(), TextSearchQuery::default()),
         };
         self.filter_field
-            .update(cx, |field, cx| field.set_text(&filter, cx));
+            .update(cx, |field, cx| field.start_over_with(&filter, cx));
         self.search_field
-            .update(cx, |field, cx| field.set_text(&query.text, cx));
+            .update(cx, |field, cx| field.start_over_with(&query.text, cx));
         self.paths_field
-            .update(cx, |field, cx| field.set_text(&query.paths, cx));
+            .update(cx, |field, cx| field.start_over_with(&query.paths, cx));
     }
 
     fn shown_state(&self) -> Option<&WorktreePanel> {
@@ -1406,6 +1406,35 @@ mod tests {
         drag_thumb_for_test(search_page::SEARCH_SCROLL_BAR, 5000.0, &mut visual);
 
         assert!(rows(&mut panel).1.is_some());
+    }
+
+    #[test]
+    fn undo_in_the_filter_never_brings_back_what_another_worktrees_held() {
+        let mut panel = panel_window();
+        panel.cx.update(|cx| {
+            let shortcuts = crate::components::text_field::shortcuts();
+            crate::app::bind_keys_in(crate::components::text_field::KEY_CONTEXT, shortcuts, cx);
+            set_page(PanelPage::Files, cx);
+        });
+        let mut visual = gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+        panel
+            .window
+            .update(&mut visual, |panel, window, cx| {
+                window.focus(&panel.filter_field.focus_handle(cx), cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.simulate_input("main");
+        visual.simulate_keystrokes("secondary-z secondary-shift-z secondary-a backspace");
+        visual.update(|_, cx| {
+            change(cx, |store| store.select_worktree(Some(Path::new(FEATURE))));
+        });
+        visual.run_until_parked();
+
+        visual.simulate_keystrokes("secondary-z");
+
+        let filter = panel.update(|panel, cx| panel.filter_field.read(cx).text().to_owned());
+        assert_eq!(filter, "");
     }
 
     #[test]

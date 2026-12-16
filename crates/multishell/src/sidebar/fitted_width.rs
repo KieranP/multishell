@@ -80,7 +80,8 @@ impl Sidebar {
                 pending_creations(project.id(), cx)
                     .iter()
                     .map(|(_, stage)| {
-                        let activities = row_activities(Some(stage_title(stage)), None, None).len();
+                        let activities =
+                            row_activities(Some(stage_title(stage)), None, None, None).len();
                         let badges =
                             whole_badges_width(&RowGitState::default(), 0, activities, measure);
                         worktree_row_width(&stage.branch, None, badges, metrics, width_of)
@@ -113,6 +114,7 @@ impl Sidebar {
         let activities = row_activities(
             worktrees::stage_of(id, cx).map(stage_title),
             worktrees::base_update_step(id, cx),
+            None,
             worktrees::auto_rename_state(id, cx),
         );
         let badges = whole_badges_width(
@@ -244,16 +246,30 @@ mod tests {
     #[test]
     fn a_worktree_row_is_measured_as_it_is_laid_out_with_its_lock_counts_and_activity() {
         let branch = "feature/a-long-branch";
-        let git = RowGitState {
+        let counted = RowGitState {
             is_locked: true,
             shows_merged: true,
+            stop: None,
             status: Some(WorktreeStatus {
+                changed_files: 1,
                 insertions: 120,
                 deletions: 4,
                 ..WorktreeStatus::default()
             }),
         };
-        for custom_name in [None, Some("A name the user gave it"), Some("Short")] {
+        let stopped = RowGitState {
+            stop: Some(worktrees::UpdateStop {
+                method: multishell_daemon::worktrees::UpdateMethod::Rebase,
+                conflicts: 12,
+            }),
+            ..counted.clone()
+        };
+        for (git, custom_name) in [
+            (&counted, None),
+            (&counted, Some("A name the user gave it")),
+            (&counted, Some("Short")),
+            (&stopped, None),
+        ] {
             let look = {
                 let git = git.clone();
                 move || WorktreeRowLook {
@@ -263,7 +279,12 @@ mod tests {
                     branch: branch.to_owned(),
                     kind: String::new(),
                     state: None,
-                    activities: row_activities(Some(("Removing".to_owned(), false)), None, None),
+                    activities: row_activities(
+                        Some(("Removing".to_owned(), false)),
+                        None,
+                        None,
+                        None,
+                    ),
                     merged_tooltip: None,
                     spoken: String::new(),
                     tab_count: 12,

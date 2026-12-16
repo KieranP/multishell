@@ -556,7 +556,7 @@ impl Workspace {
             return;
         }
         let panes = self.panes.clone();
-        let commands = listed_items(&MenuFacts::of(self, cx), cx.platform_info().os);
+        let commands = listed_items(&MenuFacts::of(self, cx));
         let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, commands, window, cx));
         let events =
             cx.subscribe_in(

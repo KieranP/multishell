@@ -297,10 +297,13 @@ async fn a_helper_that_hangs_up_before_its_answer_withdraws_its_window_request()
     let line = ControlRequest::Info {}.encoded_line().unwrap();
     helper.write_all(line.as_bytes()).await.unwrap();
     let asked = timeout(PATIENCE, requests.recv()).await.unwrap().unwrap();
+    let is_withdrawn = asked.withdrawal_check();
+    assert!(!is_withdrawn());
 
     drop(helper);
 
     timeout(PATIENCE, asked.withdrawn()).await.unwrap();
+    assert!(is_withdrawn());
 }
 
 #[tokio::test]

@@ -44,7 +44,7 @@ use crate::terminal::config::KeybindAction;
 use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
 use find::PaneFind;
-pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, find_shortcuts};
+pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT};
 use keyboard::KeyboardState;
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;

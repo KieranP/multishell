@@ -1,7 +1,9 @@
-//! Merge from Base and Rebase onto Base from a worktree's menu: the step its
-//! row names, the question asked first, and the alert where it did not run. See
-//! Docs/design/worktrees/updating-from-base.md.
+//! Merge from Base and Rebase onto Base from a worktree's menu: the step or the
+//! stop its row names, the question asked first, and the alert where it did not
+//! run. See Docs/design/worktrees/updating-from-base.md.
 
+mod abort;
+mod on_request;
 mod wording;
 
 use std::collections::HashMap;
@@ -20,14 +22,17 @@ use super::refresh_project;
 use super::stages::stage_of;
 use crate::agent_launch::working_agent_in;
 use crate::alerts::confirm;
-use crate::git_state::{default_branch_of, read_status_now};
+use crate::git_state::{default_branch_of, read_status_now, status_of};
 use crate::hosts::Hosts;
 use crate::platform::beep;
 use crate::shared_settings::project_in_force;
 use crate::workspace::{alert_in_main_window, is_trust_question_up};
 use crate::workspace_state::saved_workspace;
+use wording::Alert;
 
-pub(crate) use wording::step_words;
+pub(crate) use abort::ask_to_abort;
+pub(crate) use on_request::update_on_request;
+pub(crate) use wording::{abort_label, step_words, stop_help, stop_text};
 
 /// What the app is doing about a worktree's base: its row spins and its menu
 /// waits until the step ends.
@@ -37,6 +42,14 @@ pub(crate) enum BaseUpdateStep {
     Checking,
     Fetching,
     Updating(UpdateMethod),
+    Aborting(UpdateMethod),
+}
+
+/// A merge or rebase stopped partway, whoever began it, as last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UpdateStop {
+    pub(crate) method: UpdateMethod,
+    pub(crate) conflicts: usize,
 }
 
 #[derive(Default)]
@@ -49,6 +62,19 @@ impl Global for BaseUpdates {}
 
 pub(crate) fn base_update_step(worktree: &Path, cx: &App) -> Option<BaseUpdateStep> {
     cx.try_global::<BaseUpdates>()?.steps.get(worktree).copied()
+}
+
+/// `None` while the app's own update runs: a status read then can name that
+/// rebase as a stop.
+pub(crate) fn update_stop(worktree: &Path, cx: &App) -> Option<UpdateStop> {
+    if let Some(BaseUpdateStep::Updating(_)) = base_update_step(worktree, cx) {
+        return None;
+    }
+    let status = status_of(worktree, cx)?;
+    Some(UpdateStop {
+        method: status.unfinished_update?,
+        conflicts: status.conflicted,
+    })
 }
 
 /// The base its menu names, `None` where it offers neither item: detached,
@@ -128,183 +154,45 @@ enum NotUpdated {
     Busy,
     /// Cancelled, or beeped at while another question stood.
     Declined,
+    /// The helper that asked hung up before git wrote.
+    Withdrawn,
 }
 
-/// An update as the menu named it, held to that branch and base throughout.
-struct AskedUpdate {
+/// The worktree an update or an abort was asked of.
+struct Target {
     worktree: WorktreeId,
     project: ProjectId,
-    branch: String,
-    base: String,
-    method: UpdateMethod,
     client: Option<Client>,
 }
 
-impl AskedUpdate {
-    fn of(worktree: &Path, method: UpdateMethod, cx: &App) -> Option<AskedUpdate> {
-        let listed = saved_workspace(cx)?.worktree(worktree)?;
-        Some(AskedUpdate {
+impl Target {
+    fn of(listed: &Worktree, cx: &App) -> Target {
+        Target {
             worktree: listed.id().clone(),
             project: listed.project_id.clone(),
-            branch: listed.branch.clone()?,
-            base: updatable_base(listed, cx)?.short_name.clone(),
-            method,
             client: Hosts::of_project(&listed.project_id, cx),
-        })
-    }
-
-    async fn update_asking_first(
-        &self,
-        window: AnyWindowHandle,
-        cx: &mut AsyncApp,
-    ) -> Result<BaseUpdateOutcome, NotUpdated> {
-        self.begin(BaseUpdateStep::Checking, cx)?;
-        let checked = self.check(cx).await;
-        self.end(cx);
-        let (base_ref, mut question) = checked?;
-        let mut consent = Consent::default();
-        loop {
-            if question.exceeds(consent) {
-                self.ask(&question, window, cx).await?;
-                consent = question.consent();
-            }
-            self.begin(BaseUpdateStep::Fetching, cx)?;
-            let updated = self.fetch_then_update(&base_ref, consent, cx).await;
-            self.end(cx);
-            match updated {
-                Err(NotUpdated::Asks(found)) => question = found,
-                ended => return ended,
-            }
         }
     }
 
-    /// Everything is read again after the fetch, which can take minutes while
-    /// an agent edits or switches branch.
-    async fn fetch_then_update(
-        &self,
-        base_ref: &str,
-        consent: Consent,
-        cx: &mut AsyncApp,
-    ) -> Result<BaseUpdateOutcome, NotUpdated> {
-        self.client()
-            .map_err(failed_during(BaseUpdateStep::Fetching))?
-            .fetch_base(self.worktree.clone(), base_ref.to_owned())
-            .await
-            .map_err(failed_during(BaseUpdateStep::Fetching))?;
-        self.advance(BaseUpdateStep::Checking, cx);
-        let (base_ref, question) = self.check(cx).await?;
-        if question.exceeds(consent) {
-            return Err(NotUpdated::Asks(question));
-        }
-        let updating = BaseUpdateStep::Updating(self.method);
-        self.advance(updating, cx);
-        let update = BaseUpdate {
-            worktree: self.worktree.clone(),
-            branch: self.branch.clone(),
-            base_ref,
-            method: self.method,
-        };
-        let updated = self
-            .client()
-            .map_err(failed_during(updating))?
-            .update_from_base(update)
-            .await
-            .map_err(failed_during(updating));
-        self.read_again(cx).await;
-        updated
+    fn client(&self) -> Result<&Client, ClientError> {
+        self.client.as_ref().ok_or(ClientError::Disconnected)
     }
 
-    /// The base's full name, and what to ask.
-    async fn check(&self, cx: &mut AsyncApp) -> Result<(String, Question), NotUpdated> {
-        let default_branch_override = cx.update(|cx| {
-            let project = saved_workspace(cx)?.project(&self.project)?;
-            project_in_force(project, cx).settings.default_branch
-        });
-        let check = BaseUpdateCheck {
-            worktree: self.worktree.clone(),
-            branch: self.branch.clone(),
-            base: self.base.clone(),
-            default_branch_override,
-            method: self.method,
-        };
-        let CheckedBaseUpdate {
-            base_ref,
-            rewrites_pushed_branch,
-        } = self
-            .client()
-            .map_err(failed_during(BaseUpdateStep::Checking))?
-            .check_base_update(check)
-            .await
-            .map_err(failed_during(BaseUpdateStep::Checking))?
-            .map_err(NotUpdated::Refused)?;
-        let question = Question {
-            working_agent: cx.update(|cx| working_agent_in(&self.worktree, cx)),
-            rewrites_pushed_branch,
-        };
-        Ok((base_ref, question))
+    fn is_listed(&self, cx: &App) -> bool {
+        saved_workspace(cx).is_some_and(|workspace| workspace.worktree(&self.worktree).is_some())
     }
 
-    async fn ask(
-        &self,
-        question: &Question,
-        window: AnyWindowHandle,
-        cx: &mut AsyncApp,
-    ) -> Result<(), NotUpdated> {
-        let is_free = cx.update(|cx| {
-            let is_question_up = cx.default_global::<BaseUpdates>().is_question_up;
-            if is_question_up || is_trust_question_up(cx) {
-                beep(cx);
-                return false;
-            }
-            cx.global_mut::<BaseUpdates>().is_question_up = true;
-            true
-        });
-        if !is_free {
-            return Err(NotUpdated::Declined);
-        }
-        let title = wording::question_title(self.method, &self.branch, &self.base);
-        let message = wording::question_message(self.method, question);
-        let action = wording::action_label(self.method);
-        let answer = window.update(cx, |_, window, cx| {
-            confirm(&title, &message, &action, window, cx)
-        });
-        let is_confirmed = match answer {
-            Ok(answer) => answer.await,
-            Err(_) => false,
-        };
-        cx.update(|cx| cx.global_mut::<BaseUpdates>().is_question_up = false);
-        if is_confirmed {
-            Ok(())
-        } else {
-            Err(NotUpdated::Declined)
-        }
+    /// `false` where another step runs there, or a create or removal.
+    fn begin(&self, step: BaseUpdateStep, cx: &mut AsyncApp) -> bool {
+        cx.update(|cx| begin(&self.worktree, step, cx))
     }
 
-    /// A worktree gone meanwhile is no one's to be told about. A stop the row
-    /// had not read is read too.
-    async fn tell(&self, not_updated: NotUpdated, cx: &mut AsyncApp) {
-        let (title, message) = match &not_updated {
-            NotUpdated::Asks(_) | NotUpdated::Busy | NotUpdated::Declined => return,
-            NotUpdated::Refused(refusal) => {
-                wording::refusal_alert(refusal, self.method, &self.branch, &self.base)
-            }
-            NotUpdated::Failed { during, error } => wording::failure_alert(*during, error),
-        };
-        let is_listed = cx.update(|cx| {
-            let is_listed = saved_workspace(cx)
-                .is_some_and(|workspace| workspace.worktree(&self.worktree).is_some());
-            if is_listed {
-                alert_in_main_window(&title, &message, cx);
-            }
-            is_listed
-        });
-        let found_a_stop = matches!(
-            not_updated,
-            NotUpdated::Refused(BaseUpdateRefusal::UnfinishedUpdate(_))
-        );
-        if is_listed && found_a_stop {
-            self.read_status(cx).await;
-        }
+    fn advance(&self, step: BaseUpdateStep, cx: &mut AsyncApp) {
+        cx.update(|cx| set_step(&self.worktree, Some(step), cx));
+    }
+
+    fn end(&self, cx: &mut AsyncApp) {
+        cx.update(|cx| set_step(&self.worktree, None, cx));
     }
 
     /// A stopped rebase leaves the branch detached, which only the list says.
@@ -320,21 +208,224 @@ impl AskedUpdate {
         }
     }
 
-    fn client(&self) -> Result<&Client, ClientError> {
-        self.client.as_ref().ok_or(ClientError::Disconnected)
+    /// A worktree gone meanwhile is no one's to be told about.
+    fn alert(&self, (title, message): Alert, cx: &mut AsyncApp) {
+        cx.update(|cx| {
+            if self.is_listed(cx) {
+                alert_in_main_window(&title, &message, cx);
+            }
+        });
+    }
+}
+
+/// Whether it was confirmed. It beeps instead where another question stands.
+async fn raise_question(
+    (title, message): Alert,
+    action: &str,
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    let is_free = cx.update(|cx| {
+        let is_question_up = cx.default_global::<BaseUpdates>().is_question_up;
+        if is_question_up || is_trust_question_up(cx) {
+            beep(cx);
+            return false;
+        }
+        cx.global_mut::<BaseUpdates>().is_question_up = true;
+        true
+    });
+    if !is_free {
+        return false;
+    }
+    let answer = window.update(cx, |_, window, cx| {
+        confirm(&title, &message, action, window, cx)
+    });
+    let is_confirmed = match answer {
+        Ok(answer) => answer.await,
+        Err(_) => false,
+    };
+    cx.update(|cx| cx.global_mut::<BaseUpdates>().is_question_up = false);
+    is_confirmed
+}
+
+/// An update as the menu named it, held to that branch and base throughout.
+struct AskedUpdate {
+    target: Target,
+    branch: String,
+    base: String,
+    method: UpdateMethod,
+}
+
+impl AskedUpdate {
+    fn of(worktree: &Path, method: UpdateMethod, cx: &App) -> Option<AskedUpdate> {
+        let listed = saved_workspace(cx)?.worktree(worktree)?;
+        Some(AskedUpdate {
+            target: Target::of(listed, cx),
+            branch: listed.branch.clone()?,
+            base: updatable_base(listed, cx)?.short_name.clone(),
+            method,
+        })
+    }
+
+    async fn update_asking_first(
+        &self,
+        window: AnyWindowHandle,
+        cx: &mut AsyncApp,
+    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+        let (base_ref, mut question) = self.check_first(cx).await?;
+        let mut consent = Consent::default();
+        loop {
+            if question.exceeds(consent) {
+                self.ask(&question, window, cx).await?;
+                consent = question.consent();
+            }
+            match self.update(&base_ref, consent, &|| false, cx).await {
+                Err(NotUpdated::Asks(found)) => question = found,
+                ended => return ended,
+            }
+        }
+    }
+
+    async fn check_first(&self, cx: &mut AsyncApp) -> Result<(String, Question), NotUpdated> {
+        self.begin(BaseUpdateStep::Checking, cx)?;
+        let checked = self.check(cx).await;
+        self.target.end(cx);
+        checked
+    }
+
+    async fn update(
+        &self,
+        base_ref: &str,
+        consent: Consent,
+        is_withdrawn: &dyn Fn() -> bool,
+        cx: &mut AsyncApp,
+    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+        self.begin(BaseUpdateStep::Fetching, cx)?;
+        let updated = self
+            .fetch_then_update(base_ref, consent, is_withdrawn, cx)
+            .await;
+        self.target.end(cx);
+        updated
+    }
+
+    /// Everything is read again after the fetch, which can take minutes while
+    /// an agent edits or switches branch.
+    async fn fetch_then_update(
+        &self,
+        base_ref: &str,
+        consent: Consent,
+        is_withdrawn: &dyn Fn() -> bool,
+        cx: &mut AsyncApp,
+    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+        self.target
+            .client()
+            .map_err(failed_during(BaseUpdateStep::Fetching))?
+            .fetch_base(self.target.worktree.clone(), base_ref.to_owned())
+            .await
+            .map_err(failed_during(BaseUpdateStep::Fetching))?;
+        if is_withdrawn() {
+            return Err(NotUpdated::Withdrawn);
+        }
+        self.target.advance(BaseUpdateStep::Checking, cx);
+        let (base_ref, question) = self.check(cx).await?;
+        if question.exceeds(consent) {
+            return Err(NotUpdated::Asks(question));
+        }
+        if is_withdrawn() {
+            return Err(NotUpdated::Withdrawn);
+        }
+        let updating = BaseUpdateStep::Updating(self.method);
+        self.target.advance(updating, cx);
+        let update = BaseUpdate {
+            worktree: self.target.worktree.clone(),
+            branch: self.branch.clone(),
+            base_ref,
+            method: self.method,
+        };
+        let updated = self
+            .target
+            .client()
+            .map_err(failed_during(updating))?
+            .update_from_base(update)
+            .await
+            .map_err(failed_during(updating));
+        self.target.read_again(cx).await;
+        updated
+    }
+
+    /// The base's full name, and what to ask.
+    async fn check(&self, cx: &mut AsyncApp) -> Result<(String, Question), NotUpdated> {
+        let default_branch_override = cx.update(|cx| {
+            let project = saved_workspace(cx)?.project(&self.target.project)?;
+            project_in_force(project, cx).settings.default_branch
+        });
+        let check = BaseUpdateCheck {
+            worktree: self.target.worktree.clone(),
+            branch: self.branch.clone(),
+            base: self.base.clone(),
+            default_branch_override,
+            method: self.method,
+        };
+        let CheckedBaseUpdate {
+            base_ref,
+            rewrites_pushed_branch,
+        } = self
+            .target
+            .client()
+            .map_err(failed_during(BaseUpdateStep::Checking))?
+            .check_base_update(check)
+            .await
+            .map_err(failed_during(BaseUpdateStep::Checking))?
+            .map_err(NotUpdated::Refused)?;
+        let question = Question {
+            working_agent: cx.update(|cx| working_agent_in(&self.target.worktree, cx)),
+            rewrites_pushed_branch,
+        };
+        Ok((base_ref, question))
+    }
+
+    async fn ask(
+        &self,
+        question: &Question,
+        window: AnyWindowHandle,
+        cx: &mut AsyncApp,
+    ) -> Result<(), NotUpdated> {
+        let words = (
+            wording::question_title(self.method, &self.branch, &self.base),
+            wording::question_message(self.method, question),
+        );
+        let action = wording::action_label(self.method);
+        let is_confirmed = raise_question(words, &action, window, cx).await;
+        is_confirmed.then_some(()).ok_or(NotUpdated::Declined)
+    }
+
+    /// A stop the row had not read is read too.
+    async fn tell(&self, not_updated: NotUpdated, cx: &mut AsyncApp) {
+        let alert = match &not_updated {
+            NotUpdated::Asks(_)
+            | NotUpdated::Busy
+            | NotUpdated::Declined
+            | NotUpdated::Withdrawn => return,
+            NotUpdated::Refused(refusal) => {
+                wording::refusal_alert(refusal, self.method, &self.branch, &self.base)
+            }
+            NotUpdated::Failed { during, error } => wording::failure_alert(*during, error),
+        };
+        self.target.alert(alert, cx);
+        let found_a_stop = matches!(
+            not_updated,
+            NotUpdated::Refused(BaseUpdateRefusal::UnfinishedUpdate(_))
+        );
+        if found_a_stop {
+            self.target.read_status(cx).await;
+        }
     }
 
     fn begin(&self, step: BaseUpdateStep, cx: &mut AsyncApp) -> Result<(), NotUpdated> {
-        let has_begun = cx.update(|cx| begin(&self.worktree, step, cx));
-        has_begun.then_some(()).ok_or(NotUpdated::Busy)
-    }
-
-    fn advance(&self, step: BaseUpdateStep, cx: &mut AsyncApp) {
-        cx.update(|cx| set_step(&self.worktree, Some(step), cx));
-    }
-
-    fn end(&self, cx: &mut AsyncApp) {
-        cx.update(|cx| set_step(&self.worktree, None, cx));
+        self.target
+            .begin(step, cx)
+            .then_some(())
+            .ok_or(NotUpdated::Busy)
     }
 }
 
@@ -362,6 +453,15 @@ fn set_step(worktree: &Path, step: Option<BaseUpdateStep>, cx: &mut App) {
 #[cfg(test)]
 pub(crate) fn begin_base_update_for_test(worktree: &Path, cx: &mut App) {
     assert!(begin(worktree, BaseUpdateStep::Fetching, cx));
+}
+
+#[cfg(test)]
+pub(crate) fn set_base_update_step_for_test(
+    worktree: &Path,
+    step: Option<BaseUpdateStep>,
+    cx: &mut App,
+) {
+    set_step(worktree, step, cx);
 }
 
 #[cfg(test)]
