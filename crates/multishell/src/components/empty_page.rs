@@ -33,7 +33,7 @@ pub(crate) fn empty_page(
         .child(
             svg()
                 .debug_selector(|| "empty-page-glyph".to_owned())
-                .path(icon.path())
+                .path(icon.thin_path())
                 .size(px(metrics.body_size() * 2.0))
                 .text_color(color(InterfaceColorKey::TextTertiary)),
         )

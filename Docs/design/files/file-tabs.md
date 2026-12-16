@@ -113,9 +113,11 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **No soft wrap**, split rows holding one height only where neither side wraps.
   Both columns scroll sideways together (owner's pick), in the tab's own width,
   until the widest line ends 24 points inside its column. That line is measured
-  as drawn: counted by its characters, one of CJK or emoji stopped short. A
-  trackpad gesture moves the text or the rows, never both, by the All changes
-  tab's rule (files/all-changes-tab.md).
+  as drawn: counted by its characters, one of CJK or emoji stopped short. Only
+  lines that could be widest are measured, judged by one ideograph's and one
+  Hangul syllable's width: measuring all 3,000 lines of Chinese took 77 ms in a
+  debug build, against 5. A trackpad gesture moves the text or the rows, never
+  both, by the All changes tab's rule (files/all-changes-tab.md).
 - **The tints are painted behind the text, edge to edge.** The base themes take
   Claude Code's diff colours, so a diff reads the same in a file tab as in the
   agent beside it. Cost: on the dark base, green strings on the added green lose

@@ -121,6 +121,31 @@ icons! {
     XCircleFill = "x-circle-fill.svg",
 }
 
+/// Before the path of an icon served in thin strokes.
+const THIN: &str = "thin/";
+/// Units of the icons' sixteen, for one drawn large on a page with nothing to list.
+const THIN_STROKE_WIDTH: &str = "1.1";
+const STROKE_WIDTH: &str = "stroke-width=\"";
+
+impl Icon {
+    pub(crate) fn thin_path(self) -> SharedString {
+        format!("{THIN}{}", self.path()).into()
+    }
+}
+
+fn in_thin_strokes(drawing: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(drawing);
+    let mut parts = text.split(STROKE_WIDTH);
+    let mut thin = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let after_width = part.find('"').and_then(|end| part.get(end..));
+        thin.push_str(STROKE_WIDTH);
+        thin.push_str(THIN_STROKE_WIDTH);
+        thin.push_str(after_width.unwrap_or(part));
+    }
+    thin.into_bytes()
+}
+
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.
 pub(crate) const TERMINAL_ASPECT_RATIO: f32 = 1.25;
 /// The split glyphs' rectangle, a little wider than tall.
@@ -137,9 +162,18 @@ impl Icons {
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(Icons::all()
-            .find(|(name, _)| *name == path)
-            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+        let (path, is_thin) = match path.strip_prefix(THIN) {
+            Some(path) => (path, true),
+            None => (path, false),
+        };
+        let drawing = Icons::all().find(|(name, _)| *name == path);
+        Ok(drawing.map(|(_, bytes)| {
+            if is_thin {
+                Cow::Owned(in_thin_strokes(bytes))
+            } else {
+                Cow::Borrowed(*bytes)
+            }
+        }))
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -164,6 +198,24 @@ mod tests {
             let bytes = Icons.load(icon.path()).unwrap().unwrap();
             let text = std::str::from_utf8(&bytes).unwrap();
             assert!(text.starts_with("<svg"), "{icon:?}");
+        }
+    }
+
+    #[test]
+    fn a_thin_icon_is_the_same_drawing_with_every_stroke_thinned() {
+        for (icon, strokes) in [
+            (Icon::ChangedDocument, ["1.4", "1.4"]),
+            (Icon::MagnifyingGlass, ["1.3", "1.5"]),
+        ] {
+            let text = |path: &str| {
+                let bytes = Icons.load(path).unwrap().unwrap();
+                String::from_utf8(bytes.into_owned()).unwrap()
+            };
+            let thinned = strokes.iter().fold(text(icon.path()), |drawing, width| {
+                drawing.replace(&format!("stroke-width=\"{width}\""), "stroke-width=\"1.1\"")
+            });
+
+            assert_eq!(text(&icon.thin_path()), thinned, "{icon:?}");
         }
     }
 
