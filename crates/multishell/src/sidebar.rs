@@ -31,7 +31,7 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
-use crate::alerts::{confirm, show_alert};
+use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -56,6 +56,7 @@ use crate::metrics::{
 };
 use crate::platform;
 use crate::projects;
+use crate::questions::{Subject, confirm};
 use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
@@ -415,6 +416,7 @@ impl Sidebar {
             })
             .unwrap_or(0);
         let answer = confirm(
+            Subject::Project(id.clone()),
             &t!("project-removal-title", name = project.name()),
             &projects::removal_message(live_terminals),
             &t!("project-removal-remove"),

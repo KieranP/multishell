@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -7,11 +8,14 @@ use multishell_daemon::{SessionSummary, SessionUpdate, WorktreeStatus};
 use multishell_test_support::wait::poll_until;
 
 use super::*;
+use crate::components::drawn_alert;
 use crate::git_state;
 use crate::platform::beeps_for_test;
+use crate::questions::is_question_standing;
 use crate::scratch_project::{Scratch, git, scratch};
 use crate::window_requests::MainWindow;
 use crate::workspace::tests::{store_with_one_project, window_over};
+use crate::workspace_state::change;
 use crate::worktrees::{
     RemovalFailure, RemovalOrder, can_remove, list_again_on_request, remove_worktree,
 };
@@ -245,6 +249,32 @@ fn a_bare_or_detached_worktree_and_one_on_the_base_have_no_base_to_update_from()
         worktree.is_bare = true;
         assert_eq!(updatable_base(&worktree, cx), None);
     });
+}
+
+#[test]
+fn its_question_goes_with_the_worktree_and_nothing_is_rebased_or_said() {
+    let mut behind = behind("from feature\n");
+    let (feature, repository) = (behind.feature.clone(), behind.scratch.repository.clone());
+    git(&feature, &["push", "-q", "origin", "feature"]);
+    behind.scratch.cx.update(drawn_alert::init);
+    behind.click(UpdateMethod::Rebase);
+    behind.scratch.until(|cx| cx.read(is_question_standing));
+
+    behind.scratch.cx.update(|cx| {
+        change(cx, |store| {
+            store.replace_worktrees(Vec::new(), &repository, &BTreeSet::new());
+        });
+    });
+    behind.scratch.cx.run_until_parked();
+
+    assert!(!behind.scratch.cx.read(is_question_standing));
+    let window = behind.window;
+    let is_drawn = window.update(&mut behind.scratch.cx, |_, window, _| {
+        window.has_active_prompt()
+    });
+    assert!(!is_drawn.unwrap());
+    assert!(!behind.has_taken_in_main());
+    assert!(behind.is_idle());
 }
 
 #[test]

@@ -13,9 +13,9 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
-    Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription, Window, WindowHandle,
-    div, hsla, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, DragMoveEvent,
+    Entity, Focusable, Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription,
+    Window, WindowHandle, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ShortcutCommand;
@@ -45,10 +45,12 @@ use crate::panel_widths::{
 };
 use crate::platform::beep;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
+use crate::questions::{QuestionHold, hold_for_sheet, is_question_standing};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
 };
 use crate::quitting::request_quit;
+use crate::settings;
 use crate::shared_settings::{
     self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
 };
@@ -105,8 +107,7 @@ pub(crate) struct Workspace {
     focused_worktree: Option<WorktreeId>,
     /// The worktree last told to its host as looked at, with that host.
     seen_worktree: Option<(Option<String>, WorktreeId)>,
-    /// What `ui dismiss` names it by, beside it.
-    sheet: Option<(AnyView, &'static str, Subscription)>,
+    sheet: Option<Sheet>,
     quick_switcher: Option<(Entity<QuickSwitcher>, Subscription)>,
     files_panel: Entity<FilesPanel>,
     _sidebar_events: Subscription,
@@ -118,6 +119,16 @@ pub(crate) struct Workspace {
     sidebar_drag: Option<EdgeDrag>,
     files_panel_width: f32,
     files_panel_drag: Option<EdgeDrag>,
+}
+
+/// A form or a question over the whole window.
+struct Sheet {
+    view: AnyView,
+    /// What `ui dismiss` names it by.
+    kind: &'static str,
+    _events: Subscription,
+    /// Only a sheet that asks: no other question is raised while it is up.
+    _question: Option<QuestionHold>,
 }
 
 /// Where a panel's edge was taken hold of.
@@ -411,7 +422,12 @@ impl Workspace {
             let NewWorktreeSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet.into(), "new-worktree", events));
+        self.sheet = Some(Sheet {
+            view: sheet.into(),
+            kind: "new-worktree",
+            _events: events,
+            _question: None,
+        });
         cx.notify();
     }
 
@@ -421,7 +437,12 @@ impl Workspace {
             let RemoteProjectSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet.into(), "remote-project", events));
+        self.sheet = Some(Sheet {
+            view: sheet.into(),
+            kind: "remote-project",
+            _events: events,
+            _question: None,
+        });
         cx.notify();
     }
 
@@ -438,7 +459,7 @@ impl Workspace {
             asks_about = Some(question.project().clone());
         }
         // Dropped rather than kept for later: the next turn to the project asks.
-        if self.sheet.is_some() || creation_in_view(cx).is_some() {
+        if self.sheet.is_some() || creation_in_view(cx).is_some() || is_question_standing(cx) {
             return;
         }
         let question =
@@ -449,8 +470,8 @@ impl Workspace {
     }
 
     fn trust_question_up(&self, cx: &App) -> Option<TrustQuestion> {
-        let (sheet, ..) = self.sheet.as_ref()?;
-        let sheet = sheet.clone().downcast::<TrustSheet>().ok()?;
+        let view = self.sheet.as_ref()?.view.clone();
+        let sheet = view.downcast::<TrustSheet>().ok()?;
         Some(sheet.read(cx).question().clone())
     }
 
@@ -460,6 +481,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let Some(held) = hold_for_sheet(window, cx) else {
+            return;
+        };
         self.dismiss_quick_switcher(cx);
         let sheet = cx.new(|cx| TrustSheet::new(question, window, cx));
         let events = cx.subscribe_in(&sheet, window, |workspace, sheet, event, window, cx| {
@@ -469,7 +493,12 @@ impl Workspace {
             }
             workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet.into(), "shared-settings-trust", events));
+        self.sheet = Some(Sheet {
+            view: sheet.into(),
+            kind: "shared-settings-trust",
+            _events: events,
+            _question: Some(held),
+        });
         cx.notify();
     }
 
@@ -484,6 +513,9 @@ impl Workspace {
         if self.sheet.is_some() {
             return;
         }
+        let Some(held) = hold_for_sheet(window, cx) else {
+            return;
+        };
         self.dismiss_quick_switcher(cx);
         let sheet = cx.new(|cx| UnsafePasteSheet::new(text, pane, window, cx));
         let events = cx.subscribe_in(
@@ -493,7 +525,12 @@ impl Workspace {
                 workspace.close_sheet(window, cx);
             },
         );
-        self.sheet = Some((sheet.into(), "unsafe-paste", events));
+        self.sheet = Some(Sheet {
+            view: sheet.into(),
+            kind: "unsafe-paste",
+            _events: events,
+            _question: Some(held),
+        });
         cx.notify();
     }
 
@@ -624,7 +661,7 @@ impl Workspace {
             self.close_quick_switcher(window, cx);
             return Some("quick-switcher");
         }
-        let kind = self.sheet.as_ref().map(|(_, kind, _)| *kind)?;
+        let kind = self.sheet.as_ref()?.kind;
         self.close_sheet(window, cx);
         Some(kind)
     }
@@ -1076,7 +1113,7 @@ impl Render for Workspace {
             self.detail_body(window, cx)
         };
         let switcher = self.quick_switcher().cloned();
-        let sheet = self.sheet.as_ref().map(|(sheet, _, _)| {
+        let sheet = self.sheet.as_ref().map(|sheet| {
             div()
                 .absolute()
                 .inset_0()
@@ -1087,7 +1124,7 @@ impl Render for Workspace {
                 .pb(px(SHEET_BOTTOM_GAP))
                 .bg(hsla(0.0, 0.0, 0.0, SHEET_BACKDROP_OPACITY))
                 .occlude()
-                .child(sheet.clone())
+                .child(sheet.view.clone())
         });
 
         let edge = div()
@@ -1322,37 +1359,64 @@ pub(crate) fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
         .find_map(|window| window.downcast::<Workspace>())
 }
 
-/// Another question raised over it would fight it for the window.
-pub(crate) fn is_trust_question_up(cx: &App) -> bool {
-    workspace_window(cx)
-        .and_then(|window| window.read(cx).ok())
-        .is_some_and(|workspace| workspace.trust_question_up(cx).is_some())
-}
-
 /// Alerts raised before the workspace window opened, oldest first.
 #[derive(Default)]
 struct AlertsBeforeWindow(Vec<AlertWords>);
 
 impl Global for AlertsBeforeWindow {}
 
-/// An alert over the workspace window, for what has no window of its own to
-/// say it in; one raised before that window opens waits for it.
+/// An alert about what the workspace window shows, over it; one raised before
+/// that window opens waits for it.
 pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
     let words = AlertWords {
         title: title.to_owned(),
         message: message.to_owned(),
     };
-    alert(&words, cx);
+    raise_over(main_window, &words, cx);
 }
 
+/// An alert over the window in front, whose click may have caused it.
 pub(crate) fn alert(words: &AlertWords, cx: &mut App) {
+    raise_over(window_in_front, words, cx);
+}
+
+fn raise_over(window: fn(&App) -> Option<AnyWindowHandle>, words: &AlertWords, cx: &mut App) {
     if workspace_window(cx).is_none() {
         let waiting = cx.default_global::<AlertsBeforeWindow>();
         return waiting.0.push(words.clone());
     }
     // A click's handler holds the window, which cannot be asked again until it ends.
     let words = words.clone();
-    cx.defer(move |cx| drop(alert_until_answered(&words.title, &words.message, cx)));
+    cx.defer(move |cx| {
+        if let Some(window) = window(cx) {
+            drop(show_over(window, &words, cx));
+        }
+    });
+}
+
+fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    workspace_window(cx).map(AnyWindowHandle::from)
+}
+
+/// Settings while it has the keyboard, else the workspace window.
+fn window_in_front(cx: &App) -> Option<AnyWindowHandle> {
+    if settings::is_in_front(cx) {
+        cx.active_window()
+    } else {
+        main_window(cx)
+    }
+}
+
+fn show_over(
+    window: AnyWindowHandle,
+    words: &AlertWords,
+    cx: &mut App,
+) -> Option<impl Future<Output = ()> + use<>> {
+    window
+        .update(cx, |_, window, cx| {
+            show_alert(&words.title, &words.message, window, cx)
+        })
+        .ok()
 }
 
 #[cfg(test)]
@@ -1367,7 +1431,7 @@ pub(crate) fn show_alerts_before_window(cx: &mut App) {
     let waiting = std::mem::take(&mut cx.default_global::<AlertsBeforeWindow>().0);
     cx.spawn(async move |cx| {
         for words in waiting {
-            let answered = cx.update(|cx| alert_until_answered(&words.title, &words.message, cx));
+            let answered = cx.update(|cx| alert_until_answered(&words, cx));
             if let Some(answered) = answered {
                 answered.await;
             }
@@ -1376,15 +1440,12 @@ pub(crate) fn show_alerts_before_window(cx: &mut App) {
     .detach();
 }
 
-/// The alert, and what its answer arrives on.
+/// Over the workspace window, with what its answer arrives on.
 pub(crate) fn alert_until_answered(
-    title: &str,
-    message: &str,
+    words: &AlertWords,
     cx: &mut App,
 ) -> Option<impl Future<Output = ()> + use<>> {
-    workspace_window(cx)?
-        .update(cx, |_, window, cx| show_alert(title, message, window, cx))
-        .ok()
+    show_over(main_window(cx)?, words, cx)
 }
 
 pub(crate) fn ask_before_pasting(text: String, pane: Entity<TerminalPane>, cx: &mut App) {

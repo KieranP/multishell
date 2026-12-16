@@ -1366,6 +1366,16 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>bb8ef785 One question at a time (17d)</summary>
+
+- One question stands at a time in the whole app: a click for a second beeps, whichever window it is in.
+- A question closes, answered no, as the worktree, project, tab, pane or window it is about goes.
+- Linux draws its own alerts, which take Return and Escape.
+- An alert a click in Settings can cause is shown over Settings while it is in front.
+
+</details>
+
+<details>
 <summary>98c4cba9 The Review page and comment counts (13c)</summary>
 
 - The Files panel has a Review page listing the worktree's comments by file, with their lines, state and scope.

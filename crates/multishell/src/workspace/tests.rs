@@ -1949,6 +1949,40 @@ fn alerts_raised_before_the_window_opens_are_shown_one_after_another() {
 }
 
 #[test]
+fn an_alert_goes_over_settings_while_it_is_in_front_and_over_the_workspace_once_it_is_not() {
+    let (_folder, store) = store_with_one_project();
+    let (mut cx, workspace) = window_over(store);
+    cx.update(|cx| {
+        cx.set_global(crate::window_requests::MainWindow(workspace));
+        crate::settings::show(None, cx);
+    });
+    cx.run_until_parked();
+    let settings = cx
+        .windows()
+        .into_iter()
+        .find(|window| *window != AnyWindowHandle::from(workspace))
+        .unwrap();
+    let in_front_of = |window: AnyWindowHandle, cx: &mut TestAppContext| {
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        cx.read(window_in_front)
+    };
+
+    assert_eq!(in_front_of(settings, &mut cx), Some(settings));
+    assert_eq!(
+        in_front_of(workspace.into(), &mut cx),
+        Some(workspace.into())
+    );
+
+    in_front_of(settings, &mut cx);
+    cx.update(crate::settings::close);
+    cx.run_until_parked();
+    assert_eq!(cx.read(window_in_front), Some(workspace.into()));
+}
+
+#[test]
 fn an_alert_from_a_handler_that_holds_the_window_is_shown() {
     let (_folder, store) = store_with_one_project();
     let (mut cx, window) = window_over(store);

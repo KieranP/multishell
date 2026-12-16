@@ -7,7 +7,7 @@ use std::pin::pin;
 use std::task::Poll;
 use std::time::Duration;
 
-use gpui::{App, AsyncApp, PromptLevel, Window};
+use gpui::{App, AsyncApp, PromptButton, PromptLevel, Window};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::worktrees::RemovalFacts;
 use multishell_daemon::{BranchDeletion, MergeState};
@@ -16,6 +16,7 @@ use super::display_name;
 use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, branch_notice, remove_worktree};
 use crate::git_state::{self, is_certainly_merged, removal_note};
 use crate::hosts::Hosts;
+use crate::questions::{Subject, choose};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -175,7 +176,7 @@ pub(crate) fn ask_to_remove(
             let context = RemovalContext { facts, ..context };
             let deletes_branch = match decide(&context) {
                 RemovalDecision::Remove { deletes_branch } => deletes_branch,
-                RemovalDecision::Ask(question) => match ask(&question, cx).await {
+                RemovalDecision::Ask(question) => match ask(&worktree, &question, cx).await {
                     Some(deletes_branch) => deletes_branch,
                     None => return,
                 },
@@ -204,7 +205,6 @@ pub(crate) fn ask_to_remove(
 enum RemovalButton {
     Remove,
     RemoveWithBranch,
-    Cancel,
 }
 
 /// Left to right; removing the branch too leads for a proven merge.
@@ -216,44 +216,37 @@ fn removal_buttons(question: &RemovalQuestion) -> Vec<RemovalButton> {
     if question.leads_with_branch {
         buttons.reverse();
     }
-    buttons.push(RemovalButton::Cancel);
     buttons
 }
 
-fn removal_answer(button: RemovalButton, question: &RemovalQuestion) -> Option<bool> {
-    match button {
-        RemovalButton::Remove => Some(question.deletes_branch),
-        RemovalButton::RemoveWithBranch => Some(true),
-        RemovalButton::Cancel => None,
-    }
-}
-
 /// `Some(whether the branch goes too)`, or `None` for Cancel.
-async fn ask(question: &RemovalQuestion, cx: &mut gpui::AsyncWindowContext) -> Option<bool> {
+async fn ask(
+    worktree: &WorktreeId,
+    question: &RemovalQuestion,
+    cx: &mut gpui::AsyncWindowContext,
+) -> Option<bool> {
     let buttons = removal_buttons(question);
-    let labels: Vec<String> = buttons
+    let labels = buttons
         .iter()
         .map(|button| match button {
-            RemovalButton::Remove => t!("worktree-removal-remove"),
-            RemovalButton::RemoveWithBranch => t!("worktree-removal-remove-with-branch"),
-            RemovalButton::Cancel => t!("action-cancel"),
+            RemovalButton::Remove => PromptButton::new(t!("worktree-removal-remove")),
+            RemovalButton::RemoveWithBranch => {
+                PromptButton::new(t!("worktree-removal-remove-with-branch"))
+            }
         })
         .collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let subject = Subject::Worktree(worktree.clone());
     let answer = cx
         .update(|window, cx| {
-            window.prompt(
-                PromptLevel::Warning,
-                &question.title,
-                Some(&question.message),
-                &labels,
-                cx,
-            )
+            let (title, message) = (&question.title, &question.message);
+            choose(subject, title, message, labels, window, cx)
         })
         .ok()?
-        .await
-        .ok()?;
-    removal_answer(*buttons.get(answer)?, question)
+        .await?;
+    Some(match buttons.get(answer)? {
+        RemovalButton::Remove => question.deletes_branch,
+        RemovalButton::RemoveWithBranch => true,
+    })
 }
 
 async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
@@ -387,11 +380,7 @@ mod tests {
         };
         assert_eq!(
             removal_buttons(&question),
-            [
-                RemovalButton::Remove,
-                RemovalButton::RemoveWithBranch,
-                RemovalButton::Cancel
-            ]
+            [RemovalButton::Remove, RemovalButton::RemoveWithBranch]
         );
         assert!(question.message.contains("likely squash-merged"));
     }

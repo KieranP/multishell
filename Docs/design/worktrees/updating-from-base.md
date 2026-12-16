@@ -73,8 +73,8 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
 - **A base whose remote git no longer lists fails rather than going unfetched**:
   a renamed remote leaves its refs, and updating from one took in a months-old
   copy as though fetched.
-- **A second question while one stands beeps**, an update's or an Abort's; an
-  update that needs none still runs beside it.
+- **An update or Abort that would ask while any question stands beeps**
+  (smaller-decisions.md); an update that needs none still runs beside it.
 - **A held index lock fails it and says so, never retried**: the holder may be
   mid-commit. git's words follow the app's, naming the lock file. Matched on
   `index.lock` rather than git's sentence, which a locale translates. Only
