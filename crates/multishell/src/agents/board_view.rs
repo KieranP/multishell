@@ -24,7 +24,7 @@ use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
 use super::workers::worker_count_text;
 use crate::agent_launch::agent_display_name;
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MONOSPACED_FAMILY};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuClose, MenuPlacement, context_menu, dismissing,
 };
@@ -42,7 +42,6 @@ use crate::metrics::{
 use crate::sidebar::Sidebar;
 use crate::spoken::{self, SpokenCard};
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextWidth, line_width_in, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;

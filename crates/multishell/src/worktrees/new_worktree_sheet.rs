@@ -23,6 +23,7 @@ use super::stages;
 use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
 use crate::alerts::show_alert;
 use crate::app::Shortcut;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
@@ -30,7 +31,7 @@ use crate::components::context_menu::{
 use crate::components::grouped_form::{
     form_note, form_pop_up, form_row, grouped_form, tall_form_row, unlabelled_form_row,
 };
-use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
+use crate::components::knob_toggle::{KnobToggleColors, SwitchFace, knob_switch};
 use crate::components::screen_reader::{DisabledControl, read_text};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::sheet::{
@@ -47,7 +48,6 @@ use crate::menus::{keys_in_parentheses, shortcuts_in_force};
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
@@ -61,7 +61,12 @@ const BRANCH_CONTROL_WIDTH: f32 = 252.0;
 const CONTROL_TEXT_SIZE: f32 = 13.0;
 const LOCATION_TEXT_SIZE: f32 = 11.0;
 /// AppKit's switch in a form row.
-const SWITCH_SIZE: (f32, f32) = (36.0, 16.0);
+const SWITCH_FACE: SwitchFace = SwitchFace {
+    track_width: 36.0,
+    track_height: 16.0,
+    knob_width: 20.0,
+    knob_inset: 2.0,
+};
 const MARK_SIZE: f32 = 11.0;
 const PROJECT_ICON_SIZE: f32 = 13.0;
 /// As Swift's task field grew, then scrolled.
@@ -591,7 +596,7 @@ impl NewWorktreeSheet {
             "sheet-start-agent",
             t!("sheet-start-agent"),
             draft.starts_agent,
-            SWITCH_SIZE,
+            SWITCH_FACE,
             agent_switch_colors(theme),
         )
         .debug_selector(|| "sheet-start-agent".to_owned())

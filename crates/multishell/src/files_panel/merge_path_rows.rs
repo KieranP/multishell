@@ -13,7 +13,9 @@ use super::handoff_slot::HandoffSlots;
 use super::pull_request_page::{create_button, remove_button};
 use super::review_rows::{COMMENT_ITEM_GAP, COMMENT_LINE_GAP, comment_excerpt};
 use super::service_page::{ButtonPress, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, page_button};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
+use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
 use crate::handoff::worktree_choices::to_send_text;
@@ -24,7 +26,6 @@ use crate::services::{
     check_name, ci_run_color, ci_run_glyph, is_web_address, merge_step_glyph, pull_request_glyph,
     spoken_check,
 };
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -338,10 +339,9 @@ impl PathDrawing<'_> {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis_middle()
                     .text_size(px(self.metrics.secondary()))
                     .text_color(self.color(InterfaceColorKey::Text))
-                    .child(SharedString::from(name)),
+                    .child(middle_cut_text(name)),
             )
             .children(required);
         opening(row, spoken_check(check), page)

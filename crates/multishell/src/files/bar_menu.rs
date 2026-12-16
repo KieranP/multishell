@@ -9,11 +9,12 @@ use crate::components::context_menu::{
 };
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_SIDE, HEADER_GLYPH_SIDE, Metrics,
+};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
-pub(super) const MENU_BUTTON_SIDE: f32 = 20.0;
-const MENU_GLYPH_SIDE: f32 = 14.0;
+pub(super) const MENU_BUTTON_SIDE: f32 = HEADER_GLYPH_BUTTON_SIDE;
 
 pub(super) fn menu_button(
     id: &'static str,
@@ -38,7 +39,7 @@ pub(super) fn menu_button(
         .child(
             svg()
                 .path(icon.path())
-                .size(px(MENU_GLYPH_SIDE))
+                .size(px(HEADER_GLYPH_SIDE))
                 .text_color(color(InterfaceColorKey::TextSecondary)),
         )
         .role(Role::Button)

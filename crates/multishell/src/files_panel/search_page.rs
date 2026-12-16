@@ -20,6 +20,7 @@ use super::{
     FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, SEARCH_KEY_CONTEXT, SelectNextHit,
     SelectPreviousHit, field_area,
 };
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::empty_page::empty_page;
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
@@ -33,7 +34,6 @@ use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
 use crate::spoken::{search_file, search_hit};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, line_width_in};
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;

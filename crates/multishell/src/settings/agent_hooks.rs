@@ -21,12 +21,12 @@ use super::window::SettingsView;
 use crate::agent_launch::known_agents;
 use crate::alerts::show_alert;
 use crate::app::log_error;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::popover::Popover;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::platform::command_line_tool::{self, TOOL_LINK, ToolInstall};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
 

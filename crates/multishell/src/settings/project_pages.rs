@@ -39,6 +39,7 @@ use super::window::{FieldShape, SettingsView, write_store};
 use crate::agent_launch::known_agents;
 use crate::alert_words::settings_not_exported;
 use crate::alerts::show_alert;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::row_insertion::insertion_line;
 use crate::components::screen_reader::{DisabledControl, read_text, undrawn_button};
 use crate::components::tooltip::WithTooltip;
@@ -54,7 +55,6 @@ use crate::shared_settings::{
     self, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
 use crate::sidebar::order_name;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 

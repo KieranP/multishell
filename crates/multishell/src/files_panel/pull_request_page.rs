@@ -18,6 +18,7 @@ use super::service_page::{
     page_card, page_note,
 };
 use super::{FilesPanel, LIST_BOTTOM_INSET};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::text_highlight::colored_letters;
@@ -27,7 +28,6 @@ use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{
     self, PullRequestMark, PullRequestOffer, PullRequestPage, pull_request_glyph,
 };
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;

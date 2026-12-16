@@ -6,6 +6,7 @@ use std::path::Path;
 
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px, svg};
 
+use crate::appearance::{MEDIUM_WEIGHT, MONOSPACED_FAMILY};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -13,7 +14,6 @@ use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
 use crate::project_glyphs::ProjectGlyph;
 use crate::sidebar::{DIMMED_PROJECT_ICON_OPACITY, branch_name_text, fitted_name, project_icon};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
@@ -186,7 +186,7 @@ pub(super) fn worktree_header(
                 .reads_as(text.worktree_name.clone())
                 .flex_none()
                 .max_w(px(name_room))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(MEDIUM_WEIGHT)
                 .text_size(px(name_size))
                 .with_tooltip(text.worktree_name),
         )

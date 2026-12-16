@@ -7,6 +7,7 @@ use multishell_daemon::WorktreeStatus;
 use super::board::BoardCard;
 use super::board_view::BoardLook;
 use super::mark::{PaneMark, pane_mark};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
@@ -14,7 +15,6 @@ use crate::icons::Icon;
 use crate::metrics::INLINE_STATE_DOT_DIAMETER;
 use crate::sidebar::{BranchNameForm, branch_name_text, fitted_name, git_counts, git_counts_width};
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::TextFace;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 

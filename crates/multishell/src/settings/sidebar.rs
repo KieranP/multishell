@@ -1,7 +1,9 @@
 //! The window's sidebar: the search, whose settings, then their pages. A
 //! split page lists its parts beneath it while one is open.
 
-use gpui::{AnyElement, Context, FontWeight, Hsla, Role, SharedString, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, Context, FontWeight, Hsla, Role, SharedString, div, prelude::*, px, relative, svg,
+};
 use multishell_core::model::project::Project;
 use multishell_core::model::settings::ShortcutOverrides;
 
@@ -17,6 +19,7 @@ use crate::components::context_menu::{
 use crate::components::screen_reader::read_text;
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
+use crate::metrics::TEXT_LINE_HEIGHT;
 use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
 use crate::sidebar::icon_tint_slot;
@@ -30,7 +33,7 @@ const SIDEBAR_INSET: f32 = 10.0;
 const SIDEBAR_TOP_INSET: f32 = 42.0;
 const SIDEBAR_SPACING: f32 = 8.0;
 const WELL_RADIUS: f32 = 7.0;
-const SEARCH_GLYPH_SIZE: f32 = 9.5;
+const SEARCH_GLYPH_SIZE: f32 = 12.0;
 const CONTROL_FONT_SIZE: f32 = 12.5;
 const PAGE_FONT_SIZE: f32 = 13.0;
 const ROW_SIDE_INSET: f32 = 8.0;
@@ -45,7 +48,7 @@ const SCOPE_CARD_RADIUS: f32 = 9.0;
 const SCOPE_CARD_INSET: f32 = 8.0;
 const SCOPE_TILE_SIDE: f32 = 28.0;
 const SCOPE_GLYPH_SIDE: f32 = 16.0;
-const SCOPE_CHEVRON_SIZE: f32 = 10.0;
+const SCOPE_CHEVRON_SIZE: f32 = 13.0;
 const SEARCH_SIDE_INSET: f32 = 9.0;
 const SEARCH_VERTICAL_INSET: f32 = 6.0;
 const NO_RESULTS_GLYPH_SIZE: f32 = 39.0;
@@ -150,6 +153,7 @@ fn search_field(view: &SettingsView, colors: SettingsColors) -> AnyElement {
         .rounded(px(WELL_RADIUS))
         .bg(colors.well)
         .text_size(px(CONTROL_FONT_SIZE))
+        .line_height(relative(TEXT_LINE_HEIGHT))
         .child(
             svg()
                 .flex_none()
@@ -404,6 +408,7 @@ fn row(
         }))
         .pr(px(ROW_SIDE_INSET))
         .min_h(px(PAGE_TILE_SIDE + 8.0))
+        .line_height(relative(TEXT_LINE_HEIGHT))
         .rounded(px(ROW_RADIUS))
         .when(is_selected, |row| row.bg(colors.accent))
         .when(!is_selected, |row| row.hover(|row| row.bg(colors.well)))

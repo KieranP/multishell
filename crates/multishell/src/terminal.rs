@@ -43,7 +43,7 @@ pub(crate) use config::{KeybindAction, WindowAction};
 pub(crate) use file_path_text::{FileMentions, file_path_text};
 #[cfg(test)]
 pub(crate) use link_clicks::take_asked_links_for_test;
-pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
+pub(crate) use terminal_font::EMBEDDED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{

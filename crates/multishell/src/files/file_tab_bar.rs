@@ -284,7 +284,13 @@ mod tests {
         }
     }
 
-    const KEPT: f32 = BAR_LEADING + 80.0 + 50.0 + 8.0 + 20.0 + 3.0 * BAR_SPACING + BAR_TRAILING;
+    const KEPT: f32 = BAR_LEADING
+        + 80.0
+        + 50.0
+        + SPACER_WIDTH
+        + MENU_BUTTON_SIDE
+        + 3.0 * BAR_SPACING
+        + BAR_TRAILING;
     const BOTH_SWITCHES: f32 = 150.0 + 130.0 + 2.0 * BAR_SPACING;
 
     #[test]

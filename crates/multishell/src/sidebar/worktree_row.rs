@@ -5,12 +5,14 @@
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful,
-    StyleRefinement, Window, div, prelude::*, px, svg,
+    StyleRefinement, Window, div, prelude::*, px, relative, svg,
 };
 use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{SessionState, WorktreeStatus};
 
 use super::service_glyphs::{service_glyphs, service_glyphs_width};
+use crate::appearance::{MEDIUM_WEIGHT, MONOSPACED_FAMILY};
+use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::progress_spinner::progress_spinner;
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::TextField;
@@ -19,11 +21,11 @@ use crate::git_state::{GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, status
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
+    STATE_DOT_DIAMETER, TEXT_LINE_HEIGHT,
 };
 use crate::services::{ServiceMarks, ServiceWords};
 use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -31,8 +33,6 @@ use crate::worktrees::{
     AutoRenameState, BaseUpdateStep, UpdateStop, step_words, stop_help, stop_text,
 };
 
-/// Swift's StateDot on a sidebar row.
-const ROW_DOT_SIZE: f32 = 7.0;
 const COUNT_SIDE_PADDING: f32 = 6.0;
 const COUNT_VERTICAL_PADDING: f32 = 1.0;
 /// Held beside 9 and 10 alike, so the glyphs before the count stay put.
@@ -46,6 +46,8 @@ const BADGE_PART_GAP: f32 = 4.0;
 /// What a crowded row keeps of its name, in the name's own face, before it
 /// drops a badge.
 const NAME_KEPT_SAMPLE: &str = "abc…";
+/// After a name, besides the gap before the badges.
+const NAME_TRAILING_GAP: f32 = 4.0;
 /// Stands in for the part of a branch name before its last slash.
 const ELIDED_PREFIX: &str = "…/";
 pub(crate) const NAME_FIELD_SELECTOR: &str = "worktree-name-field";
@@ -119,7 +121,8 @@ pub(crate) fn fitted_name(
     };
     let (prefix, leaf) = form.clone().into_drawn();
     let width = width_of(&format!("{}{leaf}", prefix.unwrap_or_default()));
-    (form, width.min(room).max(0.0))
+    // A box a fraction short of its text would cut it.
+    (form, width.ceil().min(room).max(0.0))
 }
 
 /// A branch in the `form` its room allows, the prefix in a colour of its own.
@@ -142,9 +145,8 @@ pub(crate) fn branch_name_text(form: BranchNameForm, prefix_color: Hsla, leaf_co
             div()
                 .min_w_0()
                 .overflow_hidden()
-                .text_ellipsis_middle()
                 .text_color(leaf_color)
-                .child(SharedString::from(leaf)),
+                .child(middle_cut_text(leaf)),
         )
 }
 
@@ -330,7 +332,7 @@ pub(super) fn worktree_row_width(
     let monospaced = |text: &str, size: f32| width_of(text, TextFace::Monospaced, size);
     let names = match custom_name {
         Some(name) => {
-            let face = TextFace::Interface(FontWeight::MEDIUM);
+            let face = TextFace::Interface(MEDIUM_WEIGHT);
             width_of(name, face, metrics.secondary()).max(monospaced(branch, metrics.badge()))
         }
         None => {
@@ -340,7 +342,10 @@ pub(super) fn worktree_row_width(
     };
     // `badge_room` sets this much aside even for a shorter name.
     let name_kept = monospaced(NAME_KEPT_SAMPLE, metrics.branch_name());
-    width_around_glyph(metrics) + names.max(name_kept) + badges_and_gap(badges_width)
+    width_around_glyph(metrics)
+        + names.max(name_kept)
+        + NAME_TRAILING_GAP
+        + badges_and_gap(badges_width)
 }
 
 /// What a row of `row_width` leaves its badges once its name keeps
@@ -351,12 +356,12 @@ pub(crate) fn badge_room(row_width: f32, metrics: Metrics, width_of: TextWidth) 
         TextFace::Monospaced,
         metrics.branch_name(),
     );
-    width_beside_glyph(row_width, metrics) - SIDEBAR_GLYPH_GAP - name_kept
+    width_beside_glyph(row_width, metrics) - SIDEBAR_GLYPH_GAP - NAME_TRAILING_GAP - name_kept
 }
 
 /// What the name has once badges `badges_width` wide are drawn.
 pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> f32 {
-    width_beside_glyph(row_width, metrics) - badges_and_gap(badges_width)
+    width_beside_glyph(row_width, metrics) - NAME_TRAILING_GAP - badges_and_gap(badges_width)
 }
 
 /// The branch's size: smaller on a line of its own under the user's name or
@@ -420,10 +425,11 @@ pub(crate) fn worktree_row(
         (Some(field), _) => div()
             .flex_1()
             .min_w_0()
+            .mr(px(NAME_TRAILING_GAP))
             .flex()
             .flex_col()
             .text_size(px(metrics.secondary()))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(MEDIUM_WEIGHT)
             .child(
                 div()
                     .debug_selector(|| NAME_FIELD_SELECTOR.to_owned())
@@ -435,20 +441,21 @@ pub(crate) fn worktree_row(
             .id((id.clone(), "name"))
             .flex_1()
             .min_w_0()
+            .mr(px(NAME_TRAILING_GAP))
             .flex()
             .flex_col()
             .child(
                 div()
                     .truncate()
                     .text_size(px(metrics.secondary()))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(MEDIUM_WEIGHT)
                     .text_color(name_color)
                     .child(SharedString::from(custom_name)),
             )
             .child(branch)
             .with_tooltip(look.branch)
             .into_any_element(),
-        (None, None) => branch.flex_1().into_any_element(),
+        (None, None) => branch.flex_1().mr(px(NAME_TRAILING_GAP)).into_any_element(),
     };
     let row_height = if name_has_two_lines {
         metrics.custom_name_row_height()
@@ -485,6 +492,7 @@ pub(crate) fn worktree_row(
             .items_center()
             .px(px(COUNT_SIDE_PADDING))
             .py(px(COUNT_VERTICAL_PADDING))
+            .line_height(relative(TEXT_LINE_HEIGHT))
             .rounded_full()
             .bg(color(InterfaceColorKey::Fill))
             .text_size(px(metrics.badge()))
@@ -717,7 +725,7 @@ pub(crate) fn git_counts_width(badge: &GitBadge, metrics: Metrics, width_of: Tex
         .map(|(_, text)| {
             width_of(
                 text,
-                TextFace::InterfaceDigits(FontWeight::MEDIUM),
+                TextFace::InterfaceDigits(MEDIUM_WEIGHT),
                 metrics.badge(),
             )
         })
@@ -750,19 +758,20 @@ pub(crate) fn git_counts(
         .gap(px(BADGE_PART_GAP))
         .whitespace_nowrap()
         .text_size(px(metrics.badge()))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(MEDIUM_WEIGHT)
         .font_features(tabular_digits())
         .children(parts)
         .into_any_element()
 }
 
 fn worktree_dot(state: Option<SessionState>, theme: &Theme, idle: Hsla) -> AnyElement {
+    let diameter = STATE_DOT_DIAMETER * theme.state_dot_scale();
     match state {
-        None => state_dot(StateDotKind::Ring, idle, ROW_DOT_SIZE),
+        None => state_dot(StateDotKind::Ring, idle, diameter),
         Some(state) => state_dot(
             dot_kind(state),
             theme.interface_color(dot_color_key(state), InterfaceSection::States),
-            ROW_DOT_SIZE,
+            diameter,
         ),
     }
 }
@@ -982,7 +991,8 @@ mod tests {
             - metrics.worktree_indent()
             - SIDEBAR_ROW_SIDE_INSET
             - metrics.pane_glyph_size()
-            - 2.0 * SIDEBAR_GLYPH_GAP;
+            - 2.0 * SIDEBAR_GLYPH_GAP
+            - NAME_TRAILING_GAP;
         assert_eq!(wide, room_without_name - 40.0);
     }
 
@@ -1013,7 +1023,7 @@ mod tests {
         let width = |branch: &str, name: &str| {
             worktree_row_width(branch, Some(name), 0.0, metrics, &width_of)
         };
-        let around = width_around_glyph(metrics);
+        let around = width_around_glyph(metrics) + NAME_TRAILING_GAP;
 
         assert_eq!(
             width("main", "A longer name"),

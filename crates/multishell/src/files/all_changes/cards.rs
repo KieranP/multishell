@@ -87,6 +87,17 @@ impl AllChangesTab {
         let is_split = self
             .searched_column(file)
             .is_some_and(|column| column.is_split());
+        let gutters: Vec<f32> = self
+            .files
+            .get(file)
+            .and_then(|it| self.column_cache.get(&it.change.path))
+            .map(|it| {
+                it.columns
+                    .iter()
+                    .map(|column| column.gutter_width)
+                    .collect()
+            })
+            .unwrap_or_default();
         let columns: Vec<Option<AnyElement>> = (0..if is_split { 2 } else { 1 })
             .map(|column| {
                 let cards: Vec<AnyElement> = self
@@ -101,7 +112,8 @@ impl AllChangesTab {
                     .flex()
                     .flex_col()
                     .gap(px(CARD_MARGIN))
-                    .px(px(CARD_SIDE_MARGIN))
+                    .pl(px(gutters.get(column).unwrap_or(&0.0) + CARD_SIDE_MARGIN))
+                    .pr(px(CARD_SIDE_MARGIN))
                     .py(px(CARD_MARGIN))
                     .children(cards);
                 Some(stack.into_any_element())

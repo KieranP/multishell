@@ -223,3 +223,17 @@ pointer. Newest at the bottom.
 - **`AnimatedGlyphView.motion` takes a new motion** (round 2 asked for it, round
   3 to drop it, as no caller changes one today). Kept: a representable that
   ignores a changed input is a trap for the next caller, at a few lines.
+
+## Fonts
+
+On macOS, branches, paths and code are drawn in San Francisco Mono, asked for by
+its private family name, `.AppleSystemUIFontMonospaced`. It is not in the list
+of installed fonts. Linux has no such face and takes the bundled JetBrains Mono,
+which is what a terminal uses on both.
+
+GPUI reads San Francisco's medium face as weight 530 and gives a request for 500
+the regular one, so `MEDIUM_WEIGHT` asks for 510 on macOS.
+
+GPUI's own cut in the middle of a line gives the front two thirds of the room.
+`middle_cut_text` gives both ends the same, as the Mac does, so a file's name
+keeps its extension.

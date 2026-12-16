@@ -123,8 +123,7 @@ To run once:
 - Unproven: a late kill after a failed wait could reach a reused process group;
   ending an add forgets hosts without the 2 s grace; a worktree appearing at a
   symlinked alias during its pre-create hook while a removal starts on it; the
-  read side of a drop during attach has no test; the worktree row's dot is a
-  fixed 7 px where Swift scaled it.
+  read side of a drop during attach has no test.
 
 </details>
 
@@ -877,8 +876,13 @@ capture.sh does.
 <details open>
 <summary>[ ] 22. Final comparison</summary>
 
-- [ ] 22a. One fixture script that sets up every view through `multishell`.
+- [x] 22a. One fixture script that sets up every view through `multishell`.
 - [ ] 22b. macOS shots, light and dark, against the Swift baseline.
+  - [x] The app's medium weight and fixed-width face, the sidebar's dots, counts
+        and names, names cut in the middle, a file header's and a review card's
+        place, and the Settings window's controls.
+  - [ ] Every view looked at again once those are in: the switcher's spacing,
+        the board, the panel's pages, All changes, the dialogs and both themes.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
 - [ ] 22e. A sweep for anything missed, area by area, against main's source, not

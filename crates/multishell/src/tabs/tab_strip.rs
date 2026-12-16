@@ -6,8 +6,7 @@ use std::time::Instant;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, DragMoveEvent, ElementId, FontWeight, Hsla,
-    IntoElement, MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, Svg, div,
-    prelude::*, px, svg,
+    IntoElement, MouseButton, MouseDownEvent, Role, ScrollHandle, Svg, div, prelude::*, px, svg,
 };
 
 use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
@@ -22,10 +21,11 @@ use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use crate::agent_launch::agent_display_name;
 use crate::agents::{PaneMark, agent_at_prompt, pane_mark};
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MEDIUM_WEIGHT};
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::row_insertion::upright_insertion_line;
 use crate::components::screen_reader::undrawn_button;
 use crate::components::state_dot::state_dot;
@@ -455,7 +455,7 @@ impl TabArea {
         };
 
         let weight = if is_shown {
-            FontWeight::MEDIUM
+            MEDIUM_WEIGHT
         } else {
             FontWeight::NORMAL
         };
@@ -471,17 +471,18 @@ impl TabArea {
         };
         let title: Option<AnyElement> = match renaming.clone() {
             Some(field) => Some(div().flex_1().min_w_0().child(field).into_any_element()),
-            None => draws_title.then(|| {
+            // Its place is kept undrawn, as Swift's hidden title kept its gaps.
+            None if !draws_title => Some(div().into_any_element()),
+            None => Some(
                 div()
                     .debug_selector(|| format!("tab-title {tab_title}"))
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis_middle()
                     .when(is_struck, |title| title.line_through())
-                    .child(SharedString::from(tab_title.clone()))
-                    .into_any_element()
-            }),
+                    .child(middle_cut_text(tab_title.clone()))
+                    .into_any_element(),
+            ),
         };
         let strip = strip.to_vec();
         let rename_button = terminal.clone().map(|terminal| {
@@ -518,7 +519,7 @@ impl TabArea {
             None => {
                 let icon = match tab {
                     StripTab::AllChanges { .. } => Icon::PlusMinus,
-                    StripTab::File { .. } | StripTab::Terminal(_) => Icon::Document,
+                    StripTab::File { .. } | StripTab::Terminal(_) => Icon::DocumentText,
                 };
                 let side = metrics.pane_glyph_size();
                 let layout = CornerBadgeLayout::on_glyph(side, theme.state_dot_scale());

@@ -28,7 +28,7 @@ pub(crate) fn review_count_badge(pending: usize, theme: &Theme, metrics: Metrics
             .text_color(tint)
             .child(
                 svg()
-                    .path(Icon::SpeechBubble.path())
+                    .path(Icon::SpeechBubbleFilled.path())
                     .size(px(metrics.badge()))
                     .text_color(tint),
             )

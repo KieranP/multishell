@@ -223,7 +223,7 @@ fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics)
             pane_glyph(PaneMark::of(None, *is_action), row, wash, theme, metrics)
         }
         SwitcherRowKind::Command => symbol(Icon::Command),
-        SwitcherRowKind::File | SwitcherRowKind::FileTab => symbol(Icon::Document),
+        SwitcherRowKind::File | SwitcherRowKind::FileTab => symbol(Icon::DocumentText),
         SwitcherRowKind::AllChangesTab => symbol(Icon::PlusMinus),
         SwitcherRowKind::Project {
             glyph,

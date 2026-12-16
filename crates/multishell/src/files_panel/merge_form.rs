@@ -10,6 +10,7 @@ use multishell_daemon::{MergeMessage, MergeMethod};
 
 use super::service_page::{PAGE_SIDE_INSET, page_button};
 use super::{FilesPanel, PanelPage, field_colors};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::field_well::well_height;
 use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::components::progress_spinner::named_progress_spinner;
@@ -18,7 +19,6 @@ use crate::components::segmented_control::{Segment, SegmentedControlColors, segm
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::metrics::{HAIRLINE_THICKNESS, Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{MergeFormContent, PendingMerge, merging, method_name, pending_merge};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;

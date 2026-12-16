@@ -8,6 +8,7 @@ use gpui::{
 };
 use multishell_daemon::SessionState;
 
+use crate::appearance::MEDIUM_WEIGHT;
 use crate::components::corner_badge::CornerBadgeLayout;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::progress_spinner::progress_spinner;
@@ -237,7 +238,7 @@ pub(crate) fn toggle_area(
                 .min_w_0()
                 .truncate()
                 .text_size(px(metrics.body_size()))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(MEDIUM_WEIGHT)
                 .text_color(color(InterfaceColorKey::Text))
                 .opacity(look.name_opacity)
                 .child(name)
@@ -328,7 +329,7 @@ pub(super) fn project_row_width(
     metrics: Metrics,
     width_of: TextWidth,
 ) -> f32 {
-    let name_face = TextFace::Interface(FontWeight::MEDIUM);
+    let name_face = TextFace::Interface(MEDIUM_WEIGHT);
     let mut parts = vec![
         CHEVRON_COLUMN_WIDTH,
         metrics.project_icon_slot(),

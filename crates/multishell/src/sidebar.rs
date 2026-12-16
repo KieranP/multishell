@@ -35,7 +35,7 @@ use uuid::Uuid;
 use crate::agents::{self, BoardLane};
 use crate::alerts::show_alert;
 use crate::app::log_error;
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MEDIUM_WEIGHT};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
@@ -186,7 +186,7 @@ impl Render for DraggedProjectPreview {
             .bg(color(InterfaceColorKey::Fill))
             .font_family(appearance.ui_font_family.clone())
             .text_size(px(appearance.metrics.body_size()))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(MEDIUM_WEIGHT)
             .text_color(color(InterfaceColorKey::Text))
             .child(self.name.clone())
     }

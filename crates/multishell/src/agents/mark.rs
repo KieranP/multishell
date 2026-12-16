@@ -5,8 +5,8 @@
 use gpui::{AnyElement, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px, svg};
 use multishell_core::shared::agents::{AgentMark, CUSTOM_ID, agent};
 
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::icons::{Icon, TERMINAL_ASPECT_RATIO};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::Theme;
 use crate::words::t;
 
@@ -64,7 +64,7 @@ impl<'a> PaneMark<'a> {
     }
 
     /// Its width as a share of its height.
-    pub(crate) fn aspect_ratio(self) -> f32 {
+    fn aspect_ratio(self) -> f32 {
         match self {
             PaneMark::Agent(_) | PaneMark::Action => 1.0,
             PaneMark::Shell => TERMINAL_ASPECT_RATIO,
@@ -94,15 +94,24 @@ pub(crate) fn lit_pane_mark(
     theme: &Theme,
 ) -> AnyElement {
     let glyph = |icon: Icon, light: Option<MarkLight>| {
-        svg()
-            .path(icon.path())
+        // The terminal is wider than its square, which names line up after.
+        div()
             .flex_none()
-            .w(px(size * mark.aspect_ratio()))
-            .h(px(size))
-            .text_color(plain)
-            .when_some(light, |glyph, light| {
-                glyph.group_hover(light.group, |it| it.text_color(light.color))
-            })
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                svg()
+                    .path(icon.path())
+                    .flex_none()
+                    .w(px(size * mark.aspect_ratio()))
+                    .h(px(size))
+                    .text_color(plain)
+                    .when_some(light, |glyph, light| {
+                        glyph.group_hover(light.group, |it| it.text_color(light.color))
+                    }),
+            )
             .into_any_element()
     };
     let agent_id = match mark {

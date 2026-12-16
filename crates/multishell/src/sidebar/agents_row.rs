@@ -1,9 +1,10 @@
 //! The row above Projects that brings up the Agents Dashboard, carrying its
 //! waiting, working and done counts.
 
-use gpui::{Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{Div, Role, SharedString, Stateful, div, prelude::*, px, svg};
 
 use crate::agents::BoardLane;
+use crate::appearance::MEDIUM_WEIGHT;
 use crate::components::state_dot::state_dot;
 use crate::icons::Icon;
 use crate::metrics::{
@@ -12,7 +13,7 @@ use crate::metrics::{
 };
 use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::text_width::{TextFace, TextWidth};
+use crate::text_width::{TextFace, TextWidth, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -28,7 +29,8 @@ pub(super) fn agents_row_width(
     metrics: Metrics,
     width_of: TextWidth,
 ) -> f32 {
-    let medium = TextFace::Interface(FontWeight::MEDIUM);
+    let medium = TextFace::Interface(MEDIUM_WEIGHT);
+    let digits = TextFace::InterfaceDigits(MEDIUM_WEIGHT);
     let dot = INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale();
     let mut parts = vec![
         metrics.pane_glyph_size(),
@@ -40,7 +42,7 @@ pub(super) fn agents_row_width(
             .iter()
             .filter(|(lane, _)| lane.header_state().is_some())
             .map(|(_, count)| {
-                dot + COUNT_DOT_GAP + width_of(&count.to_string(), medium, metrics.badge())
+                dot + COUNT_DOT_GAP + width_of(&count.to_string(), digits, metrics.badge())
             }),
     );
     let gaps = (parts.len() - 1) as f32 * SIDEBAR_GLYPH_GAP;
@@ -85,7 +87,8 @@ pub(super) fn agents_row(
                 .child(
                     div()
                         .text_size(px(metrics.badge()))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(MEDIUM_WEIGHT)
+                        .font_features(tabular_digits())
                         .text_color(color(InterfaceColorKey::TextSecondary))
                         .child(SharedString::from(count.to_string())),
                 ),
@@ -123,7 +126,7 @@ pub(super) fn agents_row(
                 .min_w_0()
                 .truncate()
                 .text_size(px(metrics.secondary()))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(MEDIUM_WEIGHT)
                 .text_color(name)
                 .child(SharedString::from(t!("label-agents-dashboard"))),
         )

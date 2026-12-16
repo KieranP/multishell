@@ -88,7 +88,8 @@ stop_app() {
     wait "$app_pid" 2> /dev/null || true
     app_pid=""
 }
-trap stop_app EXIT
+# The daemon outlives the app, holding the fixture's shells.
+trap 'stop_app; ms daemon stop >/dev/null 2>&1 || true' EXIT
 
 launch() {
     if ms info > /dev/null 2>&1; then
@@ -96,7 +97,7 @@ launch() {
         exit 1
     fi
     # Each launch starts from no app state, so light and dark see the same steps.
-    rm -rf "$state_dir"
+    rm -rf "$state_dir"*
     env -i HOME="$home" CFFIXED_USER_HOME="$home" SHELL="$home/bin/sh" HISTFILE= \
         PATH="$clean_path" LANG=en_US.UTF-8 TZ=UTC \
         "$app" -AppleLanguages '(en)' -AppleLocale en_US \

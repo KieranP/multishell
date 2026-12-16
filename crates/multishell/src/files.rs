@@ -53,9 +53,9 @@ pub(crate) use find_matches::LineMatch;
 pub(crate) use review::{HostsReviewCards, UncommentableLines, comment_on_lines};
 
 use crate::app::{OwnedShortcut, Shortcut, window_keys};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::text_field::{Copy, SelectAll};
 use crate::find::{self, OpenFind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::InterfaceColorKey;
 use crate::workspace_state::saved_workspace;
 

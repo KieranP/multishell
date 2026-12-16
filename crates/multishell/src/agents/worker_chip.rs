@@ -17,7 +17,7 @@ use super::elapsed::short_elapsed_since;
 use super::workers::{
     chip_count, chip_state, nested, occurrence_text, worker_count_text, worker_name, worker_state,
 };
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MEDIUM_WEIGHT, MONOSPACED_FAMILY};
 use crate::components::state_dot::state_dot;
 use crate::icons::Icon;
 use crate::metrics::{
@@ -25,7 +25,6 @@ use crate::metrics::{
 };
 use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 
@@ -186,7 +185,7 @@ impl Render for WorkerList {
                     div()
                         .flex_none()
                         .text_size(px(metrics.badge()))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(MEDIUM_WEIGHT)
                         .text_color(color(InterfaceColorKey::Text))
                         .child(SharedString::from(worker_name(worker))),
                 )
@@ -205,7 +204,7 @@ impl Render for WorkerList {
                         div()
                             .flex_none()
                             .text_size(px(metrics.small()))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(MEDIUM_WEIGHT)
                             .text_color(color(InterfaceColorKey::TextSecondary))
                             .child(SharedString::from(occurrences)),
                     )

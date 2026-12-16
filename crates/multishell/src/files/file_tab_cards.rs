@@ -13,15 +13,18 @@ use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
 use super::diff_rows::FileRows;
-use super::diff_view::{VERTICAL_INSET, row_height};
+use super::diff_view::{VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
+use super::file_tab_selection::{column_rows, numbering};
+use super::file_tab_view::measured_width;
 use super::review::{
     CARD_MARGIN, CARD_SIDE_MARGIN, CardKey, HostsReviewCards, PlacedCard, ReviewComposer, card,
     scroll_showing, take_keyboard_from_composer,
 };
 use super::row_gaps::RowGaps;
 use super::scroll_place::{offset_for_row, top_row};
+use super::text_selection::SelectedColumn;
 
 /// The cards as last laid out, and the gaps they opened.
 #[derive(Default)]
@@ -30,6 +33,8 @@ pub(super) struct ShownCards {
     pub(super) gaps: RowGaps,
     /// The list's width they were measured at, 0 before it has one.
     measured_width: f32,
+    /// Each column's gutter, which its cards stand clear of.
+    gutter_widths: Vec<f32>,
     /// To come into view once laid out.
     revealed: Option<CardKey>,
 }
@@ -92,17 +97,28 @@ impl FileTab {
         window: &mut Window,
         cx: &mut Context<FileTab>,
     ) {
-        let row_height = row_height(file_font(cx).1);
+        let (family, font_size) = file_font(cx);
+        let row_height = row_height(font_size);
         let width = f32::from(self.list.0.borrow().base_handle.bounds().size.width);
         let is_split = shows_split(rows, cx);
-        let card_width = card_width(width, if is_split { 2 } else { 1 });
+        let digit_width = measured_width(window, &family, font_size, "0");
+        let shown_columns = if is_split { 2 } else { 1 };
+        self.cards.gutter_widths = (0..shown_columns)
+            .map(|index| {
+                let column = SelectedColumn::at(index, is_split);
+                column_rows(rows, column).map_or(0.0, |drawn| {
+                    gutter_width(drawn, numbering(column), digit_width, row_height)
+                })
+            })
+            .collect();
         let placed = self.placed_cards(&self.path, rows, is_split, cx);
         self.cards.measured_width = width;
         // Cards measured with no width would open tall gaps, only for the width to undo them.
-        let measured: Vec<MeasuredCard> = if card_width > 0.0 {
+        let measured: Vec<MeasuredCard> = if width > 0.0 {
             placed
                 .into_iter()
                 .filter_map(|placed| {
+                    let (_, card_width) = self.cards.across(placed.column, width);
                     let card = card(self, placed.placement.card, cx)?;
                     let mut element = card.w(px(card_width)).into_any_element();
                     let room = size(
@@ -209,12 +225,6 @@ impl FileTab {
             let view = cx.entity();
             cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
         }
-        let column_count = match &self.shown {
-            Shown::Text(rows) if shows_split(rows, cx) => 2,
-            _ => 1,
-        };
-        let card_width = card_width(width, column_count);
-        let column_width = width / column_count as f32;
         let in_view = visible.start as f32 * row_height..visible.end as f32 * row_height;
         let cards: Vec<AnyElement> = self
             .cards
@@ -227,7 +237,7 @@ impl FileTab {
                 if !is_in_view && laid.card != CardKey::Composer {
                     return None;
                 }
-                let left = laid.column as f32 * column_width + CARD_SIDE_MARGIN;
+                let (left, card_width) = self.cards.across(laid.column, width);
                 let card = card(self, laid.card, cx)?.w(px(card_width));
                 Some(
                     div()
@@ -247,8 +257,15 @@ impl FileTab {
     }
 }
 
-fn card_width(width: f32, column_count: usize) -> f32 {
-    width / column_count.max(1) as f32 - 2.0 * CARD_SIDE_MARGIN
+impl ShownCards {
+    /// Where a card in `column` starts and how wide it is, in a list `width` wide.
+    fn across(&self, column: usize, width: f32) -> (f32, f32) {
+        let column_width = width / self.gutter_widths.len().max(1) as f32;
+        let gutter = self.gutter_widths.get(column).copied().unwrap_or_default();
+        let left = column as f32 * column_width + gutter + CARD_SIDE_MARGIN;
+        let card_width = column_width - gutter - 2.0 * CARD_SIDE_MARGIN;
+        (left, card_width.max(0.0))
+    }
 }
 
 /// Drawn by the list once it has scrolled, so a card moves with its row.

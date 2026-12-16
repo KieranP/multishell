@@ -12,12 +12,12 @@ use super::FilesPanel;
 use super::ci_failure_text::failure_text;
 use super::handoff_slot::HandoffSlots;
 use super::service_page::{PAGE_SIDE_INSET, page_note};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::screen_reader::{DisabledControl, ScreenReaderText, read_text};
 use crate::components::tooltip::WithTooltip;
 use crate::metrics::Metrics;
 use crate::services::{self, CiFailure, CiFailurePlace, ci_run_glyph, spoken_ci_status};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 

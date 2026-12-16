@@ -1,10 +1,10 @@
 //! Which pane of a split tab a card or row is: the split glyph and its number.
 
-use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, prelude::*, px, svg};
+use gpui::{AnyElement, Hsla, SharedString, div, prelude::*, px, svg};
 
+use crate::appearance::{MEDIUM_WEIGHT, MONOSPACED_FAMILY};
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
 use crate::metrics::Metrics;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 
 const POSITION_GAP: f32 = 2.0;
@@ -17,7 +17,7 @@ pub(crate) fn position_badge(number: usize, color: Hsla, metrics: Metrics) -> An
         .items_center()
         .gap(px(POSITION_GAP))
         .font_family(MONOSPACED_FAMILY)
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(MEDIUM_WEIGHT)
         .text_size(px(metrics.small()))
         .text_color(color)
         .child(

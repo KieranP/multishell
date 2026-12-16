@@ -39,9 +39,8 @@ done. What is open:
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
-- **18. Debug tools**: the switch, the sampler, the log of runs and most of the
-  helper's `debug` commands are in. Debug Info, the quick stats and `debug info`
-  are not.
+- **18. Debug tools**: Debug Info's tiles and charts are in. Its tables, the
+  quick stats, and `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.

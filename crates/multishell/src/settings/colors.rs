@@ -94,7 +94,7 @@ impl SettingsColors {
 
     pub(crate) fn search_text(&self) -> TextFieldColors {
         TextFieldColors {
-            placeholder: self.secondary_text,
+            placeholder: self.text,
             ..self.field_text()
         }
     }

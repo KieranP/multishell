@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{Font, FontFeatures, FontWeight, Hsla, SharedString, TextRun, Window, font, px};
 
-use crate::terminal::MONOSPACED_FAMILY;
+use crate::appearance::MONOSPACED_FAMILY;
 
 /// The face a measured line is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

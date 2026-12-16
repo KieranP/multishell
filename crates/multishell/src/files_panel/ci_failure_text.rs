@@ -7,10 +7,10 @@ use gpui::{
 use multishell_daemon::CiFailureExcerpt;
 
 use super::service_page::PAGE_SIDE_INSET;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::screen_reader::read_text;
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::metrics::Metrics;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 

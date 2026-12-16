@@ -13,6 +13,7 @@ use crate::agents::{
     PaneMark, chip_width, pane_mark, position_badge, position_badge_width, short_elapsed_since,
     worker_chip,
 };
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::metrics::{
@@ -20,7 +21,6 @@ use crate::metrics::{
 };
 use crate::spoken::{self, SpokenPane, state_name};
 use crate::tabs::{PaneRow, dot_color_key, dot_kind};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
@@ -88,7 +88,7 @@ impl PaneRowParts {
         metrics: Metrics,
         width_of: TextWidth,
     ) -> PaneRowParts {
-        let mark = metrics.pane_glyph_size() * mark_of_row(row).aspect_ratio();
+        let mark = metrics.pane_glyph_size();
         let number = row.number.map_or(0.0, |number| {
             position_badge_width(number, metrics, width_of) + SIDEBAR_GLYPH_GAP
         });

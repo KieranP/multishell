@@ -19,6 +19,7 @@ use super::service_page::{
 };
 use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::agents::redraw_every;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::handoff::choices::SendableItem;
@@ -26,7 +27,6 @@ use crate::handoff::worktree_choices::{choices_of, to_send_text};
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{self, CiPage, ci_run_glyph};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;

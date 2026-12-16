@@ -8,14 +8,14 @@ use gpui::{
 
 use super::colors::SettingsColors;
 use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE, SMALL_TEXT_SIZE};
-use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
+use crate::appearance::MONOSPACED_FAMILY;
+use crate::components::knob_toggle::{KnobToggleColors, SwitchFace, knob_switch};
 use crate::components::popover::Popover;
 use crate::components::screen_reader::{DisabledControl, read_text};
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::words::t;
 
 pub(crate) const CONTROL_RADIUS: f32 = 6.0;
@@ -25,14 +25,19 @@ pub(super) const CONTROL_LINE_HEIGHT: f32 = 15.0;
 pub(crate) const GLYPH_BUTTON_SIDE: f32 = 20.0;
 const DISABLED_OPACITY: f32 = 0.45;
 const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
-const POP_UP_CHEVRON_SIZE: f32 = 9.0;
+const POP_UP_CHEVRON_SIZE: f32 = 12.0;
 const POP_UP_LEADING_INSET: f32 = 9.0;
 const POP_UP_TRAILING_INSET: f32 = 8.0;
 const BUTTON_SIDE_INSET: f32 = 10.0;
-const INFO_GLYPH_SIZE: f32 = 13.0;
+const INFO_GLYPH_SIZE: f32 = 14.5;
 pub(super) const SYMBOL_GLYPH_SIZE: f32 = 13.0;
-/// AppKit's small switch.
-const SWITCH_SIZE: (f32, f32) = (32.0, 18.0);
+/// AppKit's small switch, as macOS 26 draws it.
+const SWITCH_FACE: SwitchFace = SwitchFace {
+    track_width: 43.0,
+    track_height: 20.0,
+    knob_width: 24.0,
+    knob_inset: 2.5,
+};
 const FIELD_HEIGHT: f32 = 24.0;
 /// AppKit's line for 13 pt text.
 const ROW_LINE_HEIGHT: f32 = 16.0;
@@ -178,7 +183,7 @@ pub(crate) fn switch(
         track_off: colors.switch_off,
         knob: gpui::white(),
     };
-    knob_switch(id, label, is_on, SWITCH_SIZE, track_colors)
+    knob_switch(id, label, is_on, SWITCH_FACE, track_colors)
         .flex_none()
         .when(!is_enabled, |switch| {
             switch.opacity(DISABLED_OPACITY).reads_as_disabled()
@@ -228,7 +233,7 @@ pub(crate) fn symbol_button(
     help: impl Into<SharedString>,
     colors: SettingsColors,
 ) -> Stateful<Div> {
-    colored_symbol_button(id, icon, help, colors.text)
+    colored_symbol_button(id, icon, help, colors.secondary_text)
 }
 
 pub(super) fn colored_symbol_button(

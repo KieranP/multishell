@@ -16,6 +16,7 @@ use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
 use crate::components::line_counts::{line_counts, line_counts_width};
+use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::panel_footer::{panel_footer, truncated_footer_text};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{Scrollable, scroll_bar};
@@ -347,9 +348,8 @@ fn file_row(
                 .flex_shrink_1()
                 .min_w_0()
                 .overflow_hidden()
-                .text_ellipsis_middle()
                 .text_color(name_color)
-                .child(SharedString::from(row.name.clone())),
+                .child(middle_cut_text(row.name.clone())),
         )
         .children(row.parent_folder.clone().map(|folder| {
             div()

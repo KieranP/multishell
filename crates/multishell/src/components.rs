@@ -18,6 +18,7 @@ pub(crate) mod glyph_tabs;
 pub(crate) mod grouped_form;
 pub(crate) mod knob_toggle;
 pub(crate) mod line_counts;
+pub(crate) mod middle_cut_text;
 pub(crate) mod panel_footer;
 pub(crate) mod placeholder;
 pub(crate) mod pop_up_button;

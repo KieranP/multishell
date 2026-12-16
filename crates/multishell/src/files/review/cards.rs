@@ -9,17 +9,16 @@ use multishell_core::model::review_comment::ReviewComment;
 
 use super::composer::{HostsReviewCards, ReviewComposer};
 use super::placement::CardKey;
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MONOSPACED_FAMILY};
 use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::text_field::TextFieldColors;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
+use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, TEXT_LINE_HEIGHT};
 use crate::review_comments::chip::{ReviewChip, chip_pill, remove_title};
 use crate::review_comments::line_label::line_label;
 use crate::review_comments::{comments_in, selected_comment};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -31,7 +30,6 @@ const CARD_CORNER_RADIUS: f32 = 8.0;
 const CARD_SIDE_PADDING: f32 = 14.0;
 const CARD_PADDING: f32 = 10.0;
 const CARD_SPACING: f32 = 8.0;
-const LINE_HEIGHT: f32 = 1.35;
 const BORDER_WIDTH: f32 = 1.0;
 const SELECTED_BORDER_WIDTH: f32 = 2.0;
 /// The composer's field, which scrolls past these lines.
@@ -124,7 +122,7 @@ pub(crate) fn card<V: HostsReviewCards>(
             .border_color(border)
             .bg(colors.fill)
             .font_family(font_family)
-            .line_height(relative(LINE_HEIGHT))
+            .line_height(relative(TEXT_LINE_HEIGHT))
             .whitespace_normal(),
     )
 }
@@ -221,7 +219,7 @@ fn comment_content<V: HostsReviewCards>(
 /// The lines, then the state. One that does not fit wraps under the row's one
 /// line, out of sight: a narrow card drops its chip, then its lines.
 fn card_heading(lines: String, chip: Div, colors: CardColors, metrics: Metrics) -> Div {
-    let row_height = (metrics.caption() * LINE_HEIGHT).ceil() + 2.0;
+    let row_height = (metrics.caption() * TEXT_LINE_HEIGHT).ceil() + 2.0;
     let part = || {
         div()
             .flex_none()

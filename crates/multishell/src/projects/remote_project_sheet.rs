@@ -9,6 +9,7 @@ use gpui::{
 
 use super::ProjectNotAdded;
 use crate::alerts::show_alert;
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::screen_reader::DisabledControl;
 use crate::components::sheet::{
@@ -16,7 +17,6 @@ use crate::components::sheet::{
     sheet_field_colors, sheet_frame, sheet_rows, sheet_theme,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 

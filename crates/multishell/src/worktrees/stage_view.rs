@@ -7,13 +7,13 @@ use std::path::Path;
 use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px, svg};
 
 use super::stages::{self, Stage, StageFailure, WorktreeStage};
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::placeholder::placeholder;
 use crate::components::progress_spinner::progress_spinner;
 use crate::components::system_button::{SystemButtonStyle, system_button};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 

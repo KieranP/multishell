@@ -13,7 +13,8 @@ use super::file_rows::{row_glyph, with_scroll_bar};
 use super::pane_toggle::PanelPage;
 use super::row_menu::RowMenuTarget;
 use super::{FileOpening, FilesPanel, FilesPanelEvent};
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, MONOSPACED_FAMILY};
+use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::screen_reader::undrawn_button;
 use crate::components::tooltip::WithTooltip;
 use crate::files::shown_scope;
@@ -26,7 +27,6 @@ use crate::review_comments::review_groups::{
 };
 use crate::review_comments::{clear_sent_comments, comments_in, remove_comment, selected_comment};
 use crate::spoken;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -203,10 +203,9 @@ fn file_row(
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
-                .text_ellipsis_middle()
                 .text_size(px(metrics.secondary()))
                 .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(name.to_owned())),
+                .child(middle_cut_text(name.to_owned())),
         )
         .children(count.map(|count| {
             div()

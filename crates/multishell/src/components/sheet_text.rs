@@ -3,10 +3,10 @@
 
 use gpui::{Context, Div, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px};
 
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::sheet::NOTE_SIZE;
 use crate::metrics::HAIRLINE_THICKNESS;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 

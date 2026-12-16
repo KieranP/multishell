@@ -2,8 +2,8 @@
 
 use gpui::{Div, SharedString, div, prelude::*, px};
 
+use crate::appearance::MONOSPACED_FAMILY;
 use crate::git_state::line_count_words;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 

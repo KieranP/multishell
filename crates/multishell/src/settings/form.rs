@@ -60,8 +60,16 @@ pub(crate) fn card_face(radius: f32, colors: SettingsColors) -> Div {
     div()
         .bg(colors.card)
         .rounded(px(radius))
-        .border(px(HAIRLINE_THICKNESS))
-        .border_color(colors.rule)
+        .relative()
+        // Over the card, as a border of its own would stand the rows off it.
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(radius))
+                .border(px(HAIRLINE_THICKNESS))
+                .border_color(colors.rule),
+        )
 }
 
 /// A titled card of rows, ruled between them. A caption opening the card is a row itself.
