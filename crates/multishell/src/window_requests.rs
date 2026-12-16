@@ -253,6 +253,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::SetDebugInfo { shown } => debug_requests::show_info(shown, cx),
         ControlRequest::DebugSamples { last } => debug_requests::samples(last, cx),
+        ControlRequest::DebugSummary { last } => debug_requests::summary(last, cx),
         ControlRequest::DebugMemory {} => debug_requests::memory(cx),
         ControlRequest::DebugGitRuns { last } => debug_requests::runs(last, cx),
         ControlRequest::DebugLog { seconds } => debug_requests::log(seconds),

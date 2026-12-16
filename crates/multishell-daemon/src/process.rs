@@ -17,7 +17,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::inherited_shell_state::inherited_shell_state;
 use crate::protocol::SessionExit;
-use crate::resource_usage::exit_usage;
+use crate::resource_usage::ExitWatch;
 use crate::work_recording::{RunUnderWay, begin_run};
 
 /// zsh has been macOS's shell for new accounts since Catalina.
@@ -377,23 +377,27 @@ async fn read_into(mut reader: impl AsyncRead + Unpin, mut take: impl FnMut(&[u8
 
 /// Resolves once the program has exited, with how it ended, reaping it.
 pub(crate) async fn wait_for_exit(mut child: Child) -> io::Result<SessionExit> {
-    if let Some(run) = &mut child.run
-        && let Ok(()) = until_exited_unreaped(child.pid).await
-    {
-        run.exit_usage = exit_usage(child.pid);
+    if let Some(run) = &mut child.run {
+        let mut watch = ExitWatch::new(child.pid);
+        if let Ok(()) = until_exited_unreaped(child.pid, &mut watch).await {
+            run.exit_usage = watch.usage();
+        }
     }
     Ok(session_exit(child.handle.wait().await?))
 }
 
 /// The kernel forgets what a program used once it is reaped, which tokio does
 /// as it answers a wait. Most runs end between two looks at the process table.
-async fn until_exited_unreaped(pid: i32) -> io::Result<()> {
+async fn until_exited_unreaped(pid: i32, watch: &mut ExitWatch) -> io::Result<()> {
     let pid = process_id(pid).ok_or(io::ErrorKind::InvalidInput)?;
     let looking = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     // Listened for before the first look, or an exit between the two is missed.
     let mut child_exits = signal(SignalKind::child())?;
     while waitid(WaitId::Pid(pid), looking)?.is_none() {
-        child_exits.recv().await;
+        tokio::select! {
+            _ = child_exits.recv() => {}
+            () = watch.look_while_it_runs() => {}
+        }
     }
     Ok(())
 }

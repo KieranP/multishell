@@ -9,10 +9,21 @@ use std::time::SystemTime;
 
 const LINES_KEPT: usize = 1_000;
 
-static LINES: Mutex<VecDeque<LoggedLine>> = Mutex::new(VecDeque::new());
+static KEPT: Mutex<KeptLines> = Mutex::new(KeptLines {
+    lines: VecDeque::new(),
+    next_sequence: 0,
+});
+
+struct KeptLines {
+    lines: VecDeque<LoggedLine>,
+    next_sequence: u64,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoggedLine {
+    /// Counts up from the first of the run, so one who follows the log can tell
+    /// a new line from one that says the same.
+    pub sequence: u64,
     pub at: SystemTime,
     pub text: String,
 }
@@ -22,21 +33,28 @@ pub fn log_error(doing: &str, error: &dyn Display) {
     let text = format!("{doing}: {error}");
     eprintln!("multishell: {text}");
     let at = SystemTime::now();
-    let mut lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
-    keep(&mut lines, LoggedLine { at, text });
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.add(at, text);
 }
 
-fn keep(lines: &mut VecDeque<LoggedLine>, line: LoggedLine) {
-    if lines.len() == LINES_KEPT {
-        lines.pop_front();
+impl KeptLines {
+    fn add(&mut self, at: SystemTime, text: String) {
+        if self.lines.len() == LINES_KEPT {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(LoggedLine {
+            sequence: self.next_sequence,
+            at,
+            text,
+        });
+        self.next_sequence += 1;
     }
-    lines.push_back(line);
 }
 
 /// Those still kept, oldest first.
 pub fn lines_logged_since(since: SystemTime) -> Vec<LoggedLine> {
-    let lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
-    lines
+    let kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.lines
         .iter()
         .filter(|line| line.at >= since)
         .cloned()
@@ -64,17 +82,15 @@ mod tests {
 
     #[test]
     fn the_oldest_lines_make_room_for_the_newest() {
-        let mut lines = VecDeque::new();
+        let mut kept = KeptLines {
+            lines: VecDeque::new(),
+            next_sequence: 0,
+        };
         for number in 0..=LINES_KEPT {
-            keep(
-                &mut lines,
-                LoggedLine {
-                    at: SystemTime::UNIX_EPOCH,
-                    text: number.to_string(),
-                },
-            );
+            kept.add(SystemTime::UNIX_EPOCH, number.to_string());
         }
-        assert_eq!(lines.len(), LINES_KEPT);
-        assert_eq!(lines[0].text, "1");
+        assert_eq!(kept.lines.len(), LINES_KEPT);
+        assert_eq!(kept.lines[0].text, "1");
+        assert_eq!(kept.lines[0].sequence, 1);
     }
 }

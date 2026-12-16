@@ -32,6 +32,8 @@ pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
 #[cfg(target_os = "macos")]
+mod signpost;
+#[cfg(target_os = "macos")]
 mod standard_about_panel;
 mod text_editor;
 mod title_bar_double_click;
@@ -124,6 +126,14 @@ fn separator_of_locale(locale: &str) -> &'static str {
         }
         _ => ",",
     }
+}
+
+/// On the profiler's timeline, where the system has one: Instruments on macOS.
+pub(crate) fn signpost(name: &str) {
+    #[cfg(target_os = "macos")]
+    signpost::mark_point_of_interest(name);
+    #[cfg(not(target_os = "macos"))]
+    let _ = name;
 }
 
 /// How long after a click another makes it a double one, which macOS lets the

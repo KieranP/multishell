@@ -58,6 +58,13 @@ usage: multishell debug samples [--last N]
     Print the newest N samples, 1 by default, oldest first, as JSON:
     durations in milliseconds, memory in bytes, and nothing for a figure
     the system does not give. Needs the debug tools on.
+usage: multishell debug samples --follow [--last N] [--count N]
+    Print each sample as it lands, one JSON object a line, after the last
+    N; stop after --count of them, or at an interrupt.
+usage: multishell debug samples --summary [--last N]
+    Sum up the newest N samples, 60 by default: each reading's least,
+    mean and most, and the CLI runs, reports, saves, file events and
+    marks in them.
 usage: multishell debug memory
     Print what holds the app's memory as JSON, in bytes: the app in
     parts, each tab with a live shell, and what else the app started.
@@ -69,12 +76,14 @@ usage: multishell debug git [--last N]
     tools on.
 usage: multishell debug mark NAME
     Put NAME into the next sample's marks, to line an action up with the
-    readings around it, and print that sample's number. With the debug
-    tools off it goes nowhere, its sample null.
-usage: multishell debug log [--since SPAN] [--plain]
+    readings around it, and print that sample's number; on macOS also into
+    Instruments' Points of Interest. With the debug tools off it goes to
+    Instruments alone, its sample null.
+usage: multishell debug log [--since SPAN] [--follow] [--plain]
     Print what the running app logged in the last SPAN, such as 30s, 5m,
-    2h or 1d, 5m by default: one JSON object a line, or with --plain the
-    time and the text. It keeps the newest 1,000 lines.
+    2h or 1d, 5m by default, or follow it as it comes: one JSON object a
+    line, or with --plain the time and the text. It keeps the newest
+    1,000 lines.
 usage: multishell debug notifications
     Print the Dock badge and the banners posted this run, oldest first,
     each with the pane it is about and whether it is still up.

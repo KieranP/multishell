@@ -20,6 +20,7 @@ use linux as sys;
 pub(crate) use linux::ProcessStat;
 #[cfg(target_os = "macos")]
 use macos as sys;
+pub(crate) use sys::ExitWatch;
 
 /// Run by these, a process is known by its script: every Node agent is `node`.
 /// A framework Python, Homebrew's and Apple's, runs as `Python`.
@@ -105,13 +106,8 @@ pub struct ResourceReading {
 pub struct ExitUsage {
     pub pid: i32,
     pub cpu_time: Duration,
-    /// `None` on Linux, which drops it as the program exits.
+    /// `None` on Linux of a run too short to be looked at.
     pub peak_footprint: Option<u64>,
-}
-
-/// Of a child that has exited and is not reaped yet.
-pub(crate) fn exit_usage(pid: i32) -> Option<ExitUsage> {
-    sys::exit_usage(pid)
 }
 
 /// Takes milliseconds, so off the main thread.

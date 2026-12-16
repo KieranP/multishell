@@ -1,44 +1,80 @@
 //! `debug log`: what the running app logged of itself, which it keeps since it
 //! started, so no system log tool is asked and Linux has it too.
 
+use std::time::Duration;
+
 use multishell_daemon::control::ControlRequest;
 use serde_json::Value;
 
 use super::DEBUG;
-use super::debug::not_in_this_build;
+use super::following::{Following, follow, number_after, print_lines, records};
 use crate::Environment;
 use crate::command_options::CommandOptions;
-use crate::control::output;
-use crate::usage_error::{Failure, Outcome, UsageError};
+use crate::usage_error::{Outcome, UsageError};
 
 const DEFAULT_SPAN: &str = "5m";
+/// Longer than any app runs, for the number of its newest line.
+const WHOLE_RUN: u64 = u32::MAX as u64;
 
 pub(super) fn run_log(arguments: &[String], environment: &Environment) -> Outcome {
-    let LogOrder { seconds, is_plain } = log_order(arguments)?;
-    let told = output(&ControlRequest::DebugLog { seconds }, environment)?.unwrap_or_default();
-    let lines: Vec<Value> =
-        serde_json::from_str(&told).map_err(|error| Failure::Said(error.to_string()))?;
-    for line in &lines {
-        println!("{}", printed(line, is_plain));
-    }
+    let LogOrder { span, is_plain } = log_order(arguments)?;
+    let line_of = |line: &Value| printed(line, is_plain);
+    let LogSpan::Past(seconds) = span else {
+        let kept = records(
+            &ControlRequest::DebugLog { seconds: WHOLE_RUN },
+            environment,
+        )?;
+        let following = Following {
+            next: number_after(&kept),
+            stop_after: None,
+            look_back: &lines_logged_in,
+            line_of: &line_of,
+        };
+        return follow(following, environment);
+    };
+    let past = records(&ControlRequest::DebugLog { seconds }, environment)?;
+    print_lines(past.iter().map(|record| line_of(&record.value)))?;
     Ok(0)
+}
+
+/// With room for the app's answer to the last look and this one's way there.
+fn lines_logged_in(span: Duration) -> ControlRequest {
+    ControlRequest::DebugLog {
+        seconds: span.as_secs().saturating_add(2),
+    }
 }
 
 #[derive(Debug, PartialEq)]
 struct LogOrder {
-    seconds: u64,
+    span: LogSpan,
     is_plain: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum LogSpan {
+    /// In seconds.
+    Past(u64),
+    FromNow,
+}
+
 fn log_order(arguments: &[String]) -> Result<LogOrder, UsageError> {
-    if arguments.iter().any(|word| word == "--follow") {
-        return Err(not_in_this_build("log --follow"));
+    let options = CommandOptions::parse(arguments, &["since"], &["follow", "plain"], DEBUG)?;
+    let is_following = options.has("follow");
+    let since = options.get("since");
+    if is_following && since.is_some() {
+        return Err(UsageError::new(
+            "--since is for a past span; --follow reads from now",
+            DEBUG,
+        ));
     }
-    let options = CommandOptions::parse(arguments, &["since"], &["plain"], DEBUG)?;
-    let seconds = seconds_in(options.get("since").unwrap_or(DEFAULT_SPAN))
+    let seconds = seconds_in(since.unwrap_or(DEFAULT_SPAN))
         .ok_or_else(|| UsageError::new("--since takes a span such as 30s, 5m, 2h or 1d", DEBUG))?;
     Ok(LogOrder {
-        seconds,
+        span: if is_following {
+            LogSpan::FromNow
+        } else {
+            LogSpan::Past(seconds)
+        },
         is_plain: options.has("plain"),
     })
 }
@@ -80,11 +116,11 @@ mod tests {
 
     #[test]
     fn a_log_covers_five_minutes_unless_told_a_span_in_seconds_to_days() {
-        let seconds = |line: &str| order(line).unwrap().seconds;
-        assert_eq!(seconds(""), 300);
-        assert_eq!(seconds("--since 30s"), 30);
-        assert_eq!(seconds("--since 2h --plain"), 7_200);
-        assert_eq!(seconds("--since 1d"), 86_400);
+        let span = |line: &str| order(line).unwrap().span;
+        assert_eq!(span(""), LogSpan::Past(300));
+        assert_eq!(span("--since 30s"), LogSpan::Past(30));
+        assert_eq!(span("--since 2h --plain"), LogSpan::Past(7_200));
+        assert_eq!(span("--since 1d"), LogSpan::Past(86_400));
         for span in [
             "5",
             "m",
@@ -96,6 +132,21 @@ mod tests {
         ] {
             assert!(order(&format!("--since={span}")).is_err(), "{span}");
         }
+    }
+
+    #[test]
+    fn following_reads_from_now_so_it_takes_no_span() {
+        assert_eq!(
+            order("--follow --plain"),
+            Ok(LogOrder {
+                span: LogSpan::FromNow,
+                is_plain: true,
+            })
+        );
+        assert_eq!(
+            order("--follow --since 5m").unwrap_err().message,
+            "--since is for a past span; --follow reads from now"
+        );
     }
 
     #[test]
