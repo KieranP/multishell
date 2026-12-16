@@ -24,14 +24,14 @@ use crate::shared_settings::{
 };
 use crate::workspace_state::{change, saved_workspace, set_store_for_test};
 
-struct Scratch {
+pub(super) struct Scratch {
     _folder: tempfile::TempDir,
     root: PathBuf,
-    repository: PathBuf,
-    cx: TestAppContext,
+    pub(super) repository: PathBuf,
+    pub(super) cx: TestAppContext,
 }
 
-fn git(directory: &Path, arguments: &[&str]) {
+pub(super) fn git(directory: &Path, arguments: &[&str]) {
     let output = Command::new("git")
         .current_dir(directory)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -42,7 +42,7 @@ fn git(directory: &Path, arguments: &[&str]) {
     assert!(output.status.success(), "{output:?}");
 }
 
-fn scratch() -> Scratch {
+pub(super) fn scratch() -> Scratch {
     let folder = scratch_dir("shared-in-use");
     let root = physical_path(folder.path()).unwrap();
     let repository = root.join("repo");
@@ -102,7 +102,7 @@ impl Scratch {
         });
     }
 
-    fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
+    pub(super) fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
         let mut answer = None;
         let (sent, received) = std::sync::mpsc::channel();
         self.cx
@@ -174,7 +174,7 @@ impl Scratch {
     }
 
     /// Made, and its setup over or failed.
-    fn create(&mut self, branch: &str) -> PathBuf {
+    pub(super) fn create(&mut self, branch: &str) -> PathBuf {
         let order = self.order(branch);
         let creating = self
             .cx
@@ -186,7 +186,7 @@ impl Scratch {
         made
     }
 
-    fn remove(&mut self, worktree: &Path) -> Result<(), RemovalFailure> {
+    pub(super) fn remove(&mut self, worktree: &Path) -> Result<(), RemovalFailure> {
         let order = RemovalOrder {
             worktree: worktree.to_path_buf(),
             deletes_branch: None,

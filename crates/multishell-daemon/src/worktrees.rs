@@ -22,8 +22,8 @@ pub(crate) use file_lists::place_files;
 pub use file_lists::{FilePlacement, FilePlacing, FilesNotPlaced, PathNotPlaced, PlacingFailure};
 pub use hook_script::{HookFailure, HookRun};
 pub(crate) use hook_script::{hook_shell, run_hook};
-pub use removal::WorktreeRemoval;
 pub(crate) use removal::remove_worktree;
+pub use removal::{RemovalRefusal, WorktreeRemoval};
 
 /// What the removal dialog warns of; `None` where git could not say.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

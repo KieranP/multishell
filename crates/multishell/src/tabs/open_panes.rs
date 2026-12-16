@@ -13,9 +13,9 @@ use multishell_daemon::{SessionState, SessionSummary};
 
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
+use crate::alert_words::AlertWords;
 use crate::terminal::{ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
-use crate::words::t;
 use crate::workspace::alert_until_answered;
 use crate::workspace_state::{change, change_if_changed};
 use crate::worktrees;
@@ -148,8 +148,8 @@ impl OpenPanes {
             let command = agent_command.or(command);
             let pane = cx.new(|cx| TerminalPane::new(id.uuid(), home, command, agent, window, cx));
             let events = cx.subscribe(&pane, move |panes, pane, event, cx| match event {
-                TerminalPaneEvent::CouldNotStart(reason) => {
-                    panes.alert_not_started(reason, cx);
+                TerminalPaneEvent::CouldNotStart(words) => {
+                    panes.alert_not_started(words, cx);
                     change(cx, |store| store.close_session(id));
                 }
                 TerminalPaneEvent::Exited => {
@@ -185,15 +185,11 @@ impl OpenPanes {
         }
     }
 
-    fn alert_not_started(&mut self, reason: &str, cx: &mut Context<OpenPanes>) {
+    fn alert_not_started(&mut self, words: &AlertWords, cx: &mut Context<OpenPanes>) {
         if self.start_alert.is_some() {
             return;
         }
-        let answered = alert_until_answered(
-            &t!("error-something-went-wrong"),
-            &t!("error-terminal-not-started-message", reason = reason),
-            cx,
-        );
+        let answered = alert_until_answered(&words.title, &words.message, cx);
         self.start_alert = answered.map(|answered| {
             cx.spawn(async move |panes, cx| {
                 answered.await;

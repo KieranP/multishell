@@ -17,6 +17,7 @@ use multishell_daemon::{
 use tempfile::TempDir;
 
 use super::*;
+use crate::alert_words::terminal_not_started;
 use crate::appearance::ui_font_family;
 use crate::editor_detection::{EditorDetection, set_known_editors_for_test};
 use crate::editor_launch::{
@@ -68,6 +69,11 @@ fn store_with_a_project_on(host: Option<&str>) -> (TempDir, WorkspaceStore) {
 
 pub(crate) fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandle<Workspace>) {
     let mut cx = TestAppContext::single();
+    let window = open_window_over(store, &mut cx);
+    (cx, window)
+}
+
+fn open_window_over(store: WorkspaceStore, cx: &mut TestAppContext) -> WindowHandle<Workspace> {
     let terminal_home = tempfile::tempdir().unwrap();
     cx.update(|cx| {
         crate::workspace_state::set_store_for_test(store, cx);
@@ -78,8 +84,7 @@ pub(crate) fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandl
             ui_font_family: ui_font_family(cx),
         });
     });
-    let window = cx.add_window(Workspace::new);
-    (cx, window)
+    cx.add_window(Workspace::new)
 }
 
 #[test]
@@ -1848,6 +1853,66 @@ fn a_clicked_file_opens_in_the_editor_at_its_place_from_the_panes_worktree_where
 }
 
 #[test]
+fn alerts_raised_before_the_window_opens_are_shown_one_after_another() {
+    let (_folder, store) = store_with_one_project();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        alert_in_main_window("first", "a", cx);
+        alert_in_main_window("second", "b", cx);
+    });
+    open_window_over(store, &mut cx);
+    cx.update(show_alerts_before_window);
+    cx.run_until_parked();
+
+    let mut titles = Vec::new();
+    while let Some((title, _)) = cx.pending_prompt() {
+        titles.push(title);
+        cx.simulate_prompt_answer("OK");
+        cx.run_until_parked();
+    }
+
+    assert_eq!(titles, ["first", "second"]);
+}
+
+#[test]
+fn an_alert_from_a_handler_that_holds_the_window_is_shown() {
+    let (_folder, store) = store_with_one_project();
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |_, _, cx| {
+            crate::agent_launch::open_preferred_agent_tab(Path::new(FEATURE), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let (title, _) = cx.pending_prompt().unwrap();
+    assert_eq!(title, "No agent chosen");
+}
+
+#[test]
+fn a_copy_beside_the_running_one_starts_no_shell_for_its_saved_tabs() {
+    let (_folder, mut store) = store_with_one_project();
+    let worktree = Path::new(REPOSITORY);
+    let tab = store.open_tab(worktree, None, None).unwrap();
+    let session = tab.focused_session_id;
+    store.select_worktree(Some(worktree));
+    let mut cx = TestAppContext::single();
+    cx.update(crate::workspace_state::yield_to_running_copy);
+
+    let window = open_window_over(store, &mut cx);
+    cx.run_until_parked();
+
+    let pane = window
+        .update(&mut cx, |workspace, _, cx| {
+            workspace.panes().read(cx).pane(session).cloned()
+        })
+        .unwrap();
+    assert!(pane.is_none());
+    let left = cx.update(|cx| saved_workspace(cx).unwrap().sessions.len());
+    assert_eq!(left, 1);
+}
+
+#[test]
 fn panes_that_cannot_start_close_and_the_first_one_says_why() {
     let (_folder, mut store) = store_with_one_project();
     let worktree = Path::new(REPOSITORY);
@@ -1868,7 +1933,7 @@ fn panes_that_cannot_start_close_and_the_first_one_says_why() {
                 workspace.panes().read(cx).pane(session).unwrap().clone()
             })
             .unwrap();
-        let event = TerminalPaneEvent::CouldNotStart(reason.to_owned());
+        let event = TerminalPaneEvent::CouldNotStart(terminal_not_started(reason));
         pane.update(cx, |_, cx| cx.emit(event));
     };
 

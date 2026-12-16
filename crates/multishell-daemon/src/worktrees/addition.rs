@@ -358,6 +358,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_add_in_a_repository_with_no_commits_is_refused_over_head() {
+        let scratch = tempfile::tempdir().unwrap();
+        let top = scratch.path().canonicalize().unwrap().join("empty");
+        std::fs::create_dir(&top).unwrap();
+        git_in(&top, &["init", "-q"]);
+        let folder = scratch.path().canonicalize().unwrap().join("feat");
+
+        let refusal = add(&git_for_tests(), &addition(&top, &folder, "feat"))
+            .await
+            .unwrap_err();
+
+        assert!(refusal.0.contains("invalid reference: HEAD"), "{refusal}");
+    }
+
+    #[tokio::test]
     async fn a_branch_that_exists_is_refused_and_kept() {
         let (scratch, top) = repository();
         git_in(&top, &["branch", "taken"]);

@@ -26,7 +26,8 @@ use crate::git::{
 };
 use crate::protocol::{Event, Frame};
 use change_routing::ChangeTargets;
-use folder_watcher::{FolderWatcher, WatcherBatch, reported_paths};
+use folder_watcher::reported_paths;
+pub use folder_watcher::{FolderWatcher, WatcherBatch};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
 pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};

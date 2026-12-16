@@ -1514,7 +1514,7 @@ fn export(project: &ProjectId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let outcome = match client {
                 Some(client) => shared_settings::export(project, client, cx).await,
-                None => Err(t!("error-host-not-connected")),
+                None => Err(t!("error-export-host-not-connected")),
             };
             let Err(problem) = outcome else {
                 return;

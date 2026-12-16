@@ -44,7 +44,7 @@ mac-usernotifications = { version = "0.3", default-features = false }
 # The Dock icon's badge, Reduce Motion and number grouping, none of which GPUI reads.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSResponder", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSLocale", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSLocale", "NSString", "NSURL"] }
 
 # Without a display backend, gpui_platform_linux runs headless and opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]

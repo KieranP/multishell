@@ -42,7 +42,7 @@ pub use auto_rename::{RenameFailure, RenameOutcome, RenameRun};
 pub use client::{
     Attachment, Client, ClientError, SessionUpdate, WindowRequest, WorktreeStateEvent,
 };
-pub use connection::connect_in_process;
+pub use connection::{InProcessDaemon, connect_in_process, start_in_process};
 pub use daemon::DaemonSetup;
 pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
@@ -58,8 +58,8 @@ pub use git::{
     is_valid_branch_name,
 };
 pub use git_watch::{
-    DefaultBranchName, GitStateEvent, GitWatchOrder, SharedSettingsReading, WatchedProject,
-    WatchedWorktree,
+    DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,
+    WatchedProject, WatchedWorktree, WatcherBatch,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use protocol::{

@@ -37,7 +37,7 @@ use crate::notifications::SHORTEST_NOTIFIED_SECONDS;
 use crate::notifications::permission::{
     ask_permission_if_turned_on, known_permission, permission_caption,
 };
-use crate::theme::every_theme;
+use crate::theme::{every_theme, open_themes_folder, reload_user_themes, theme_or_default};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::display_name;
@@ -1290,7 +1290,7 @@ fn appearance(
     colors: SettingsColors,
     cx: &mut Context<SettingsView>,
 ) -> Vec<AnyElement> {
-    let themes = every_theme();
+    let themes = every_theme(cx);
     let chosen = workspace.appearance.theme_id.clone();
     let options: Vec<(String, String)> = themes
         .iter()
@@ -1301,7 +1301,7 @@ fn appearance(
         options,
         &chosen,
         Rc::new(|id: String, cx: &mut App| {
-            crate::window_requests::apply_theme(crate::theme::theme_or_default(&id), cx);
+            crate::window_requests::apply_theme(theme_or_default(&id, cx), cx);
         }),
         colors,
         cx,
@@ -1324,7 +1324,6 @@ fn appearance(
         ],
         colors,
     );
-    let themes_folder = crate::app::state_paths().map(|it| it.directory().join("themes"));
     let open_folder = text_button(
         "appearance-open-folder",
         t!("appearance-open-folder"),
@@ -1332,20 +1331,21 @@ fn appearance(
         true,
         colors,
     )
-    .when_some(themes_folder, |button, folder| {
-        button.on_click(move |_, _, cx| {
-            if let Err(error) = std::fs::create_dir_all(&folder) {
-                crate::app::log_error("making the themes folder", &error);
-            }
-            crate::platform::open_in_default_application(&folder, cx);
-        })
-    })
+    .on_click(|_, _, cx| open_themes_folder(cx))
+    .into_any_element();
+    let reload = symbol_button(
+        "appearance-reload-themes",
+        Icon::Refresh,
+        t!("appearance-reload-themes"),
+        colors,
+    )
+    .on_click(|_, _, cx| reload_user_themes(cx))
     .into_any_element();
     let files_row = labeled(
         "appearance-theme-files",
         t!("appearance-theme-files"),
         Some(t!("appearance-theme-files-info").into()),
-        vec![open_folder],
+        vec![open_folder, reload],
         colors,
     );
     let saved = &workspace.appearance;

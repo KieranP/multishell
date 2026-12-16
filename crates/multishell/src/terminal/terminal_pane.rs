@@ -28,6 +28,7 @@ use super::screen::Screen;
 use super::terminal_colors::TerminalColors;
 use super::terminal_font::{ChosenFont, terminal_font};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
+use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::hosts::{self, Hosts, PaneEnd};
@@ -43,7 +44,7 @@ const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
     /// Its host could not start its program, in the host's words.
-    CouldNotStart(String),
+    CouldNotStart(AlertWords),
     /// The program ended; Swift closes the pane then, and so does this.
     Exited,
     /// Its title, directory or state moved, to the summary it carries: a
@@ -342,9 +343,9 @@ impl TerminalPane {
                     }
                     Err(error) => {
                         log_error("opening a terminal session", &error);
-                        if let Some(reason) = reason_not_started(error) {
+                        if let Some(words) = words_not_started(&error) {
                             let _pane_gone = this.update(cx, |_, cx| {
-                                cx.emit(TerminalPaneEvent::CouldNotStart(reason));
+                                cx.emit(TerminalPaneEvent::CouldNotStart(words));
                             });
                         }
                         return;
@@ -509,9 +510,14 @@ impl TerminalPane {
 
 /// `None` where the host is quitting or the connection failed, which is no
 /// reason to close the pane.
-fn reason_not_started(error: ClientError) -> Option<String> {
+fn words_not_started(error: &ClientError) -> Option<AlertWords> {
     match error {
-        ClientError::Refused(RequestFailure::LaunchFailed(reason)) => Some(reason),
+        ClientError::Refused(RequestFailure::LaunchFailed(reason)) => {
+            Some(terminal_not_started(reason))
+        }
+        ClientError::Refused(RequestFailure::TooManyOpenFiles { errno }) => {
+            Some(too_many_open_files(*errno))
+        }
         _ => None,
     }
 }

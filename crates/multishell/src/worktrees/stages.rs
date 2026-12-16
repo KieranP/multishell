@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::agent_launch;
+use crate::alert_words::AlertWords;
 use crate::hosts::Hosts;
 use crate::workspace_state::saved_workspace;
 
@@ -84,7 +85,7 @@ pub(crate) enum StageFailure {
     FilesNotPlaced { said: String },
     PostCreateHook { did_finish: bool, said: String },
     PreDeleteHook { did_finish: bool, said: String },
-    NotRemoved { said: String },
+    NotRemoved(AlertWords),
 }
 
 impl StageFailure {
@@ -92,8 +93,8 @@ impl StageFailure {
         match self {
             StageFailure::PostCreateHook { said, .. }
             | StageFailure::PreDeleteHook { said, .. }
-            | StageFailure::FilesNotPlaced { said }
-            | StageFailure::NotRemoved { said } => said,
+            | StageFailure::FilesNotPlaced { said } => said,
+            StageFailure::NotRemoved(words) => &words.message,
         }
     }
 

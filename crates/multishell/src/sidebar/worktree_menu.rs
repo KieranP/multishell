@@ -5,7 +5,7 @@ use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window,
 use multishell_core::model::worktree::WorktreeId;
 
 use super::{Sidebar, SidebarEvent, field_colors, show_worktree};
-use crate::agent_launch::{open_agent_tab, preferred_agent};
+use crate::agent_launch::{open_preferred_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
 use crate::components::text_field::{TextField, TextFieldEvent};
@@ -209,11 +209,8 @@ impl Sidebar {
             WorktreeMenuEntry::NewAgentTab { is_enabled } => item(
                 t!("menu-new-agent-tab"),
                 Box::new(move |_, _, cx| {
-                    let Some(agent) = preferred_agent(&id, cx) else {
-                        return;
-                    };
                     if show_worktree(&id, cx) {
-                        open_agent_tab(&id, None, &agent, None, cx);
+                        open_preferred_agent_tab(&id, cx);
                     }
                 }),
             )

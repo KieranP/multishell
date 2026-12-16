@@ -11,6 +11,7 @@ use multishell_daemon::{BranchDeletion, Client};
 use super::hooks::{HookStage, HookWorktree, first_removal_stage, hook_outcome, run_stage_hook};
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
+use crate::alert_words::worktree_not_removed;
 use crate::hosts::Hosts;
 use crate::shared_settings::project_in_force;
 use crate::words::t;
@@ -169,14 +170,13 @@ impl Removal {
             moves_to_trash,
         };
         if let Err(error) = self.client.remove_worktree(removal).await {
-            let said = error.to_string();
+            let words = worktree_not_removed(&error, self.project.host.as_deref());
             cx.update(|cx| {
-                let failure = StageFailure::NotRemoved { said: said.clone() };
-                stages::fail(folder, failure, cx);
+                stages::fail(folder, StageFailure::NotRemoved(words.clone()), cx);
             });
             return Err(RemovalFailure::Refused {
-                title: t!("error-worktree-not-removed"),
-                message: said,
+                title: words.title,
+                message: words.message,
             });
         }
         let mut notices = Vec::new();
