@@ -1,3 +1,5 @@
+use multishell_core::shared::files_panel::ServicePage;
+
 use super::*;
 use crate::services::github::review_threads::tests::{page, thread};
 use crate::services::{PullRequestCheck, PullRequestPageReading};
@@ -28,7 +30,7 @@ impl Project {
         project.answers("gh-threads-after=next", &page(&second, None));
         project.order.panel = Some(WatchedPanel {
             worktree: project.top.clone(),
-            shows_pull_request: true,
+            page: Some(ServicePage::PullRequest),
         });
         project
     }
@@ -97,7 +99,7 @@ async fn nothing_is_read_past_the_list_until_the_page_shows() {
     let mut project = Project::showing_its_page(PACE);
     let panel = project.order.panel.clone();
     if let Some(panel) = project.order.panel.as_mut() {
-        panel.shows_pull_request = false;
+        panel.page = Some(ServicePage::CiRuns);
     }
     project.send_order();
     project.branch_where(|it| it.pull_request.is_some()).await;

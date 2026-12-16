@@ -486,9 +486,8 @@ capture.sh does.
         conflicts or auto-merge.
   - [x] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
         its ring still under Reduce Motion.
-  - [x] A click opening the panel on that page, the CI one showing Files
-        until 14f draws it; a tooltip with the title, state, CI outcome and a
-        commit that is not the local tip.
+  - [x] A click opening the panel on that page; a tooltip with the title,
+        state, CI outcome and a commit that is not the local tip.
   - [x] "Not updated since", "Not read yet" and "is not logged in" in the
         tooltip.
   - [x] The merged badge giving way to a shown pull request, and the order a
@@ -528,14 +527,17 @@ capture.sh does.
       worktree removal. One outgrown by later commits, and `isOutgrown` in
       `worktrees show`, came with 14d.
 - [ ] 14f. The CI page, through CircleCI:
-  - [ ] Its tab in the panel's header, only while a new enough `circleci` is
+  - [x] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
-  - [ ] The latest run: status, commit, subject, age, whether it ran on the
+  - [x] The latest run: status, commit, subject, age, whether it ran on the
         local tip, and a link to the browser.
-  - [ ] Workflows and jobs, each job opening in the browser; a failed job's
-        report text, selectable, and Run output for text naming no job.
-  - [ ] Earlier runs, opening to their workflows.
-  - [ ] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
+  - [x] The latest run's workflows and jobs, under a title that collapses them,
+        each job opening in the browser.
+  - [ ] A failed job's report text, selectable, and Run output for text naming
+        no job.
+  - [ ] Earlier runs, opening to their workflows, the newest of them on the card
+        where the row has none newer.
+  - [x] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
         branch, turned off, not read yet.
 - [ ] 14g. Send feedback to an agent, with 13d's picker and footer:
   - [ ] A box per item and one per step, with a mixed state; failing required

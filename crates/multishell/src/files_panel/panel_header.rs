@@ -3,7 +3,7 @@
 
 use gpui::{Div, Role, Stateful, div, prelude::*, px};
 
-use super::pane_toggle::PanelPage;
+use super::pane_toggle::{OfferedPages, PanelPage};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::glyph_tabs::{GlyphTab, GlyphTabColors, glyph_tabs};
 use crate::components::title_bar::TitleBarElement;
@@ -18,7 +18,7 @@ pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
 pub(super) fn panel_header(
     page: PanelPage,
     has_pending_comments: bool,
-    offers_pull_requests: bool,
+    offered: OfferedPages,
     theme: &Theme,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
@@ -48,11 +48,18 @@ pub(super) fn panel_header(
             PanelPage::Review,
         ),
     ];
-    if offers_pull_requests {
+    if offered.pull_request {
         tabs.push(tab(
             Icon::PullRequestOpen,
             t!("files-panel-pull-request"),
             PanelPage::PullRequest,
+        ));
+    }
+    if offered.ci_runs {
+        tabs.push(tab(
+            Icon::RunPassed,
+            t!("files-panel-ci"),
+            PanelPage::CiRuns,
         ));
     }
     let colors = GlyphTabColors {

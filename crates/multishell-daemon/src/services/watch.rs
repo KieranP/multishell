@@ -2,6 +2,7 @@
 //! and the app in front, and again as a branch is pushed. A task of its own, as
 //! a hung tool would hold git's rounds. See Docs/design/services/reads.md.
 
+mod ci_page_reads;
 mod page_reads;
 
 use std::collections::{HashMap, HashSet};
@@ -13,7 +14,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::branch_matching::{ServiceAnswers, match_branches, merged_head_questions};
-use super::ci_run::CiRun;
+use super::ci_run::{CiRun, CiRunDetails};
 use super::circleci;
 use super::has_not_passed;
 use super::installed_tools::InstalledTools;
@@ -25,6 +26,7 @@ use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes
 use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{Event, Frame};
+use ci_page_reads::CiPageRead;
 use page_reads::{PagePart, PageRead};
 
 /// Projects the pace reads at once.
@@ -122,6 +124,7 @@ impl ServiceWatchHandle {
             panel: None,
             panel_settles_at: None,
             page_reads: HashMap::new(),
+            ci_page_reads: HashMap::new(),
             tools: InstalledTools::default(),
             is_finding_tools: false,
             finished,
@@ -249,6 +252,12 @@ enum Finished {
         generation: u64,
         part: PagePart,
     },
+    CiPage {
+        project: PathBuf,
+        worktree: PathBuf,
+        generation: u64,
+        newest_run: CiRunDetails,
+    },
 }
 
 struct ServiceWatch {
@@ -263,6 +272,8 @@ struct ServiceWatch {
     panel_settles_at: Option<Instant>,
     /// By worktree.
     page_reads: HashMap<PathBuf, PageRead>,
+    /// By worktree.
+    ci_page_reads: HashMap<PathBuf, CiPageRead>,
     tools: InstalledTools,
     is_finding_tools: bool,
     finished: mpsc::UnboundedSender<Finished>,
@@ -346,6 +357,8 @@ impl ServiceWatch {
         let watched: HashSet<&Path> = watched.map(|it| it.folder.as_path()).collect();
         self.page_reads
             .retain(|worktree, _| watched.contains(worktree.as_path()));
+        self.ci_page_reads
+            .retain(|worktree, _| watched.contains(worktree.as_path()));
         self.take_panel(order.panel);
     }
 
@@ -355,18 +368,23 @@ impl ServiceWatch {
             return;
         };
         let tools = self.tools.for_project(&watch.order.integrations);
-        let mut without_a_page = Vec::new();
-        if tools.gh.is_none() {
+        let (has_gh, has_circleci) = (tools.gh.is_some(), tools.circleci.is_some());
+        if !has_gh {
             watch.answers.pull_requests = None;
-            let worktrees = watch.order.worktrees.iter();
-            without_a_page.extend(worktrees.map(|it| it.folder.clone()));
         }
-        if tools.circleci.is_none() {
+        if !has_circleci {
             watch.answers.ci_runs = None;
         }
+        let worktrees = watch.order.worktrees.iter();
+        let worktrees: Vec<PathBuf> = worktrees.map(|it| it.folder.clone()).collect();
         self.report(folder);
-        for worktree in without_a_page {
-            self.forget_page(&worktree);
+        for worktree in worktrees {
+            if !has_gh {
+                self.forget_page(&worktree);
+            }
+            if !has_circleci {
+                self.forget_ci_page(&worktree);
+            }
         }
     }
 
@@ -446,6 +464,12 @@ impl ServiceWatch {
                 generation,
                 part,
             } => self.take_page_part(&project, &worktree, generation, part),
+            Finished::CiPage {
+                project,
+                worktree,
+                generation,
+                newest_run,
+            } => self.take_ci_page(&project, &worktree, generation, newest_run),
         }
     }
 
@@ -539,7 +563,7 @@ impl ServiceWatch {
         for folder in waiting {
             self.reads_where_due(&folder, self.pace.poll);
         }
-        self.read_page_if_due();
+        self.read_shown_page_if_due();
     }
 
     /// Whether it was due, and is now being read.
@@ -631,7 +655,7 @@ impl ServiceWatch {
                 watch.answers = *answers;
                 self.report(folder);
                 self.ask_of_merged_heads(folder, true);
-                self.read_page_if_due();
+                self.read_shown_page_if_due();
             }
         }
         if let Some(reads_pull_requests) = reads_again {
@@ -649,6 +673,7 @@ impl ServiceWatch {
         }
         let services = ProjectServices {
             is_pull_request_host_installed: self.tools.gh().is_some(),
+            can_read_ci_runs: self.tools.can_read_ci_runs(),
             ..match_branches(
                 &watch.answers,
                 &watch.upstreams,
@@ -729,6 +754,10 @@ impl ServiceWatch {
     fn take_circleci_check(&mut self, executable: PathBuf, can_read: bool) {
         if !self.tools.record_check(executable, can_read) {
             return;
+        }
+        let folders: Vec<PathBuf> = self.projects.keys().cloned().collect();
+        for folder in &folders {
+            self.report(folder);
         }
         let in_view: Vec<(PathBuf, bool)> = self
             .projects

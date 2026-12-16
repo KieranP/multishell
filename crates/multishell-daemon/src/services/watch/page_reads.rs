@@ -1,13 +1,15 @@
-//! What the panel's pull request page reads past the list, for its own worktree
-//! and only while it shows. See Docs/design/services/marks-and-pages.md.
+//! Which services' page the panel shows, and what its pull request page reads
+//! past the list, for its own worktree and only while it shows. See
+//! Docs/design/services/marks-and-pages.md.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use multishell_core::shared::files_panel::ServicePage;
 use tokio::time::Instant;
 
-use super::{Finished, ReadPlace, ServicePace, ServiceWatch};
-use crate::git_watch::{GitStateEvent, WatchedPanel};
+use super::{Finished, ProjectWatch, ReadPlace, ServicePace, ServiceWatch};
+use crate::git_watch::{GitStateEvent, WatchedPanel, WatchedWorktree};
 use crate::services::github::{checks, review_threads};
 use crate::services::has_not_passed;
 use crate::services::pull_request::PullRequest;
@@ -103,7 +105,8 @@ impl PageRead {
 }
 
 impl ServiceWatch {
-    /// Only the row the selection rests on is read, and only its threads are kept.
+    /// Only the row the selection rests on is read, and only its threads and its
+    /// run's details are kept.
     pub(super) fn take_panel(&mut self, panel: Option<WatchedPanel>) {
         let worktree = |panel: &Option<WatchedPanel>| panel.as_ref().map(|it| it.worktree.clone());
         let (from, to) = (worktree(&self.panel), worktree(&panel));
@@ -112,19 +115,25 @@ impl ServiceWatch {
             self.panel_settles_at = Some(Instant::now() + self.pace.settle);
             if let Some(left) = from {
                 self.change_page(&left, |reading| reading.threads = None);
+                self.forget_ci_page(&left);
             }
         }
-        self.read_page_if_due();
+        self.read_shown_page_if_due();
     }
 
     pub(super) fn read_settled_panel(&mut self, now: Instant) {
         if self.panel_settles_at.is_some_and(|due| due <= now) {
             self.panel_settles_at = None;
-            self.read_page_if_due();
+            self.read_shown_page_if_due();
         }
     }
 
-    pub(super) fn read_page_if_due(&mut self) {
+    pub(super) fn read_shown_page_if_due(&mut self) {
+        self.read_page_if_due();
+        self.read_ci_page_if_due();
+    }
+
+    fn read_page_if_due(&mut self) {
         let Some(page) = self.page_shown() else {
             return;
         };
@@ -176,21 +185,34 @@ impl ServiceWatch {
         });
     }
 
-    /// The page to read for, `None` while none shows or nothing may be asked.
-    fn page_shown(&self) -> Option<ShownPage> {
+    pub(super) fn is_panels(&self, worktree: &Path) -> bool {
+        let panel = self.panel.as_ref();
+        panel.is_some_and(|it| it.worktree == worktree)
+    }
+
+    /// The worktree the panel shows `page` of, `None` while it shows another or
+    /// nothing may be asked.
+    pub(super) fn worktree_showing(
+        &self,
+        page: ServicePage,
+    ) -> Option<(&Path, &ProjectWatch, &WatchedWorktree)> {
         if !self.is_frontmost || self.panel_settles_at.is_some() {
             return None;
         }
-        let panel = self.panel.as_ref().filter(|it| it.shows_pull_request)?;
-        let (project, watch, worktree) = self.projects.iter().find_map(|(project, watch)| {
+        let panel = self.panel.as_ref().filter(|it| it.page == Some(page))?;
+        self.projects.iter().find_map(|(project, watch)| {
             let mut worktrees = watch.order.worktrees.iter();
             let worktree = worktrees.find(|it| it.folder == panel.worktree)?;
-            Some((project, watch, worktree))
-        })?;
+            Some((project.as_path(), watch, worktree))
+        })
+    }
+
+    fn page_shown(&self) -> Option<ShownPage> {
+        let (project, watch, worktree) = self.worktree_showing(ServicePage::PullRequest)?;
         let branch = worktree.branch.as_ref();
         let services = branch.and_then(|it| watch.reported.as_ref()?.branches.get(it));
         Some(ShownPage {
-            project: project.clone(),
+            project: project.to_path_buf(),
             worktree: worktree.folder.clone(),
             generation: watch.generation,
             gh: self.tools.for_project(&watch.order.integrations).gh?,
@@ -230,11 +252,7 @@ impl ServiceWatch {
                 }
             }
             PagePart::Threads(reading) if is_current => {
-                let is_panels = self
-                    .panel
-                    .as_ref()
-                    .is_some_and(|it| it.worktree == worktree);
-                if is_panels {
+                if self.is_panels(worktree) {
                     self.change_page(worktree, |page| page.threads = Some(reading));
                 }
             }

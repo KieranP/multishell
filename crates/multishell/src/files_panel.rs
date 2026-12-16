@@ -1,6 +1,8 @@
 //! The panel beside the tab area: the worktree in view's files, its changes,
 //! and a search of its text. See Docs/design/files/panel.md.
 
+mod ci_page;
+mod ci_workflow_rows;
 mod file_rows;
 mod file_tree;
 mod fitted_width;
@@ -59,13 +61,14 @@ use crate::words::t;
 use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::WorktreeStages;
+use ci_page::CiPageState;
 use file_rows::file_row_width;
 use file_tree::{FileTreeChanges, FileTreeRow, FilesPage, TreeInputs, file_tree_rows};
 use fitted_width::fitted_list_width;
 pub(crate) use listings::{ListedPage, files_listing, search_listing};
 use merge_path_rows::CollapsedLists;
 pub(crate) use pane_toggle::PanelPage;
-use pane_toggle::pane_toggled;
+use pane_toggle::{OfferedPages, pane_toggled};
 #[cfg(test)]
 pub(crate) use panel_header::PANEL_TOGGLE_SELECTOR;
 pub(crate) use panel_header::files_panel_toggle;
@@ -132,6 +135,7 @@ pub(crate) struct FilesPanel {
     search_row_kinds: Vec<bool>,
     pull_request_scroll: ScrollHandle,
     collapsed_lists: CollapsedLists,
+    ci_page: CiPageState,
     review_scroll: ScrollHandle,
     review_rows: Entity<ReviewRows>,
     review_foot: Entity<SendFoot>,
@@ -219,6 +223,7 @@ impl FilesPanel {
             search_row_kinds: Vec::new(),
             pull_request_scroll: ScrollHandle::new(),
             collapsed_lists: CollapsedLists::default(),
+            ci_page: CiPageState::default(),
             review_scroll: ScrollHandle::new(),
             review_rows,
             review_foot,
@@ -313,12 +318,16 @@ impl FilesPanel {
             self.search_list.reset(0);
             self.search_row_kinds.clear();
             self.pull_request_scroll.set_offset(Point::default());
+            self.ci_page.scroll_to_top();
             self.review_scroll.set_offset(Point::default());
             self.fill_fields(cx);
         }
-        if FilesPanel::shown_page(cx) != Some(PanelPage::PullRequest) {
+        let shown_page = FilesPanel::shown_page(cx);
+        if shown_page != Some(PanelPage::PullRequest) {
             self.collapsed_lists = CollapsedLists::default();
         }
+        self.ci_page
+            .follow(shown_page == Some(PanelPage::CiRuns), cx);
         self.read_if_stale(cx);
         self.search_again_if_stale(cx);
         let colors = field_colors(cx.global::<Appearance>().theme);
@@ -946,14 +955,16 @@ pub(crate) fn search_shortcuts() -> Vec<crate::app::Shortcut> {
 /// The page kept for the panel, whether it shows or not.
 pub(crate) fn saved_page(cx: &App) -> PanelPage {
     saved_workspace(cx).map_or(PanelPage::Files, |workspace| {
-        PanelPage::of(workspace.files_panel_mode, offers_pull_requests(cx))
+        PanelPage::of(workspace.files_panel_mode, offered_pages(cx))
     })
 }
 
-fn offers_pull_requests(cx: &App) -> bool {
-    worktree_in_view(cx)
-        .and_then(|id| saved_workspace(cx)?.worktree(id))
-        .is_some_and(|it| services::offers_pull_request_page(&it.project_id, cx))
+fn offered_pages(cx: &App) -> OfferedPages {
+    let worktree = worktree_in_view(cx).and_then(|id| saved_workspace(cx)?.worktree(id));
+    worktree.map_or_else(OfferedPages::default, |it| OfferedPages {
+        pull_request: services::offers_pull_request_page(&it.project_id, cx),
+        ci_runs: services::offers_ci_page(&it.project_id, cx),
+    })
 }
 
 /// The View menu's pane items, as `pane_toggled` decides; Search's hands its
@@ -1156,11 +1167,12 @@ impl Render for FilesPanel {
             PanelPage::PullRequest => {
                 pull_request_page::pull_request_page(self, theme, metrics, window, cx)
             }
+            PanelPage::CiRuns => ci_page::ci_page(self, theme, metrics, window, cx),
             PanelPage::Files | PanelPage::Changes => {
                 file_rows::file_list_page(self, page, theme, metrics, window, cx)
             }
         };
-        let offers_pull_requests = offers_pull_requests(cx);
+        let offered = offered_pages(cx);
         let has_pending = self
             .worktree
             .as_ref()
@@ -1179,7 +1191,7 @@ impl Render for FilesPanel {
             .child(panel_header::panel_header(
                 page,
                 has_pending,
-                offers_pull_requests,
+                offered,
                 theme,
             ))
             .child(body)

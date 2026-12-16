@@ -24,11 +24,11 @@ use std::time::{Duration, SystemTime};
 
 use crate::git::GitRemote;
 
-pub use ci_run::{CiRun, CiRunStatus};
+pub use ci_run::{CiJob, CiRun, CiRunDetails, CiRunStatus, CiWorkflow};
 pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
 pub use pull_request_checks::{MergeBlocker, PullRequestCheck, PullRequestChecks, merge_blockers};
 pub use readings::{
-    BranchServices, ProjectServices, PullRequestPageReading, ServiceReadFailure,
+    BranchServices, CiPageReading, ProjectServices, PullRequestPageReading, ServiceReadFailure,
     ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
 };
 pub use remote_repository::RemoteRepository;

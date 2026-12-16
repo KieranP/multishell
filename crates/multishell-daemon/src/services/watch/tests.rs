@@ -1,3 +1,4 @@
+mod ci_page_reads;
 mod page_reads;
 
 use multishell_core::model::settings::ServiceIntegration;
@@ -40,6 +41,7 @@ case "$1 $2" in
   "pr checks") answer="$here/gh-checks"; exit_code=1 ;;
   "pr view") answer="$here/gh-head" ;;
   "api graphql") answer="$here/gh-threads" ;;
+  "run get") answer="$here/circleci-run-$3" ;;
 esac
 for word in "$@"; do
   case "$word" in --required|after=*) answer="$answer-$word" ;; esac
@@ -428,7 +430,26 @@ async fn a_circleci_from_before_the_run_commands_is_never_asked_for_runs() {
     tokio::time::sleep(QUIET_SPELL).await;
 
     assert_eq!(services.ci_runs, None);
+    assert!(!services.can_read_ci_runs);
     assert_eq!(project.calls("circleci run"), 0);
+}
+
+#[tokio::test]
+async fn a_circleci_able_to_read_is_told_of_though_every_integration_is_off_until_it_is_gone() {
+    let mut project = Project::new();
+    project.order.projects[0].integrations = Vec::new();
+    project.send_order();
+    project.services_where(|it| it.can_read_ci_runs).await;
+    let asked = project.calls("circleci run");
+
+    project.order.is_frontmost = false;
+    project.send_order();
+    std::fs::remove_file(project.bin().join("circleci")).unwrap();
+    project.order.is_frontmost = true;
+    project.send_order();
+    project.services_where(|it| !it.can_read_ci_runs).await;
+
+    assert_eq!(asked, 0);
 }
 
 #[tokio::test]

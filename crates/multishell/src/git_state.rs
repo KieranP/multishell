@@ -13,7 +13,6 @@ use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
-use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{
     Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
     WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
@@ -167,6 +166,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         GitStateEvent::PullRequestPage { worktree, reading } => {
             services::hear_page(worktree, reading, cx);
         }
+        GitStateEvent::CiPage { worktree, reading } => {
+            services::hear_ci_page(worktree, reading, cx);
+        }
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
         }
@@ -300,10 +302,10 @@ fn watched_panel(
 ) -> Option<WatchedPanel> {
     let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
     let worktree = in_view.filter(|id| watched.any(|it| it.folder == **id))?;
+    let page = workspace.files_panel_mode.service_page();
     Some(WatchedPanel {
         worktree: worktree.clone(),
-        shows_pull_request: workspace.shows_files_panel
-            && workspace.files_panel_mode == FilesPanelMode::PullRequest,
+        page: page.filter(|_| workspace.shows_files_panel),
     })
 }
 
@@ -623,6 +625,43 @@ mod tests {
         });
 
         assert_eq!(ordered().as_deref(), Some("develop"));
+    }
+
+    #[test]
+    fn the_panels_daemon_is_told_which_services_page_shows_and_of_none_while_it_is_shut() {
+        use multishell_core::shared::files_panel::{FilesPanelMode, ServicePage};
+        let folder = PathBuf::from("/code/widgets");
+        let order = GitWatchOrder {
+            projects: vec![WatchedProject {
+                worktrees: vec![WatchedWorktree {
+                    folder: folder.clone(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let page = |shows_files_panel, files_panel_mode| {
+            let workspace = SavedWorkspace {
+                shows_files_panel,
+                files_panel_mode,
+                ..SavedWorkspace::default()
+            };
+            watched_panel(&workspace, &order, Some(&folder))
+                .unwrap()
+                .page
+        };
+
+        assert_eq!(
+            page(true, FilesPanelMode::CiRuns),
+            Some(ServicePage::CiRuns)
+        );
+        assert_eq!(
+            page(true, FilesPanelMode::PullRequest),
+            Some(ServicePage::PullRequest)
+        );
+        assert_eq!(page(true, FilesPanelMode::Files), None);
+        assert_eq!(page(false, FilesPanelMode::CiRuns), None);
     }
 
     #[test]

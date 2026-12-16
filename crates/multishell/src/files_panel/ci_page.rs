@@ -1,0 +1,399 @@
+//! The CI page: the newest run's card over its workflows and jobs, or why there
+//! is none. See Docs/design/services/marks-and-pages.md.
+
+use std::time::{Duration, SystemTime};
+
+use gpui::{
+    AnyElement, Context, Div, FontWeight, Point, ScrollHandle, SharedString, Task, Window, div,
+    prelude::*, px, relative,
+};
+use multishell_core::model::settings::ServiceIntegration;
+use multishell_core::model::worktree::{Worktree, short_commit};
+use multishell_daemon::CiRun;
+
+use super::ci_workflow_rows::WorkflowDrawing;
+use super::file_rows::with_scroll_bar;
+use super::service_page::{
+    CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_card, page_note,
+};
+use super::{FilesPanel, LIST_BOTTOM_INSET};
+use crate::agents::redraw_every;
+use crate::components::empty_page::empty_page;
+use crate::components::screen_reader::{ScreenReaderText, read_text};
+use crate::icons::Icon;
+use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
+use crate::services::{self, CiPage, ci_run_glyph};
+use crate::terminal::MONOSPACED_FAMILY;
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+use crate::workspace_state::saved_workspace;
+
+const SCROLL_BAR: &str = "ci-scroll-bar";
+const LATEST_RUN: &str = "ci-latest-run";
+const RUN_LINK: &str = "ci-run-link";
+const COMMIT_GAP: f32 = 6.0;
+/// Often enough that a run's "Started 4 minutes ago" is never a minute out.
+const AGE_TICK_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Kept while the page shows, and begun anew each time it opens.
+#[derive(Default)]
+pub(super) struct CiPageState {
+    scroll: ScrollHandle,
+    is_latest_run_collapsed: bool,
+    age_ticks: Option<Task<()>>,
+}
+
+impl CiPageState {
+    pub(super) fn follow(&mut self, is_shown: bool, cx: &mut Context<FilesPanel>) {
+        if !is_shown {
+            *self = CiPageState::default();
+        } else if self.age_ticks.is_none() {
+            self.age_ticks = Some(redraw_every(AGE_TICK_INTERVAL, cx));
+        }
+    }
+
+    pub(super) fn scroll_to_top(&self) {
+        self.scroll.set_offset(Point::default());
+    }
+}
+
+pub(super) fn ci_page(
+    panel: &FilesPanel,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+    cx: &mut Context<FilesPanel>,
+) -> AnyElement {
+    let worktree = panel
+        .worktree
+        .as_ref()
+        .and_then(|id| saved_workspace(cx)?.worktree(id))
+        .cloned();
+    let Some(worktree) = worktree else {
+        return div().flex_1().into_any_element();
+    };
+    let page = services::ci_page(&worktree, cx);
+    if let Some((title, detail)) = page.empty_words() {
+        let section = InterfaceSection::FilesPanel;
+        return empty_page(Icon::RunPassed, title, detail, section, theme, metrics)
+            .into_any_element();
+    }
+    let CiPage::Run(run) = page else {
+        return div().flex_1().into_any_element();
+    };
+    let drawing = WorkflowDrawing {
+        worktree: &worktree,
+        theme,
+        metrics,
+    };
+    let is_expanded = !panel.ci_page.is_latest_run_collapsed;
+    let header = drawing.section_header(
+        LATEST_RUN,
+        t!("panel-latest-run"),
+        is_expanded,
+        |panel| {
+            let is_collapsed = &mut panel.ci_page.is_latest_run_collapsed;
+            *is_collapsed = !*is_collapsed;
+        },
+        cx,
+    );
+    let workflows = is_expanded.then(|| drawing.rows(services::workflows_of(run, &worktree, cx)));
+    let problems = [
+        services::run_details_problem(run, &worktree, cx).filter(|_| is_expanded),
+        services::run_list_problem(&worktree, cx),
+    ];
+    let notes = problems.into_iter().flatten().enumerate();
+    let list = div()
+        .id("ci-page")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(&panel.ci_page.scroll)
+        .flex()
+        .flex_col()
+        .pb(px(LIST_BOTTOM_INSET))
+        .line_height(relative(TEXT_LINE_HEIGHT))
+        .child(page_card(
+            summary(run, &worktree, theme, metrics, cx),
+            theme,
+        ))
+        .child(header)
+        .children(workflows)
+        .children(notes.map(|(index, note)| page_note(index, note, theme, metrics)));
+    let scrolled = panel.ci_page.scroll.clone();
+    with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
+}
+
+/// The outcome, the commit it ran and when, under the link to the branch's runs.
+fn summary(
+    run: &CiRun,
+    worktree: &Worktree,
+    theme: &Theme,
+    metrics: Metrics,
+    cx: &Context<FilesPanel>,
+) -> Div {
+    let color = |key| theme.interface_color(key, InterfaceSection::Header);
+    let side = metrics.service_glyph_size();
+    let text_indent = side + PAGE_GLYPH_GAP;
+    let local_tip = services::of_worktree(worktree, cx).and_then(|it| it.local_tip.as_deref());
+    let started = services::run_start_text(run, local_tip, SystemTime::now());
+    let commit = short_commit(&run.commit).to_owned();
+    let spoken_commit = match &run.subject {
+        Some(subject) => format!("{commit}, {subject}"),
+        None => commit.clone(),
+    };
+    let id = worktree.id().clone();
+    let help = t!(
+        "action-open-on",
+        service = services::service_name(ServiceIntegration::CircleCi)
+    );
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap(px(CARD_LINE_GAP))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(PAGE_GLYPH_GAP))
+                .pr(px(link_clearance(metrics)))
+                .child(ci_run_glyph(run.status, theme, side))
+                .child(
+                    read_text("ci-run-status", services::ci_status_text(run.status))
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(metrics.secondary()))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color(InterfaceColorKey::Text)),
+                ),
+        )
+        .child(
+            div()
+                .id("ci-run-commit")
+                .reads_as(spoken_commit)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(COMMIT_GAP))
+                .pl(px(text_indent))
+                .whitespace_nowrap()
+                .text_size(px(metrics.caption()))
+                .text_color(color(InterfaceColorKey::TextSecondary))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(MONOSPACED_FAMILY)
+                        .child(SharedString::from(commit)),
+                )
+                .children(run.subject.clone().map(|subject| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(SharedString::from(subject))
+                })),
+        )
+        .children((!started.is_empty()).then(|| {
+            read_text("ci-run-start", started)
+                .pl(px(text_indent))
+                .text_size(px(metrics.caption()))
+                .text_color(color(InterfaceColorKey::TextTertiary))
+        }))
+        .child(corner_link(RUN_LINK, help, theme, metrics, move |_, cx| {
+            services::open_ci_run(&id, cx);
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::time::UNIX_EPOCH;
+
+    use gpui::{Modifiers, VisualTestContext};
+    use multishell_core::shared::files_panel::FilesPanelMode;
+    use multishell_daemon::{
+        BranchServices, BranchUpstream, CiJob, CiPageReading, CiRunDetails, CiRunStatus,
+        ProjectServices, ServiceReadFailure, ServiceWebPage,
+    };
+
+    use super::super::tests::{FEATURE, PanelWindow, REPOSITORY, panel_window};
+    use super::super::{PanelPage, saved_page, set_page};
+    use super::*;
+    use crate::hosts::Hosts;
+    use crate::services::{
+        asked_pages_for_test, hear, hear_branch_for_test, hear_ci_page, samples,
+    };
+    use crate::spoken::nodes_for_test::SpokenNodes;
+    use crate::workspace_state::change;
+
+    /// `feat` in view with the panel on its CI page.
+    fn page_of(run: Option<CiRun>) -> (PanelWindow, VisualTestContext) {
+        let panel = panel_window();
+        let services = BranchServices {
+            upstream: Some(BranchUpstream {
+                remote: "origin".to_owned(),
+                branch: "feat-pushed".to_owned(),
+                tip: None,
+            }),
+            local_tip: Some("abc1234def".to_owned()),
+            ci_run: run,
+            ..BranchServices::default()
+        };
+        panel.cx.update(|cx| {
+            let mut worktrees = saved_workspace(cx).unwrap().worktrees.clone();
+            let feature = worktrees
+                .iter_mut()
+                .find(|it| it.id() == Path::new(FEATURE));
+            let feature = feature.unwrap();
+            feature.branch = Some("feat".to_owned());
+            hear_branch_for_test(feature, services, cx);
+            change(cx, |store| {
+                store.replace_worktrees(worktrees, Path::new(REPOSITORY), &Default::default());
+                store.select_worktree(Some(Path::new(FEATURE)));
+                store.set_files_panel_mode(FilesPanelMode::CiRuns);
+            });
+        });
+        let visual = VisualTestContext::from_window(panel.window.into(), &panel.cx);
+        visual.run_until_parked();
+        (panel, visual)
+    }
+
+    fn failed_run() -> CiRun {
+        samples::ci_run("abc1234", CiRunStatus::Failed)
+    }
+
+    fn hear_details(details: CiRunDetails, panel: &PanelWindow, visual: &VisualTestContext) {
+        let reading = CiPageReading {
+            newest_run: Some(details),
+        };
+        panel.cx.update(|cx| {
+            hear_ci_page(PathBuf::from(FEATURE), reading, cx);
+            cx.refresh_windows();
+        });
+        visual.run_until_parked();
+    }
+
+    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+        let target = cx.debug_bounds(selector).unwrap();
+        cx.simulate_click(target.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn its_tab_and_page_go_with_the_services_tool_and_the_saved_page_stays() {
+        let (panel, mut visual) = page_of(Some(failed_run()));
+        let has_tab =
+            |cx: &mut VisualTestContext| SpokenNodes::of(cx).labels("Tab").contains(&"CI");
+        assert!(has_tab(&mut visual));
+        assert_eq!(panel.cx.update(|cx| saved_page(cx)), PanelPage::CiRuns);
+
+        panel.cx.update(|cx| {
+            hear(PathBuf::from(REPOSITORY), ProjectServices::default(), cx);
+        });
+
+        assert!(!has_tab(&mut visual));
+        panel.cx.update(|cx| {
+            assert_eq!(saved_page(cx), PanelPage::Files);
+            let saved = saved_workspace(cx).unwrap().files_panel_mode;
+            assert_eq!(saved, FilesPanelMode::CiRuns);
+        });
+    }
+
+    #[test]
+    fn the_card_is_read_out_and_its_link_opens_the_pushed_branchs_runs() {
+        let four_minutes_ago = SystemTime::now() - Duration::from_secs(4 * 60);
+        let created_at = four_minutes_ago.duration_since(UNIX_EPOCH).unwrap();
+        let run = CiRun {
+            subject: Some("Guard the read".to_owned()),
+            created_at: Some(created_at.as_secs()),
+            ..failed_run()
+        };
+        let (panel, mut visual) = page_of(Some(run));
+        panel.cx.update(Hosts::start_for_test);
+
+        let spoken = SpokenNodes::of(&mut visual);
+        for text in [
+            "CircleCI failed",
+            "abc1234, Guard the read",
+            "Started 4 minutes ago \u{b7} the local tip",
+        ] {
+            assert!(spoken.values("Label").contains(&text), "{text}");
+        }
+        assert_eq!(spoken.labelled("Open on CircleCI").len(), 1);
+        click(RUN_LINK, &mut visual);
+
+        let page = ServiceWebPage::CiRun {
+            branch: "feat-pushed".to_owned(),
+        };
+        assert_eq!(
+            panel.cx.update(|cx| asked_pages_for_test(cx)),
+            [(PathBuf::from(FEATURE), page)]
+        );
+    }
+
+    #[test]
+    fn each_job_opens_its_page_but_one_the_service_gave_no_id() {
+        let (panel, mut visual) = page_of(Some(failed_run()));
+        panel.cx.update(Hosts::start_for_test);
+        let unopenable = CiJob {
+            id: None,
+            ..samples::ci_job("approve", CiRunStatus::OnHold)
+        };
+        let jobs = vec![samples::ci_job("test", CiRunStatus::Failed), unopenable];
+        hear_details(samples::ci_run_details(jobs), &panel, &visual);
+
+        let spoken = SpokenNodes::of(&mut visual);
+        assert!(spoken.values("Label").contains(&"ci, failed"));
+        let buttons = spoken.labels("Button");
+        assert!(buttons.contains(&"test, failed"), "{buttons:?}");
+        assert!(
+            buttons.iter().any(|it| it.starts_with("approve, ")),
+            "{buttons:?}"
+        );
+        click("ci-job 0 0", &mut visual);
+        click("ci-job 0 1", &mut visual);
+
+        let page = ServiceWebPage::CiJob {
+            id: "test-id".to_owned(),
+        };
+        assert_eq!(
+            panel.cx.update(|cx| asked_pages_for_test(cx)),
+            [(PathBuf::from(FEATURE), page)]
+        );
+    }
+
+    #[test]
+    fn the_latest_runs_title_collapses_its_workflows_until_the_page_is_opened_again() {
+        let (panel, mut visual) = page_of(Some(failed_run()));
+        let details = CiRunDetails {
+            failure: Some(ServiceReadFailure::TimedOut),
+            ..samples::ci_run_details(vec![samples::ci_job("test", CiRunStatus::Failed)])
+        };
+        hear_details(details, &panel, &visual);
+        let shown = |cx: &mut VisualTestContext| {
+            ["ci-workflow 0", "ci-job 0 0", "page-note 0"].map(|it| cx.debug_bounds(it).is_some())
+        };
+        assert_eq!(shown(&mut visual), [true; 3]);
+
+        click(LATEST_RUN, &mut visual);
+        assert_eq!(shown(&mut visual), [false; 3]);
+
+        for page in [PanelPage::Files, PanelPage::CiRuns] {
+            panel.cx.update(|cx| set_page(page, cx));
+            visual.run_until_parked();
+        }
+        assert_eq!(shown(&mut visual), [true; 3]);
+    }
+
+    #[test]
+    fn a_branch_with_no_run_says_so_in_the_cards_place() {
+        let (_panel, mut visual) = page_of(None);
+
+        let spoken = SpokenNodes::of(&mut visual);
+        assert!(spoken.values("Label").contains(&"No runs of this branch"));
+        assert!(visual.debug_bounds(LATEST_RUN).is_none());
+    }
+}

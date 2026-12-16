@@ -19,6 +19,8 @@ use crate::login_environment::LoginEnvironment;
 pub enum ServiceWebPage {
     /// The newest CI run of `branch`, by its name on the remote.
     CiRun { branch: String },
+    /// One job of a CI run, by its service's id for it.
+    CiJob { id: String },
     /// GitHub's page for a new pull request of `head`, by its name on the
     /// remote, into `base`.
     NewPullRequest {
@@ -52,14 +54,10 @@ pub(crate) async fn find_web_page(
     let tools = blocking(|| InstalledTools::find(environment)).await?;
     let said = match page {
         ServiceWebPage::CiRun { branch } => {
-            let circleci = tools.circleci().ok_or(ServiceReadFailure::NotRun)?;
-            let printing = blocking(PrintingOpeners::new)
-                .await?
-                .map_err(|_| ServiceReadFailure::NotRun)?;
-            printing
-                .used_by(circleci)
-                .read(&["run", "open", "--branch", branch], folder)
-                .await?
+            opened_by_circleci(&tools, &["run", "open", "--branch", branch], folder).await?
+        }
+        ServiceWebPage::CiJob { id } => {
+            opened_by_circleci(&tools, &["job", "open", id], folder).await?
         }
         ServiceWebPage::NewPullRequest {
             head,
@@ -78,6 +76,19 @@ pub(crate) async fn find_web_page(
         }
     };
     address_in(&String::from_utf8_lossy(&said)).ok_or(ServiceReadFailure::UnreadableAnswer)
+}
+
+/// What `circleci` said and what it would have had a browser open.
+async fn opened_by_circleci(
+    tools: &InstalledTools,
+    asked: &[&str],
+    folder: &Path,
+) -> Result<Vec<u8>, ServiceReadFailure> {
+    let circleci = tools.circleci().ok_or(ServiceReadFailure::NotRun)?;
+    let printing = blocking(PrintingOpeners::new)
+        .await?
+        .map_err(|_| ServiceReadFailure::NotRun)?;
+    printing.used_by(circleci).read(asked, folder).await
 }
 
 async fn blocking<T: Send + 'static>(
@@ -201,6 +212,21 @@ $GH_BROWSER "https://github.com/me/widgets/compare/$7...$5?in=$(basename "$PWD")
         assert_eq!(
             page_of("kp/feat", Some(OPENING_CIRCLECI)).await.as_deref(),
             Ok("https://app.circleci.com/runs/kp/feat?in=widgets")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_jobs_page_is_what_circleci_would_have_opened_for_its_id() {
+        let opening = r#"
+[ "$1 $2" = "job open" ] || exit 9
+open "https://app.circleci.com/jobs/$3"
+"#;
+        let page = ServiceWebPage::CiJob {
+            id: "j1".to_owned(),
+        };
+        assert_eq!(
+            found_by("circleci", Some(opening), page).await.as_deref(),
+            Ok("https://app.circleci.com/jobs/j1")
         );
     }
 

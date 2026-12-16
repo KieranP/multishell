@@ -1,32 +1,49 @@
-//! The checks and review threads the panel's pull request page last heard of
-//! each worktree. See Docs/design/services/marks-and-pages.md.
+//! What the panel's pull request and CI pages last heard of each worktree: its
+//! checks and review threads, and its newest run's workflows. See
+//! Docs/design/services/marks-and-pages.md.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui::{App, Global};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
-use multishell_daemon::{PullRequest, PullRequestChecks, PullRequestPageReading, ReviewThreads};
+use multishell_daemon::{
+    CiPageReading, CiRun, CiRunDetails, CiWorkflow, PullRequest, PullRequestChecks,
+    PullRequestPageReading, ReviewThreads,
+};
 
 #[derive(Default)]
-struct PageReadings(HashMap<WorktreeId, PullRequestPageReading>);
+struct PageReadings {
+    pull_requests: HashMap<WorktreeId, PullRequestPageReading>,
+    ci_runs: HashMap<WorktreeId, CiPageReading>,
+}
 
 impl Global for PageReadings {}
 
 pub(crate) fn hear_page(worktree: PathBuf, reading: PullRequestPageReading, cx: &mut App) {
     cx.default_global::<PageReadings>()
-        .0
+        .pull_requests
+        .insert(worktree, reading);
+}
+
+pub(crate) fn hear_ci_page(worktree: PathBuf, reading: CiPageReading, cx: &mut App) {
+    cx.default_global::<PageReadings>()
+        .ci_runs
         .insert(worktree, reading);
 }
 
 pub(crate) fn forget_pages_but(is_listed: impl Fn(&WorktreeId) -> bool, cx: &mut App) {
-    cx.default_global::<PageReadings>()
-        .0
+    let readings = cx.default_global::<PageReadings>();
+    readings
+        .pull_requests
         .retain(|worktree, _| is_listed(worktree));
+    readings.ci_runs.retain(|worktree, _| is_listed(worktree));
 }
 
 fn page_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a PullRequestPageReading> {
-    cx.try_global::<PageReadings>()?.0.get(worktree.id())
+    cx.try_global::<PageReadings>()?
+        .pull_requests
+        .get(worktree.id())
 }
 
 /// `None` for an earlier head's, which say nothing of this one's.
@@ -47,4 +64,22 @@ pub(super) fn threads_of<'a>(
 ) -> Option<&'a ReviewThreads> {
     let threads = page_of(worktree, cx)?.threads.as_ref();
     threads.filter(|it| !pull_request.state.is_settled() && it.pull_request == pull_request.number)
+}
+
+/// `None` for another run's, as the page can hear of a new run before its jobs.
+pub(super) fn details_of<'a>(
+    run: &CiRun,
+    worktree: &Worktree,
+    cx: &'a App,
+) -> Option<&'a CiRunDetails> {
+    let readings = cx.try_global::<PageReadings>()?;
+    let details = readings.ci_runs.get(worktree.id())?.newest_run.as_ref();
+    details.filter(|it| it.run == run.id)
+}
+
+/// Those last read of the run, none before it is read.
+pub(crate) fn workflows_of<'a>(run: &CiRun, worktree: &Worktree, cx: &'a App) -> &'a [CiWorkflow] {
+    details_of(run, worktree, cx)
+        .and_then(|it| it.workflows.as_deref())
+        .unwrap_or_default()
 }

@@ -311,6 +311,35 @@ count-terminals = { $count ->
    *[other] { $count } terminals
 }
 count-waiting-on-you = { $count } waiting on you
+age-days = { $count ->
+    [1] yesterday
+   *[other] { $count } days ago
+}
+age-hours = { $count ->
+    [one] { $count } hour ago
+   *[other] { $count } hours ago
+}
+age-minutes = { $count ->
+    [one] { $count } minute ago
+   *[other] { $count } minutes ago
+}
+age-months = { $count ->
+    [1] last month
+   *[other] { $count } months ago
+}
+age-seconds = { $count ->
+    [0] now
+    [one] { $count } second ago
+   *[other] { $count } seconds ago
+}
+age-weeks = { $count ->
+    [1] last week
+   *[other] { $count } weeks ago
+}
+age-years = { $count ->
+    [1] last year
+   *[other] { $count } years ago
+}
 elapsed-hours = { $hours }h { $minutes }m
 elapsed-minutes = { $minutes }m
 elapsed-minutes-seconds = { $minutes }m { $seconds }s
@@ -450,10 +479,13 @@ kind-main = Main worktree
 kind-main-in-sentence = main worktree
 ci-cancelled = { $service } cancelled
 ci-failed = { $service } failed
+ci-not-the-local-tip = not the local tip
 ci-on-hold = { $service } on hold, waiting on an approval
 ci-other-commit = { $status } on { $commit }, not the local tip
 ci-passed = { $service } passed
 ci-running = { $service } running
+ci-started = Started { $age }
+ci-the-local-tip = the local tip
 ci-unknown = { $service } status unknown
 publish-message-new-branch = A pull request is made from what { $remote } has, and it has no { $branch } yet.
 publish-message-unpushed = { $count ->
@@ -505,10 +537,16 @@ merge-path-waiting-on-review = Waiting on a review
 merge-path-waits-on-read = Once Multishell can read the checks
 merge-path-waits-on-reading = Once the checks are read
 panel-branch-into-base = { $head } → { $base }
+panel-ci-not-applicable = A worktree with no branch has no runs
+panel-ci-not-configured = This repository does not use a supported CI.
+panel-ci-off = CI is turned off for this project
+panel-latest-run = Latest run
 panel-no-pull-request = No pull request for this branch
 panel-no-pull-request-pushed = This branch is pushed and has no pull request yet.
 panel-no-pull-request-unpushed = The remote has no copy of this branch yet. Create Pull Request asks before it pushes.
+panel-no-runs = No runs of this branch
 panel-not-hosted = This repository is not on a pull request host
+panel-not-pushed = Nothing runs on a branch until it is pushed.
 panel-not-read = Not read yet
 panel-pull-request-not-applicable = A worktree with no branch has no pull request
 panel-pull-request-trunk = The trunk has no pull request
@@ -560,6 +598,7 @@ action-create-pull-request = Create Pull Request…
 action-hide-worktree = Hide Worktree
 action-reveal-in-finder = Reveal in Finder
 action-open-ci = Open in { $service }
+action-open-job = Open { $job } in the browser
 action-open-on = Open on { $service }
 action-open-pull-request = Open Pull Request #{ $number }
 action-show-ci-runs = Show CI Runs
@@ -636,6 +675,7 @@ files-panel-files = Files
 files-panel-search = Search
 files-panel-changes = Changes
 files-panel-pull-request = PR
+files-panel-ci = CI
 files-panel-review = Review
 files-panel-which = What the panel shows
 files-panel-toggle = Files Panel
