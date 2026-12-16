@@ -32,8 +32,8 @@ use gpui::{App, Global};
 use multishell_core::model::project::HostName;
 
 use crate::app::log_error;
-pub(crate) use config::KeybindAction;
 use config::TerminalSettings;
+pub(crate) use config::{KeybindAction, WindowAction};
 
 pub(crate) use file_path_text::{FileMentions, file_path_text};
 #[cfg(test)]
@@ -103,7 +103,7 @@ fn load_settings(home: PathBuf, xdg_config_home: Option<PathBuf>, cx: &mut App) 
 
 /// The file is edited in another app, so coming back to this one is when
 /// it can have changed; Swift read it again on each activation.
-fn queue_settings_reread(cx: &mut App) {
+pub(crate) fn queue_settings_reread(cx: &mut App) {
     if cx.default_global::<SettingsRereadQueued>().0 {
         return;
     }

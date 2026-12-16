@@ -253,9 +253,14 @@ fn a_miss_on_one_page_is_not_said_on_another_and_goes_with_its_worktree() {
     let recipient = sending.recipient();
     let worktree = recipient.worktree.clone();
     sending.cx.update(|cx| {
-        note_miss(HandoffFailure::NotPasted, &recipient, PanelPage::Review, cx);
         note_miss(
-            HandoffFailure::NotWritten,
+            &HandoffFailure::NotPasted,
+            &recipient,
+            PanelPage::Review,
+            cx,
+        );
+        note_miss(
+            &HandoffFailure::NotWritten(note_not_written(&"disk full")),
             &recipient,
             PanelPage::Changes,
             cx,
@@ -263,7 +268,12 @@ fn a_miss_on_one_page_is_not_said_on_another_and_goes_with_its_worktree() {
         assert!(miss_on(PanelPage::Review, &worktree, cx).is_some());
         assert_eq!(miss_on(PanelPage::Changes, &worktree, cx), None);
 
-        note_miss(HandoffFailure::NotPasted, &recipient, PanelPage::Search, cx);
+        note_miss(
+            &HandoffFailure::NotPasted,
+            &recipient,
+            PanelPage::Search,
+            cx,
+        );
         forget_miss(PanelPage::Search, &worktree, cx);
         assert_eq!(miss_on(PanelPage::Search, &worktree, cx), None);
         assert!(miss_on(PanelPage::Review, &worktree, cx).is_some());
@@ -275,7 +285,12 @@ fn a_miss_on_one_page_is_not_said_on_another_and_goes_with_its_worktree() {
             worktree: "/repos/gone".into(),
             ..recipient
         };
-        note_miss(HandoffFailure::NotPasted, &elsewhere, PanelPage::Review, cx);
+        note_miss(
+            &HandoffFailure::NotPasted,
+            &elsewhere,
+            PanelPage::Review,
+            cx,
+        );
         let gone = &elsewhere.worktree;
         assert_eq!(miss_on(PanelPage::Review, gone, cx), None);
     });

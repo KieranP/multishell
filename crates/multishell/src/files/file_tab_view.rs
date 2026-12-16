@@ -19,6 +19,7 @@ use super::image_copies::ImageCopy;
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
+use crate::components::screen_reader::{DisabledControl, ScreenReaderText};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
@@ -27,6 +28,7 @@ use crate::git_state;
 use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
+use crate::spoken;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -63,13 +65,9 @@ pub(crate) fn count_parts(counts: LineCounts) -> (Option<String>, Option<String>
     )
 }
 
-/// The counts `count_parts` gave, in the colours of what they count.
-pub(super) fn line_counts(
-    added: Option<String>,
-    removed: Option<String>,
-    theme: &Theme,
-    metrics: Metrics,
-) -> Div {
+/// The counts as `count_parts` words them, in the colours of what they count.
+pub(super) fn line_counts(counts: LineCounts, theme: &Theme, metrics: Metrics) -> Stateful<Div> {
+    let (added, removed) = count_parts(counts);
     let counted = |text: Option<String>, key| {
         text.map(|text| {
             div()
@@ -78,6 +76,11 @@ pub(super) fn line_counts(
         })
     };
     div()
+        .id("line-counts")
+        .when_some(
+            spoken::line_counts(counts.added, counts.removed),
+            ScreenReaderText::reads_as,
+        )
         .flex()
         .flex_none()
         .gap(px(COUNTS_GAP))
@@ -137,6 +140,7 @@ impl FileTab {
             row_height: height,
             offset_x: self.offset_x,
             stepped,
+            is_screen_reader_on: window.is_a11y_active(),
         };
         self.rows_view(columns, look, widest_text, window, cx)
     }
@@ -146,7 +150,7 @@ impl FileTab {
         Some(find_overlay(
             &cx.entity(),
             field,
-            self.find.count_label(),
+            self.find.count(),
             FileTab::step_find,
             FileTab::close_find,
             cx,
@@ -209,8 +213,9 @@ pub(super) fn step_button<F: Fn(&mut Window, &mut App) + 'static>(
         .role(gpui::Role::Button)
         .aria_label(SharedString::from(label.clone()))
         .with_tooltip(label)
-        .when(is_enabled, |button| {
-            button.on_click(move |_, window, cx| on_step(window, cx))
+        .map(|button| match is_enabled {
+            true => button.on_click(move |_, window, cx| on_step(window, cx)),
+            false => button.reads_as_disabled(),
         })
 }
 
@@ -291,6 +296,8 @@ pub(super) fn scope_switch(
 ) -> impl IntoElement {
     div()
         .id("file-change-scope")
+        .role(gpui::Role::RadioGroup)
+        .aria_label(t!("files-panel-change-scope"))
         .flex_none()
         .w(px(SCOPE_SWITCH_WIDTH))
         .with_tooltip(t!("files-panel-change-scope-help"))
@@ -320,6 +327,8 @@ pub(super) fn layout_switch(
         .collect();
     div()
         .id("file-layout")
+        .role(gpui::Role::RadioGroup)
+        .aria_label(t!("file-layout"))
         .flex_none()
         .w(px(LAYOUT_SWITCH_WIDTH))
         .with_tooltip(t!("file-layout"))
@@ -335,8 +344,11 @@ pub(super) fn layout_switch(
 /// Each copy sized a point to a pixel at most, its caption under it.
 fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-    let captioned = |copy: &ImageCopy| {
+    let captioned = |index: usize, copy: &ImageCopy| {
         div()
+            .id(("image-copy", index))
+            .role(gpui::Role::Image)
+            .aria_label(copy.caption())
             .flex_1()
             .min_w_0()
             .h_full()
@@ -380,7 +392,7 @@ fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyEleme
             let line = (index > 0).then(|| div().flex_none().w(px(1.0)).h_full().bg(divider));
             line.into_iter()
                 .map(IntoElement::into_any_element)
-                .chain([captioned(copy).into_any_element()])
+                .chain([captioned(index, copy).into_any_element()])
         }))
         .into_any_element()
 }
@@ -402,7 +414,12 @@ fn notice(
         .p(px(IMAGE_INSET))
         .text_size(px(metrics.body_size()))
         .text_color(color(InterfaceColorKey::TextSecondary))
-        .child(StyledText::new(text.to_owned()))
+        .child(
+            div()
+                .id("notice-text")
+                .reads_as(text.to_owned())
+                .child(StyledText::new(text.to_owned())),
+        )
         .children(button)
         .into_any_element()
 }

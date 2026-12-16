@@ -5,9 +5,10 @@
 pub(crate) mod nodes_for_test;
 
 use multishell_core::shared::layout::TabPlacement;
-use multishell_daemon::{ChangeKind, SessionState};
+use multishell_daemon::{ChangeKind, LineKind, SessionState};
 
 use crate::agents::BoardLane;
+use crate::components::find_bar::MatchCount;
 use crate::words::t;
 
 /// A state's name, in a tooltip and when spoken; no state reads as idle.
@@ -28,6 +29,15 @@ fn disclosure(is_expanded: bool) -> String {
     } else {
         t!("spoken-collapsed")
     }
+}
+
+/// One of a set to pick from, such as a tint or a page of settings.
+pub(crate) fn selectable(name: &str, is_selected: bool) -> String {
+    if !is_selected {
+        return name.to_owned();
+    }
+    let selected = t!("spoken-selected");
+    t!("spoken-named", first = name, second = selected)
 }
 
 /// The agent a mark names, said only where the title does not already.
@@ -84,6 +94,129 @@ fn status_change(change: ChangeKind) -> String {
         ChangeKind::Added => t!("spoken-file-added"),
         ChangeKind::Deleted => t!("spoken-file-deleted"),
         ChangeKind::Modified => t!("spoken-file-modified"),
+    }
+}
+
+pub(crate) struct SpokenFileRow<'a> {
+    pub(crate) name: &'a str,
+    /// The folder shown beside the name, where one is.
+    pub(crate) folder: Option<&'a str>,
+    /// Whether a folder is expanded, `None` for a file.
+    pub(crate) is_expanded: Option<bool>,
+    pub(crate) holds_changes: bool,
+    pub(crate) is_selected: bool,
+    pub(crate) change: Option<ChangeKind>,
+    /// Lines added and removed.
+    pub(crate) lines: Option<(usize, usize)>,
+}
+
+/// A file or folder in the Files panel, and a file's header in All changes.
+pub(crate) fn file_row(row: SpokenFileRow<'_>) -> String {
+    let mut parts = vec![match row.is_expanded {
+        Some(_) => t!("spoken-folder", name = row.name),
+        None => t!("spoken-file", name = row.name),
+    }];
+    parts.extend(in_folder(row.folder));
+    if row.is_selected {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.extend(row.is_expanded.map(disclosure));
+    if row.holds_changes {
+        parts.push(t!("spoken-holds-changes"));
+    }
+    parts.extend(row.change.map(status_change));
+    parts.extend(
+        row.lines
+            .and_then(|(added, removed)| line_counts(added, removed)),
+    );
+    parts.join(", ")
+}
+
+/// A list's folder may keep the slash drawn after it.
+fn in_folder(folder: Option<&str>) -> Option<String> {
+    folder.map(|folder| t!("spoken-in-folder", folder = folder.trim_end_matches('/')))
+}
+
+/// A side with nothing is left out; `None` with nothing on either.
+pub(crate) fn line_counts(added: usize, removed: usize) -> Option<String> {
+    let mut parts = Vec::new();
+    if added > 0 {
+        parts.push(t!("spoken-lines-added", count = added));
+    }
+    if removed > 0 {
+        parts.push(t!("spoken-lines-removed", count = removed));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// A file on the Search page, over its matching lines.
+pub(crate) fn search_file(
+    name: &str,
+    folder: Option<&str>,
+    is_expanded: bool,
+    match_count: usize,
+) -> String {
+    let mut parts = vec![t!("spoken-file", name = name)];
+    parts.extend(in_folder(folder));
+    parts.push(disclosure(is_expanded));
+    parts.push(t!("search-page-match-count", count = match_count));
+    parts.join(", ")
+}
+
+/// A matching line on the Search page.
+pub(crate) fn search_hit(line: usize, text: &str, is_selected: bool) -> String {
+    let said = t!("spoken-line-text", line = line, text = text);
+    if !is_selected {
+        return said;
+    }
+    let selected = t!("spoken-selected");
+    format!("{said}, {selected}")
+}
+
+/// A line of a file tab: a changed one says what happened to it, and, where
+/// the rows mark staging, `is_staged`.
+pub(crate) fn file_line(
+    kind: LineKind,
+    number: u32,
+    is_staged: Option<bool>,
+    text: &str,
+) -> String {
+    let staging = is_staged.map(|is_staged| match is_staged {
+        true => t!("spoken-staged"),
+        false => t!("spoken-unstaged"),
+    });
+    match (kind, staging) {
+        (LineKind::Context, _) => t!("spoken-line", line = number, text = text),
+        (LineKind::Added, Some(staging)) => {
+            t!(
+                "spoken-line-added",
+                staging = staging,
+                line = number,
+                text = text
+            )
+        }
+        (LineKind::Added, None) => {
+            t!("spoken-line-added-unmarked", line = number, text = text)
+        }
+        (LineKind::Removed, Some(staging)) => {
+            t!(
+                "spoken-line-removed",
+                staging = staging,
+                line = number,
+                text = text
+            )
+        }
+        (LineKind::Removed, None) => {
+            t!("spoken-line-removed-unmarked", line = number, text = text)
+        }
+    }
+}
+
+/// The find bar's count, which draws as `2/7`.
+pub(crate) fn match_count(count: MatchCount) -> String {
+    match count.selected {
+        Some(index) => t!("spoken-find-match", number = index + 1, count = count.total),
+        None => t!("search-page-match-count", count = count.total),
     }
 }
 
@@ -277,6 +410,12 @@ mod tests {
     }
 
     #[test]
+    fn one_of_a_set_says_its_name_and_whether_it_is_the_one_chosen() {
+        assert_eq!(selectable("Red", false), "Red");
+        assert_eq!(selectable("Red", true), "Red, selected");
+    }
+
+    #[test]
     fn a_file_tab_says_its_file_whether_it_is_shown_and_its_change() {
         let said = |is_shown, change| file_tab("a.rs", is_shown, change);
         assert_eq!(said(false, None), "file a.rs");
@@ -298,6 +437,56 @@ mod tests {
             all_changes_tab("All Changes", true),
             "All Changes, tab, selected"
         );
+    }
+
+    #[test]
+    fn a_folder_row_says_where_it_is_then_whether_it_is_open_and_what_it_holds() {
+        let said = file_row(SpokenFileRow {
+            name: "tabs",
+            folder: Some("src/"),
+            is_expanded: Some(false),
+            holds_changes: true,
+            is_selected: false,
+            change: None,
+            lines: None,
+        });
+        assert_eq!(said, "folder tabs, in src, collapsed, holds changes");
+    }
+
+    #[test]
+    fn a_shown_file_row_says_it_is_selected_and_leaves_out_a_side_with_no_lines() {
+        let said = file_row(SpokenFileRow {
+            name: "a.rs",
+            folder: None,
+            is_expanded: None,
+            holds_changes: false,
+            is_selected: true,
+            change: Some(ChangeKind::Added),
+            lines: Some((3, 0)),
+        });
+        assert_eq!(said, "file a.rs, selected, new file, 3 lines added");
+    }
+
+    #[test]
+    fn a_changed_line_says_its_staging_only_where_the_rows_mark_it() {
+        let said = |kind, is_staged| file_line(kind, 21, is_staged, "x = 1");
+        assert_eq!(said(LineKind::Context, Some(true)), "line 21: x = 1");
+        assert_eq!(
+            said(LineKind::Added, Some(true)),
+            "Added, staged, line 21: x = 1"
+        );
+        assert_eq!(
+            said(LineKind::Removed, Some(false)),
+            "Removed, unstaged, was line 21: x = 1"
+        );
+        assert_eq!(said(LineKind::Removed, None), "Removed, was line 21: x = 1");
+    }
+
+    #[test]
+    fn a_match_count_says_how_many_until_one_is_selected() {
+        let said = |selected, total| match_count(MatchCount { selected, total });
+        assert_eq!(said(None, 7), "7 matches");
+        assert_eq!(said(Some(1), 7), "match 2 of 7");
     }
 
     #[test]

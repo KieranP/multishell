@@ -169,6 +169,8 @@ pub(crate) struct TextField {
     edited: EditedText,
     history: EditHistory,
     placeholder: SharedString,
+    /// What a screen reader calls it, blank where its placeholder says that.
+    spoken_name: SharedString,
     colors: TextFieldColors,
     commits_when_left: bool,
     /// What each edit's text is put through, as a branch name's dashes.
@@ -207,6 +209,7 @@ impl TextField {
             edited: EditedText::new(""),
             history: EditHistory::default(),
             placeholder: SharedString::default(),
+            spoken_name: SharedString::default(),
             colors,
             commits_when_left: false,
             rewrite: None,
@@ -232,6 +235,12 @@ impl TextField {
 
     pub(crate) fn with_placeholder(mut self, placeholder: SharedString) -> TextField {
         self.placeholder = placeholder;
+        self
+    }
+
+    /// For a field whose placeholder is an example or says what blank means.
+    pub(crate) fn spoken_as(mut self, name: impl Into<SharedString>) -> TextField {
+        self.spoken_name = name.into();
         self
     }
 
@@ -499,11 +508,17 @@ impl Render for TextField {
             Some(_) => Role::MultilineTextInput,
             None => Role::TextInput,
         };
+        let name = match self.spoken_name.is_empty() {
+            true => &self.placeholder,
+            false => &self.spoken_name,
+        };
+        let has_example = !self.spoken_name.is_empty() && !self.placeholder.is_empty();
         div()
             .id("text-field")
             .role(role)
-            .when(!self.placeholder.is_empty(), |field| {
-                field.aria_label(self.placeholder.clone())
+            .when(!name.is_empty(), |field| field.aria_label(name.clone()))
+            .when(has_example, |field| {
+                field.aria_placeholder(self.placeholder.clone())
             })
             .aria_value(self.text().to_owned())
             .key_context(key_context)

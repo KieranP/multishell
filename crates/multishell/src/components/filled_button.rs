@@ -2,6 +2,8 @@
 
 use gpui::{Div, Hsla, Role, SharedString, Stateful, div, prelude::*, px};
 
+use crate::components::screen_reader::DisabledControl;
+
 const HEIGHT: f32 = 24.0;
 const SIDE_PADDING: f32 = 10.0;
 const CORNER_RADIUS: f32 = 5.0;
@@ -22,10 +24,12 @@ pub(crate) fn filled_button(
     text_size: f32,
     is_disabled: bool,
 ) -> Stateful<Div> {
+    let label = label.into();
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
         .role(Role::Button)
+        .aria_label(label.clone())
         .flex_none()
         .flex()
         .items_center()
@@ -35,8 +39,10 @@ pub(crate) fn filled_button(
         .bg(colors.fill)
         .text_size(px(text_size))
         .text_color(colors.text)
-        .when(is_disabled, |button| button.opacity(DISABLED_OPACITY))
-        .child(label.into())
+        .when(is_disabled, |button| {
+            button.opacity(DISABLED_OPACITY).reads_as_disabled()
+        })
+        .child(label)
 }
 
 pub(crate) fn filled_button_width(label_width: f32) -> f32 {

@@ -602,6 +602,8 @@ impl ServiceWatch {
         for folder in &folders {
             if let Some(watch) = self.projects.get_mut(folder) {
                 watch.generation += 1;
+                // The last read asked the other tool alone, so the new one is due.
+                watch.asked_at = None;
             }
             self.drop_answers_without_a_tool(folder);
         }

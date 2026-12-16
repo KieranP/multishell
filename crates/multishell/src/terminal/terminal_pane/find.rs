@@ -8,10 +8,9 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::TerminalPane;
 use crate::app::log_error;
+use crate::components::find_bar::MatchCount;
 use crate::components::text_field::{TextField, TextFieldEvent};
-use crate::find::{
-    FindBarReport, find_field_colors, find_overlay, match_count_label, new_find_field, taken_once,
-};
+use crate::find::{FindBarReport, find_field_colors, find_overlay, new_find_field, taken_once};
 
 /// Around the pane and its find bar, so a find key acts on the pane that
 /// holds the keyboard either way.
@@ -260,17 +259,19 @@ impl TerminalPane {
     }
 
     /// Numbered down the scrollback, as Chrome does down a page.
-    pub(super) fn find_count_label(&mut self) -> Option<String> {
+    pub(super) fn find_count(&mut self) -> Option<MatchCount> {
         let count = self.screen.as_mut()?.find_count()?;
-        let from_top = count
-            .selected
-            .and_then(|selected| count.total.checked_sub(selected + 1));
-        Some(match_count_label(from_top, count.total))
+        Some(MatchCount {
+            selected: count
+                .selected
+                .and_then(|selected| count.total.checked_sub(selected + 1)),
+            total: count.total,
+        })
     }
 
     pub(super) fn find_bar(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let field = self.find.field.clone()?;
-        let count = self.find_count_label();
+        let count = self.find_count();
         Some(find_overlay(
             &cx.entity(),
             field,

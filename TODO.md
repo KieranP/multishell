@@ -72,8 +72,6 @@ Waiting for a later step:
 - PR and CI pages (14): a saved panel mode naming one shows Files.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
-- A Linux dock shows the badge only once packaging (19) installs
-  `multishell.desktop`.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
 - Builds for other systems sit beside the app until packaging (19).
@@ -199,7 +197,7 @@ capture.sh does.
         a selection.
   - [x] Keybind sequences, chains and key tables, and the actions that act in
         a pane, such as `adjust_selection` and `write_screen_file`.
-  - [ ] Keybind actions for the app's tabs, splits and window, such as
+  - [x] Keybind actions for the app's tabs, splits and window, such as
         `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
@@ -437,8 +435,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 13. Review</summary>
+<details>
+<summary>[x] 13. Review</summary>
 
 - [x] 13a. Core: the comment model, kept in one review file per worktree:
   - [x] An unreadable file set aside with an alert, and one for a failed save.
@@ -469,7 +467,7 @@ capture.sh does.
         starting on the agent last focused.
   - [x] The footer: what was sent and to whom, no agent here, the pane closed,
         or the paste refused.
-- [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
+- [x] 13e. The helper's `review add`, `list`, `clear` and `send`, with
       `--removed`, `--sent`, `--to` and `--worktree`.
 
 </details>
@@ -701,17 +699,20 @@ capture.sh does.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
-  - [ ] The find bar's match count.
-  - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
+  - [x] The find bar's match count.
+  - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
+        in place of the Changes rotor, and the review cards in file tabs.
+  - [ ] The Review page's rows, with what takes each off the list, and its foot.
   - [ ] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
-  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
-        icons and tints.
+  - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
-  - [ ] Move Up and Down on an action, and the play button and its badge.
+  - [x] Move Up and Down on an action.
+  - [ ] The play button, its menu and its badge.
 
 </details>
 
@@ -767,7 +768,7 @@ capture.sh does.
         and with the entitlements.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
-- [ ] 19c. The Linux binary and `multishell.desktop`.
+- [x] 19c. The Linux binary and `multishell.desktop`.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
@@ -781,8 +782,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 20. Updating from the base and fetching</summary>
+<details>
+<summary>[x] 20. Updating from the base and fetching</summary>
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
@@ -797,20 +798,16 @@ capture.sh does.
   - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
-- [ ] 20c. An update stopped on conflicts:
+- [x] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
   - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [x] Abort, asking where an agent is working.
-  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
-        pane then shown, and an alert where the paste fails.
-  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
-        a new tab by itself, global and per project, which saves but does nothing
-        today.
-        With both, the row's tooltip takes Swift's words for a stop on conflicts:
-        "The worktree's menu sends them to an agent or aborts."
-        `worktrees update` then prints the `pane` it opened, and its usage says so.
+  - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [x] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, and the `pane` `worktrees update` prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
@@ -846,6 +843,13 @@ capture.sh does.
 - [ ] 22b. macOS shots, light and dark, against the Swift baseline.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
+- [ ] 22e. A sweep for anything missed, area by area, against main's source, not
+      only its shots: every view, menu item, setting, alert, key and helper
+      command; each Docs/design rule; and each Swift test's behaviour. What is
+      missing is built, or recorded with the reason it cannot be.
+- [ ] 22f. Speed and memory against the Swift release build on the same scratch
+      state: launch, idle CPU, heavy terminal output and scrolling, a large
+      diff, a large repository's panel and search, and many panes.
 
 </details>
 

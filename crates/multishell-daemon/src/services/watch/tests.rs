@@ -391,7 +391,9 @@ async fn a_tool_installed_while_the_app_was_behind_is_read_through_on_the_return
     let absent = project.bin().join("gh-not-yet");
     std::fs::rename(&installed, &absent).unwrap();
     project.send_order();
-    project.until(|it| it.calls("circleci run list") > 0).await;
+    project
+        .services_where(|it| it.ci_runs.is_some_and(|runs| runs.has_answered))
+        .await;
     let asked_before = project.calls("gh");
 
     project.order.is_frontmost = false;

@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
 
-use crate::find::{FindBarReport, match_count_label};
+use crate::components::find_bar::MatchCount;
+use crate::find::FindBarReport;
 
 /// A match in one row, in bytes of the row's drawn text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,9 +209,12 @@ impl FindState {
         }
     }
 
-    /// `2/7`, or `-/7` with none selected; nothing before a find text.
-    pub(crate) fn count_label(&self) -> Option<String> {
-        (!self.text.is_empty()).then(|| match_count_label(self.selected, self.matches.len()))
+    /// Nothing before a find text.
+    pub(crate) fn count(&self) -> Option<MatchCount> {
+        (!self.text.is_empty()).then_some(MatchCount {
+            selected: self.selected,
+            total: self.matches.len(),
+        })
     }
 }
 
@@ -253,7 +257,7 @@ mod tests {
         find.search("x", ["x", "", "x", "x"].into_iter(), false);
 
         assert_eq!(find.selected_match().map(|it| it.row), Some(0));
-        assert_eq!(find.count_label().as_deref(), Some("1/3"));
+        assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("1/3"));
     }
 
     #[test]
@@ -303,8 +307,8 @@ mod tests {
         let mut find = FindState::default();
         find.search("q", ["abc"].into_iter(), true);
 
-        assert_eq!(find.count_label().as_deref(), Some("-/0"));
+        assert_eq!(find.count().map(MatchCount::label).as_deref(), Some("-/0"));
         find.search("", ["abc"].into_iter(), true);
-        assert_eq!(find.count_label(), None);
+        assert_eq!(find.count(), None);
     }
 }

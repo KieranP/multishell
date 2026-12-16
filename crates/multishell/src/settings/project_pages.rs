@@ -25,7 +25,7 @@ use super::controls::{
     tight_symbol_button,
 };
 use super::form::{
-    FormRow, ROW_TEXT_SIZE, SMALL_TEXT_SIZE, caption, column_headings, group, group_with_info,
+    FormRow, ROW_TEXT_SIZE, caption, column_heading, column_headings, group, group_with_info,
     label_with_info, labeled, override_columns,
 };
 use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
@@ -37,6 +37,7 @@ use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
 use crate::alerts::show_alert;
 use crate::components::row_insertion::insertion_line;
+use crate::components::screen_reader::{DisabledControl, read_text, undrawn_button};
 use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
@@ -89,6 +90,7 @@ const ACTION_HANDLE_SPACING: f32 = 6.0;
 #[derive(Clone, Copy)]
 struct RowPlace {
     index: usize,
+    is_last: bool,
     is_dragged: bool,
     line_after: Option<bool>,
 }
@@ -358,6 +360,7 @@ impl ProjectPage<'_> {
         &self,
         view: &mut SettingsView,
         id: &'static str,
+        label: String,
         placeholder: Option<String>,
         read: fn(&ProjectSettings) -> String,
         write: fn(&mut ProjectSettings, &str),
@@ -368,6 +371,7 @@ impl ProjectPage<'_> {
         let read_from = project.clone();
         let field = view.field(
             id,
+            label,
             move |cx| read(&project_settings(&read_from, cx)),
             placeholder,
             false,
@@ -399,11 +403,13 @@ impl ProjectPage<'_> {
         let count = self.workspace.worktrees_of(self.project.id()).count();
         let refreshed = self.id();
         let worktrees = vec![
-            div()
-                .text_size(px(super::form::CONTROL_TEXT_SIZE))
-                .text_color(colors.text)
-                .child(t!("project-worktrees-discovered", count = count))
-                .into_any_element(),
+            read_text(
+                "project-worktrees-discovered",
+                t!("project-worktrees-discovered", count = count),
+            )
+            .text_size(px(super::form::CONTROL_TEXT_SIZE))
+            .text_color(colors.text)
+            .into_any_element(),
             symbol_button(
                 "project-refresh",
                 Icon::Refresh,
@@ -545,6 +551,7 @@ impl ProjectPage<'_> {
             self.field_cell(
                 view,
                 "project-worktree-path",
+                t!("project-worktree-path"),
                 None,
                 |it| it.worktree_directory.clone().unwrap_or_default(),
                 |it, text| it.worktree_directory = Some(text.to_owned()),
@@ -580,6 +587,7 @@ impl ProjectPage<'_> {
             self.field_cell(
                 view,
                 "project-branch-prefix",
+                t!("project-branch-prefix"),
                 Some(t!("worktrees-prefix-none")),
                 |it| it.branch_prefix.clone().unwrap_or_default(),
                 |it, text| it.branch_prefix = Some(text.to_owned()),
@@ -622,6 +630,7 @@ impl ProjectPage<'_> {
             self.field_cell(
                 view,
                 "project-default-branch",
+                t!("project-default-branch"),
                 Some("main".to_owned()),
                 |it| it.default_branch.clone().unwrap_or_default(),
                 |it, text| it.default_branch = Some(text.to_owned()),
@@ -649,7 +658,7 @@ impl ProjectPage<'_> {
             cx,
         );
         let has_agent = has_agent(self.workspace, settings);
-        let global_sends = self.workspace.sends_conflicts_to_preferred_agent;
+        let global_sends = self.workspace.sends_conflicts_to_preferred_agent_globally();
         let conflicts = self.override_row(
             OverrideRow {
                 id: "project-send-conflicts",
@@ -702,6 +711,7 @@ impl ProjectPage<'_> {
         let read_from = project.clone();
         let field = view.field(
             id,
+            label.clone(),
             move |cx| read(&project_settings(&read_from, cx)),
             in_file.map(with_hidden_characters_spelled_out),
             true,
@@ -840,10 +850,9 @@ impl ProjectPage<'_> {
                         .items_center()
                         .gap(px(4.0))
                         .child(
-                            div()
+                            read_text("hook-variable", name)
                                 .font_family(MONOSPACED_FAMILY)
-                                .text_size(px(super::form::CONTROL_TEXT_SIZE))
-                                .child(name),
+                                .text_size(px(super::form::CONTROL_TEXT_SIZE)),
                         )
                         .child(
                             symbol_button(
@@ -860,10 +869,9 @@ impl ProjectPage<'_> {
                         )
                         .child(div().flex_1())
                         .child(
-                            div()
+                            read_text("hook-variable-meaning", hook_variable_meaning(*variable))
                                 .text_size(px(super::form::ROW_TEXT_SIZE))
-                                .text_color(colors.secondary_text)
-                                .child(hook_variable_meaning(*variable)),
+                                .text_color(colors.secondary_text),
                         )
                         .into_any_element(),
                 )
@@ -1082,7 +1090,7 @@ impl ProjectPage<'_> {
         let has_agent = agent_id.is_some();
         let auto_start_tab = Inherited::new(
             self.file_in_force.auto_starts_agent,
-            self.workspace.auto_starts_agent,
+            self.workspace.auto_starts_agent_globally(),
         );
         let tab = self.bool_row(
             "project-auto-start-tab",
@@ -1099,7 +1107,7 @@ impl ProjectPage<'_> {
         );
         let auto_start_create = Inherited::new(
             self.file_in_force.auto_starts_agent_on_create,
-            self.workspace.auto_starts_agent_on_create,
+            self.workspace.auto_starts_agent_on_create_globally(),
         );
         let create = self.bool_row(
             "project-auto-start-create",
@@ -1139,6 +1147,7 @@ impl ProjectPage<'_> {
             self.field_cell(
                 view,
                 "project-flags",
+                t!("project-flags"),
                 Some(t!("agents-flags-none")),
                 |it| it.agent_flags.clone().unwrap_or_default(),
                 |it, text| it.agent_flags = Some(text.to_owned()),
@@ -1174,12 +1183,7 @@ impl ProjectPage<'_> {
         cx: &mut Context<SettingsView>,
     ) -> Vec<AnyElement> {
         let colors = self.colors;
-        let heading = |text| column_heading(text, colors);
-        let mut rows: Vec<FormRow> = vec![FormRow::Row(action_columns(
-            heading(t!("actions-added-here")),
-            heading(t!("actions-column-command")),
-            vec![heading(t!("actions-column-keys"))],
-        ))];
+        let mut rows = vec![action_headings(t!("actions-added-here"), colors)];
         let actions = self.settings().actions.clone();
         if actions.is_empty() {
             rows.push(FormRow::Caption(t!("actions-empty").into()));
@@ -1192,6 +1196,7 @@ impl ProjectPage<'_> {
         for (index, action) in actions.iter().enumerate() {
             let place = RowPlace {
                 index,
+                is_last: index + 1 == actions.len(),
                 is_dragged: drag.is_some_and(|it| it.dragged == action.row),
                 line_after: line.filter(|it| it.row == index).map(|it| it.is_after),
             };
@@ -1238,22 +1243,14 @@ impl ProjectPage<'_> {
             false => colors.faint_text,
         };
         // Whole, however long: the page's Trust button covers all of it.
-        let cell = |text: &str, color| {
-            div()
+        let cell = |id: &'static str, text: &str, color| {
+            read_text(id, with_hidden_characters_spelled_out(text))
                 .text_size(px(ROW_TEXT_SIZE))
                 .text_color(color)
-                .child(with_hidden_characters_spelled_out(text))
         };
-        let heading = action_columns(
-            column_heading(
-                t!(
-                    "inherited-from-file",
-                    file = SharedProjectSettings::FILE_NAME
-                ),
-                colors,
-            ),
-            column_heading(t!("actions-column-command"), colors),
-            vec![column_heading(t!("actions-column-keys"), colors)],
+        let title = t!(
+            "inherited-from-file",
+            file = SharedProjectSettings::FILE_NAME
         );
         let rows = in_file.iter().map(|action| {
             let is_replaced = own
@@ -1262,7 +1259,7 @@ impl ProjectPage<'_> {
             let name = div()
                 .flex()
                 .flex_col()
-                .child(cell(&action.name, name_color))
+                .child(cell("name", &action.name, name_color))
                 .children(
                     is_replaced
                         .then(|| caption(t!("actions-replaced-by-added-here").into(), colors)),
@@ -1273,13 +1270,14 @@ impl ProjectPage<'_> {
             });
             FormRow::Row(action_columns(
                 name.into_any_element(),
-                cell(&action.command, colors.secondary_text)
+                cell("command", &action.command, colors.secondary_text)
                     .font_family(MONOSPACED_FAMILY)
                     .into_any_element(),
                 keys.into_iter().collect(),
             ))
         });
-        let rows = std::iter::once(FormRow::Row(heading)).chain(rows).collect();
+        let headings = action_headings(title, colors);
+        let rows = std::iter::once(headings).chain(rows).collect();
         Some(group(None, rows, colors))
     }
 
@@ -1310,6 +1308,7 @@ impl ProjectPage<'_> {
         let command_text = action.command.clone();
         let command = view.field(
             &format!("action-command-{row}"),
+            t!("actions-command"),
             move |_| command_text,
             Some(t!("actions-command")),
             false,
@@ -1367,8 +1366,34 @@ impl ProjectPage<'_> {
             keys,
         );
         let moved = project.clone();
-        FormRow::Row(
+        let move_to = |id, label, destination, is_at_end| {
+            let project = project.clone();
+            undrawn_button(id, label, move |_, _, cx| {
+                write_project(
+                    &project,
+                    |settings| settings.move_action(row, destination),
+                    cx,
+                );
+            })
+            .when(is_at_end, DisabledControl::reads_as_disabled)
+        };
+        let move_up = move_to(
+            "move-up",
+            t!("actions-move-up"),
+            index.saturating_sub(1),
+            index == 0,
+        );
+        let move_down = move_to(
+            "move-down",
+            t!("actions-move-down"),
+            index + 1,
+            place.is_last,
+        );
+        FormRow::Movable(
+            SharedString::from(format!("action-row-{row}")),
             action_drag::drop_target(columns, place.is_dragged)
+                .child(move_up)
+                .child(move_down)
                 .debug_selector(move || format!("action-row-{index}"))
                 .when_some(place.line_after, |target, is_after| {
                     target.child(insertion_line(is_after, colors.accent))
@@ -1458,13 +1483,16 @@ impl ProjectPage<'_> {
     }
 }
 
-fn column_heading(text: String, colors: SettingsColors) -> AnyElement {
-    div()
-        .text_size(px(SMALL_TEXT_SIZE))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(colors.secondary_text)
-        .child(text)
-        .into_any_element()
+fn action_headings(title: String, colors: SettingsColors) -> FormRow {
+    FormRow::Row(action_columns(
+        column_heading("name-heading", title, colors),
+        column_heading("command-heading", t!("actions-column-command"), colors),
+        vec![column_heading(
+            "keys-heading",
+            t!("actions-column-keys"),
+            colors,
+        )],
+    ))
 }
 
 /// The Actions page's three columns at one width for its heading and every

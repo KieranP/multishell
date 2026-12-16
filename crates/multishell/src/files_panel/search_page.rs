@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, HighlightStyle, Hsla, MouseButton, Role,
-    SharedString, Stateful, StyledText, Window, div, list, prelude::*, px,
+    SharedString, Stateful, StyledText, Toggled, Window, div, list, prelude::*, px,
 };
 
 use super::empty_page::empty_page;
@@ -14,7 +14,7 @@ use super::file_rows::{
 };
 use super::row_menu::RowMenuTarget;
 use super::search_rows::{
-    HitId, HitRun, SearchPlaceholder, SearchRow, search_placeholder, search_rows, search_summary,
+    HitRun, SearchPlaceholder, SearchRow, search_placeholder, search_rows, search_summary,
     widest_line_number,
 };
 use super::{
@@ -24,12 +24,14 @@ use super::{
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::panel_footer::panel_footer;
+use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::MeasuredList;
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
+use crate::spoken::{search_file, search_hit};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, line_width_in};
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
@@ -208,7 +210,12 @@ pub(super) fn search_page(
     .id("search-footer")
     .debug_selector(|| FOOTER_SELECTOR.to_owned())
     .with_tooltip(summary.clone().unwrap_or_default())
-    .children(summary)
+    .children(summary.map(|summary| {
+        div()
+            .id("search-summary")
+            .reads_as(summary.clone())
+            .child(summary)
+    }))
     .when(is_searching, |footer| {
         footer.child(
             div()
@@ -283,7 +290,7 @@ fn search_toggle(
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
         .role(Role::CheckBox)
         .aria_label(SharedString::from(help.clone()))
-        .aria_selected(is_on)
+        .aria_toggled(Toggled::from(is_on))
         .with_tooltip(help)
         .font_family(MONOSPACED_FAMILY)
         .font_weight(FontWeight::SEMIBOLD)
@@ -352,8 +359,14 @@ fn search_row(
             match_count,
             is_collapsed,
         } => row_base
-            .role(Role::TreeItem)
-            .aria_label(SharedString::from(path.clone()))
+            .role(Role::Button)
+            .aria_label(search_file(
+                &name,
+                folder.as_deref(),
+                !is_collapsed,
+                match_count,
+            ))
+            .aria_expanded(!is_collapsed)
             .with_tooltip(path.clone())
             .gap(px(ROW_ITEM_GAP))
             .pl(px(6.0))
@@ -422,10 +435,12 @@ fn search_row(
                 theme.file_color(FileColorKey::FindMatch),
                 color(InterfaceColorKey::Text),
             );
-            let HitId { path, line } = id.clone();
+            let line = id.line;
+            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
             row_base
                 .role(Role::Button)
-                .aria_label(SharedString::from(format!("{path}:{line}")))
+                .aria_label(search_hit(line, &text, is_selected))
+                .aria_selected(is_selected)
                 .gap(px(HIT_ROW_GAP))
                 .pl(px(HIT_ROW_LEADING_INSET))
                 .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))

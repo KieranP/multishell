@@ -3,6 +3,7 @@
 
 use gpui::{Context, Div, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px};
 
+use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::sheet::NOTE_SIZE;
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::terminal::MONOSPACED_FAMILY;
@@ -48,6 +49,7 @@ impl SheetText {
         div()
             .id(id)
             .debug_selector(move || id.to_owned())
+            .reads_as(self.text.clone())
             .min_h_0()
             .max_h(px(self.max_height))
             .overflow_y_scroll()
@@ -72,13 +74,15 @@ impl SheetText {
         );
         has_text_below.then(|| {
             div()
-                .debug_selector(|| "sheet-more-below".to_owned())
                 .text_size(px(NOTE_SIZE))
                 .text_color(theme.interface_color(
                     InterfaceColorKey::TextSecondary,
                     InterfaceSection::QuickSwitcher,
                 ))
-                .child(SharedString::from(t!("sheet-more-below")))
+                .child(
+                    read_text("sheet-more-below", t!("sheet-more-below"))
+                        .debug_selector(|| "sheet-more-below".to_owned()),
+                )
         })
     }
 }

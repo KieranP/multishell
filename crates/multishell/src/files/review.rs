@@ -4,6 +4,7 @@
 mod anchoring;
 mod cards;
 mod comment_menu;
+mod comment_on_lines;
 mod composer;
 mod gutter_mark;
 mod line_selection;
@@ -15,6 +16,7 @@ pub(super) mod test_support;
 pub(super) use anchoring::{follow_comments, nearest_block, scope_read_against};
 pub(super) use cards::{CARD_MARGIN, CARD_SIDE_MARGIN, card};
 pub(super) use comment_menu::comment_items;
+pub(crate) use comment_on_lines::{UncommentableLines, comment_on_lines};
 pub(crate) use composer::HostsReviewCards;
 pub(super) use composer::{ReviewComposer, take_keyboard_from_composer};
 pub(super) use gutter_mark::{

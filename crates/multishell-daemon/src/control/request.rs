@@ -9,6 +9,7 @@ use super::control_key::ControlKey;
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
 use crate::git::{TextSearchQuery, UpdateMethod};
+use multishell_core::model::review_comment::DiffSide;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{ProjectPlacement, SplitAxis, TabPlacement};
@@ -333,6 +334,34 @@ pub enum ControlRequest {
         #[serde(rename = "_0")]
         query: TextSearchQuery,
     },
+    /// The worktree's review comments by its control id; none named is the one
+    /// in view, as for every review request.
+    ListReviewComments {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+    },
+    AddReviewComment {
+        #[serde(rename = "_0")]
+        order: ReviewCommentOrder,
+    },
+    /// To the agent pane named, else the one the Review page's picker shows.
+    SendReview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire_uuid::optional"
+        )]
+        to: Option<Uuid>,
+    },
+    /// As the page's Clear sent, or every comment where `sent_only` is false.
+    ClearReviewComments {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(rename = "sentOnly")]
+        sent_only: bool,
+    },
     /// Every item of the menu bar, greyed and ticked as it would draw now.
     ListMenuItems {},
     /// A menu item by its titles, `["View", "Files Pane"]`, as a click would.
@@ -600,6 +629,25 @@ pub struct NewTabOrder {
     /// Run through the login shell, a shell taking over when it quits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
+}
+
+/// A review comment the command line asks for, on lines of a file shown in a tab.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCommentOrder {
+    /// The worktree's control id; `None` for the one in view.
+    #[serde(
+        rename = "worktreeID",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub worktree_id: Option<String>,
+    /// Relative to the worktree.
+    pub path: String,
+    pub side: DiffSide,
+    /// The first and the last, any a client sends: the app refuses a file no such lines.
+    pub lines: [i64; 2],
+    pub text: String,
 }
 
 /// What `ui switcher` asks of the quick switcher; `None` leaves that part be.
@@ -1135,6 +1183,59 @@ mod tests {
         for (request, line) in lines {
             assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
             assert_eq!(ControlRequest::parse(&line), Some(request));
+        }
+    }
+
+    #[test]
+    fn each_review_request_is_written_as_the_swift_helper_wrote_it() {
+        let id = Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F);
+        let order = |worktree_id, side, lines| ControlRequest::AddReviewComment {
+            order: ReviewCommentOrder {
+                worktree_id,
+                path: "src/a.rs".to_owned(),
+                side,
+                lines,
+                text: "Why?".to_owned(),
+            },
+        };
+        let lines = [
+            (
+                ControlRequest::ListReviewComments { worktree: None },
+                r#"{"request":{"listReviewComments":{}},"v":1}"#,
+            ),
+            (
+                order(None, DiffSide::OnDisk, [3, 4]),
+                r#"{"request":{"addReviewComment":{"_0":{"lines":[3,4],"path":"src/a.rs","side":"onDisk","text":"Why?"}}},"v":1}"#,
+            ),
+            (
+                order(Some("w-1".to_owned()), DiffSide::Committed, [7, 7]),
+                r#"{"request":{"addReviewComment":{"_0":{"lines":[7,7],"path":"src/a.rs","side":"committed","text":"Why?","worktreeID":"w-1"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendReview {
+                    worktree: None,
+                    to: None,
+                },
+                r#"{"request":{"sendReview":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendReview {
+                    worktree: Some("w-1".to_owned()),
+                    to: Some(id),
+                },
+                r#"{"request":{"sendReview":{"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ClearReviewComments {
+                    worktree: None,
+                    sent_only: true,
+                },
+                r#"{"request":{"clearReviewComments":{"sentOnly":true}},"v":1}"#,
+            ),
+        ];
+        for (request, line) in lines {
+            assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
+            assert_eq!(ControlRequest::parse(line), Some(request));
         }
     }
 

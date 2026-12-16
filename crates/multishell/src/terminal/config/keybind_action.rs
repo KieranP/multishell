@@ -1,6 +1,9 @@
 use libghostty_vt::fmt::Format;
 use libghostty_vt::selection::Adjustment;
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::layout::SplitAxis;
+
+use super::window_action::{WindowAction, pane_direction};
 
 /// What a Ghostty keybind does in a pane.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +56,7 @@ pub(crate) enum KeybindAction {
     DeactivateAllKeyTables,
     /// The key does nothing at all, the program not seeing it either.
     Ignore,
+    InWindow(WindowAction),
     /// One of Ghostty's own that this app has nothing for.
     NotInThisApp,
 }
@@ -82,45 +86,25 @@ pub(crate) enum FileUse {
 
 /// See "Ghostty actions with nothing to do here" in
 /// Docs/design/terminals/keybinds.md, which gives each one's reason.
-const NOT_IN_THIS_APP: [&str; 47] = [
+const NOT_IN_THIS_APP: [&str; 27] = [
     "check_for_updates",
     "close_all_windows",
-    "close_surface",
-    "close_tab",
     "close_window",
     "crash",
-    "equalize_splits",
-    "goto_split",
-    "goto_tab",
     "goto_window",
     "inspector",
-    "last_tab",
-    "move_tab",
     "move_tab_to_new_window",
-    "new_split",
-    "new_tab",
     "new_window",
-    "next_tab",
-    "open_config",
-    "previous_tab",
     "prompt_surface_title",
-    "prompt_tab_title",
     "prompt_window_title",
-    "quit",
     "redo",
-    "reload_config",
     "reset_window_size",
-    "resize_split",
     "set_surface_title",
-    "set_tab_title",
     "set_window_theme",
     "set_window_title",
     "show_gtk_inspector",
     "show_on_screen_keyboard",
     "toggle_background_opacity",
-    "toggle_command_palette",
-    "toggle_fullscreen",
-    "toggle_maximize",
     "toggle_quick_terminal",
     "toggle_readonly",
     "toggle_secure_input",
@@ -205,14 +189,61 @@ impl KeybindAction {
             "deactivate_key_table" => Self::DeactivateKeyTable,
             "deactivate_all_key_tables" => Self::DeactivateAllKeyTables,
             "ignore" => Self::Ignore,
+            "new_tab" => Self::InWindow(WindowAction::NewTab),
+            "close_surface" => Self::InWindow(WindowAction::ClosePane),
+            "close_tab" => match parameter {
+                "" | "this" => Self::InWindow(WindowAction::CloseTab),
+                "other" | "right" => Self::NotInThisApp,
+                _ => return None,
+            },
+            "next_tab" => Self::InWindow(WindowAction::StepTab(CycleDirection::Next)),
+            "previous_tab" => Self::InWindow(WindowAction::StepTab(CycleDirection::Previous)),
+            "goto_tab" => Self::InWindow(WindowAction::ShowTab(parameter.trim().parse().ok()?)),
+            "last_tab" => Self::InWindow(WindowAction::ShowLastTab),
+            "move_tab" => Self::InWindow(WindowAction::MoveTab(parameter.trim().parse().ok()?)),
+            "set_tab_title" => Self::InWindow(WindowAction::SetTabTitle(parameter.to_owned())),
+            "prompt_tab_title" => Self::InWindow(WindowAction::RenameTab),
+            "new_split" => match parameter {
+                "right" => Self::InWindow(WindowAction::SplitPane(Some(SplitAxis::Horizontal))),
+                "down" => Self::InWindow(WindowAction::SplitPane(Some(SplitAxis::Vertical))),
+                "" | "auto" => Self::InWindow(WindowAction::SplitPane(None)),
+                "left" | "up" => Self::NotInThisApp,
+                _ => return None,
+            },
+            "goto_split" => Self::InWindow(match parameter {
+                "next" => WindowAction::StepPane(CycleDirection::Next),
+                "previous" => WindowAction::StepPane(CycleDirection::Previous),
+                direction => WindowAction::FocusPaneBeside(pane_direction(direction)?),
+            }),
+            "resize_split" => {
+                let (direction, points) = parameter.split_once(',')?;
+                Self::InWindow(WindowAction::ResizePane {
+                    direction: pane_direction(direction)?,
+                    points: points.trim().parse().ok()?,
+                })
+            }
+            "equalize_splits" => Self::InWindow(WindowAction::EqualizePanes),
+            "toggle_command_palette" => Self::InWindow(WindowAction::CommandPalette),
+            "toggle_fullscreen" => Self::InWindow(WindowAction::FullScreen),
+            "toggle_maximize" => Self::InWindow(WindowAction::Zoom),
+            "toggle_visibility" if cfg!(target_os = "macos") => {
+                Self::InWindow(WindowAction::HideApp)
+            }
+            "open_config" => Self::InWindow(WindowAction::Settings),
+            "reload_config" => Self::InWindow(WindowAction::RereadGhosttyFile),
+            "quit" => Self::InWindow(WindowAction::Quit),
             _ if NOT_IN_THIS_APP.contains(&name) => Self::NotInThisApp,
             _ => return None,
         })
     }
 
-    /// Two panes cannot both have the keyboard a find bar takes.
-    pub(crate) fn takes_keyboard(&self) -> bool {
-        matches!(self, Self::OpenFind | Self::FindSelection)
+    /// Only one pane can have the keyboard a find bar takes, and a key pressed
+    /// once opens one tab, not one for each pane.
+    pub(crate) fn acts_once(&self) -> bool {
+        matches!(
+            self,
+            Self::OpenFind | Self::FindSelection | Self::InWindow(_)
+        )
     }
 }
 
@@ -290,6 +321,8 @@ fn unescaped(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use multishell_core::model::tabs::PaneDirection;
+
     use super::*;
 
     #[test]
@@ -336,10 +369,31 @@ mod tests {
             "write_screen_file:copy,pdf",
             "copy_to_clipboard:pdf",
             "cursor_key:one",
+            "close_tab:every",
+            "new_split:sideways",
+            "goto_split",
+            "goto_tab:last",
+            "move_tab",
+            "resize_split:up",
+            "resize_split:up,-1",
             "unbind",
         ] {
             assert_eq!(KeybindAction::parse(refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    fn a_split_is_named_by_the_way_it_lies_under_either_of_ghosttys_names() {
+        let up = KeybindAction::InWindow(WindowAction::FocusPaneBeside(PaneDirection::Up));
+        assert_eq!(KeybindAction::parse("goto_split:up"), Some(up.clone()));
+        assert_eq!(KeybindAction::parse("goto_split:top"), Some(up));
+    }
+
+    #[test]
+    fn hiding_the_app_is_for_macos_alone() {
+        let hides = KeybindAction::InWindow(WindowAction::HideApp);
+        let parsed = KeybindAction::parse("toggle_visibility");
+        assert_eq!(parsed == Some(hides), cfg!(target_os = "macos"));
     }
 
     #[test]

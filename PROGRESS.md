@@ -1523,3 +1523,78 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The daemon protocol is 37
 
 </details>
+
+<details>
+<summary>adeaade6 Spoken labels for the Files panel and file tabs (17h, part 2)</summary>
+
+- A screen reader reads each Files, Changes and Search row with its change, line counts and matches, and each diff line in view with its number and staging
+- A step to a change says that change's first line, and the find bar says which match is selected
+- Review cards, the composer, notices, images and All changes headers are named
+- Two-way switches and search options tell the system which is on
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
+
+- make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given
+- The install adds a menu entry, the icon and a link to the helper in bin
+- Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
+
+</details>
+
+<details>
+<summary>74c581f3 The helper's review commands (13e)</summary>
+
+- multishell review list, add, send and clear act on a worktree's review comments, the one their pane is in unless another is named
+- review add reads the file again before it quotes its lines, and --removed comments on lines the file no longer has
+- review send pastes into the agent the Review page shows, or the pane --to names; a file it cannot write is answered, not alerted
+- The daemon protocol is 38
+
+</details>
+
+<details>
+<summary>b6fc37e0 Ghostty keybinds for tabs, splits and the window (3j)</summary>
+
+- A keybind line can open, close, step through, move and title tabs, split, step between, resize and equalize panes, and open the palette, Settings or full screen
+- Each runs the menu item that does the same, so closing and quitting still ask
+- close_tab:other, close_tab:right, new_split:left and new_split:up do nothing here; Docs/design/terminals/keybinds.md says why
+
+</details>
+
+<details>
+<summary>9d7637f4 Spoken labels for Settings and the sheets (17h, part 3)</summary>
+
+- Settings reads its headings, rows, values, captions and controls, dimmed ones as disabled, and sliders step for a reader
+- Sheets and Linux's drawn alerts are dialogs named by their title, their fields by their rows
+- An action on its Settings page moves up and down without the pointer
+- Fixed: the (i) bubbles and Agent hooks' Show took only a mouse press
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>41fce7b1 Conflicts sent to an agent (20c)</summary>
+
+- Send Conflicts To in a worktree's menus: an agent there, its pane then shown, or a new agent tab
+- The setting that sends an update's conflicts to the preferred agent in a new tab out of view
+- `worktrees update` prints the pane it opened, and is refused in the alert's words where none opened
+- Drawn menus have submenus
+- Fixed: a global agent switch stayed on for a project with its own agent while All Projects named none
+- Not yet seen on screen, nor run with a real agent
+
+</details>
+
+<details>
+<summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
+
+- The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front
+- Branches are matched to pull requests and runs by the name they are published under
+- A failed read keeps the last answer, with its age and the reason
+- `worktrees show` prints pullRequest and ci
+- The Integrations page says a repository is not on the service or has no configuration
+- Tools are looked for again each minute, where Swift looked only at launch
+- Protocol 39
+
+</details>
