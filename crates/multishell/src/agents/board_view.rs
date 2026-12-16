@@ -600,12 +600,16 @@ fn breadcrumb(
             .font_family(MONOSPACED_FAMILY)
             .text_color(color(InterfaceColorKey::Highlight))
             .child(SharedString::from(branch.into_drawn().1))
+            .into_any_element()
     } else {
         branch_name_text(
             branch,
             color(InterfaceColorKey::TextTertiary),
             color(InterfaceColorKey::Highlight),
         )
+        .id("card-branch")
+        .with_tooltip(card.worktree_name.clone())
+        .into_any_element()
     };
     div()
         .min_w_0()

@@ -16,8 +16,7 @@ use crate::agents::{
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::metrics::{
-    GLYPH_BUTTON_CORNER_RADIUS, INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP,
-    SIDEBAR_ROW_SIDE_INSET,
+    INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
 use crate::spoken::{self, SpokenPane, state_name};
 use crate::tabs::{PaneRow, dot_color_key, dot_kind};
@@ -69,6 +68,14 @@ struct PaneRowParts {
     elapsed: Option<f32>,
 }
 
+fn title_weight(row: &PaneRow) -> FontWeight {
+    if row.is_focused {
+        FontWeight::SEMIBOLD
+    } else {
+        FontWeight::NORMAL
+    }
+}
+
 fn mark_of_row(row: &PaneRow) -> PaneMark<'_> {
     PaneMark::of(row.agent.as_deref(), row.is_action)
 }
@@ -81,16 +88,12 @@ impl PaneRowParts {
         metrics: Metrics,
         width_of: TextWidth,
     ) -> PaneRowParts {
-        let mark = metrics.glyph() * mark_of_row(row).aspect_ratio();
+        let mark = metrics.pane_glyph_size() * mark_of_row(row).aspect_ratio();
         let number = row.number.map_or(0.0, |number| {
             position_badge_width(number, metrics, width_of) + SIDEBAR_GLYPH_GAP
         });
-        let weight = if row.is_focused {
-            FontWeight::MEDIUM
-        } else {
-            FontWeight::NORMAL
-        };
-        let title = width_of(&row.title, TextFace::Interface(weight), metrics.secondary());
+        let face = TextFace::Interface(title_weight(row));
+        let title = width_of(&row.title, face, metrics.caption());
         PaneRowParts {
             leading: mark + number + title,
             dot: row.state.map(|_| dot_diameter(theme)),
@@ -140,7 +143,6 @@ pub(super) fn pane_row(
     } else {
         color(InterfaceColorKey::TextSecondary)
     };
-    let glyph_height = metrics.glyph();
     let state_color = row
         .state
         .map(|state| theme.interface_color(dot_color_key(state), InterfaceSection::States));
@@ -176,9 +178,12 @@ pub(super) fn pane_row(
         .h(px(metrics.pane_row_height()))
         .pl(px(metrics.worktree_indent() + metrics.pane_glyph_size()))
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
-        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-        .hover(|row| row.bg(color(InterfaceColorKey::Fill)))
-        .child(pane_mark(mark_of_row(row), glyph_height, text, theme))
+        .child(pane_mark(
+            mark_of_row(row),
+            metrics.pane_glyph_size(),
+            text,
+            theme,
+        ))
         .when_some(row.number, |line, number| {
             line.child(position_badge(
                 number,
@@ -190,10 +195,8 @@ pub(super) fn pane_row(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(metrics.secondary()))
-                .when(row.is_focused, |title| {
-                    title.font_weight(FontWeight::MEDIUM)
-                })
+                .text_size(px(metrics.caption()))
+                .font_weight(title_weight(row))
                 .text_color(text)
                 .child(SharedString::from(row.title.clone())),
         )

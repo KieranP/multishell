@@ -1,7 +1,9 @@
 //! One line's drawn width, for a view that decides what fits before it lays
 //! the line out.
 
-use gpui::{Font, FontWeight, Hsla, SharedString, TextRun, Window, font, px};
+use std::sync::Arc;
+
+use gpui::{Font, FontFeatures, FontWeight, Hsla, SharedString, TextRun, Window, font, px};
 
 use crate::terminal::MONOSPACED_FAMILY;
 
@@ -9,7 +11,14 @@ use crate::terminal::MONOSPACED_FAMILY;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextFace {
     Interface(FontWeight),
+    /// The interface face with `tabular_digits`.
+    InterfaceDigits(FontWeight),
     Monospaced,
+}
+
+/// Every digit as wide as any other, so a count that changes moves nothing.
+pub(crate) fn tabular_digits() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
 }
 
 /// Measures one line of text: its text, face and size.
@@ -25,6 +34,11 @@ pub(crate) fn line_width_in(
         let font = match face {
             TextFace::Interface(weight) => Font {
                 weight,
+                ..font(ui_font_family.clone())
+            },
+            TextFace::InterfaceDigits(weight) => Font {
+                weight,
+                features: tabular_digits(),
                 ..font(ui_font_family.clone())
             },
             TextFace::Monospaced => font(MONOSPACED_FAMILY),

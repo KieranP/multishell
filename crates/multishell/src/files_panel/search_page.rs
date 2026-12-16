@@ -24,9 +24,9 @@ use super::{
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::panel_footer::panel_footer;
+use crate::components::progress_spinner::progress_spinner;
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::MeasuredList;
-use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -222,11 +222,7 @@ pub(super) fn search_page(
                 .id("search-spinner")
                 .role(Role::ProgressIndicator)
                 .aria_label(t!("search-page-searching"))
-                .child(state_dot(
-                    StateDotKind::OrbitingArc,
-                    color(InterfaceColorKey::TextSecondary),
-                    SPINNER_SIDE,
-                )),
+                .child(progress_spinner(theme, SPINNER_SIDE)),
         )
     });
     div()

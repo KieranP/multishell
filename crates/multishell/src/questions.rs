@@ -53,6 +53,21 @@ impl Confirmation {
         }
     }
 
+    /// Ends or removes something, as Swift's red alerts did; a quit does not.
+    fn is_destructive(&self) -> bool {
+        match self {
+            Confirmation::ClosePane(_)
+            | Confirmation::CloseTab(_)
+            | Confirmation::RemoveProject(_)
+            | Confirmation::RemoveWorktree(_)
+            | Confirmation::AbortUpdate(_)
+            | Confirmation::RestartAction(..) => true,
+            Confirmation::Quit | Confirmation::UpdateWorktree(_) | Confirmation::PushBranch(_) => {
+                false
+            }
+        }
+    }
+
     fn is_moot(&self, cx: &App) -> bool {
         let Some(workspace) = saved_workspace(cx) else {
             return false;
@@ -192,6 +207,7 @@ pub(crate) fn choose(
                 message: message.to_owned(),
             },
             buttons,
+            is_destructive: confirmation.is_destructive(),
         };
         let (id, chosen) = raise(question, window, cx);
         let held = hold(Standing::Prompt(confirmation, id), cx);
@@ -352,6 +368,36 @@ mod tests {
         });
         subjects.cx.run_until_parked();
         assert!(subjects.is_standing());
+    }
+
+    #[test]
+    fn only_what_ends_or_removes_something_is_red_and_never_its_cancel() {
+        let asked = asking();
+        let worktree = PathBuf::from(FEATURE);
+        for (question, is_red) in [
+            (Confirmation::ClosePane(asked.pane), true),
+            (Confirmation::CloseTab(asked.tab), true),
+            (Confirmation::RemoveProject(PathBuf::from(REPOSITORY)), true),
+            (Confirmation::RemoveWorktree(worktree.clone()), true),
+            (Confirmation::AbortUpdate(worktree.clone()), true),
+            (
+                Confirmation::RestartAction(asked.pane, "Test".to_owned()),
+                true,
+            ),
+            (Confirmation::Quit, false),
+            (Confirmation::UpdateWorktree(worktree.clone()), false),
+            (Confirmation::PushBranch(worktree), false),
+        ] {
+            let mut asking = asking();
+            asking.cx.update(drawn_alert::init);
+            asking.ask("Sure?", question.clone());
+
+            let red = asking
+                .cx
+                .update(|cx| drawn_alert::red_buttons_for_test("Sure?", cx));
+            let expected: &[&str] = if is_red { &["Go Ahead"] } else { &[] };
+            assert_eq!(red, expected, "{question:?}");
+        }
     }
 
     #[test]
