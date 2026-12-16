@@ -1,7 +1,7 @@
 //! Scratch repositories for the tests of what the daemon asks git.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use multishell_test_support::scratch::{physical_path, scratch_dir};
 
@@ -14,7 +14,18 @@ pub(crate) fn git_for_tests() -> PathBuf {
 /// git as a user would run it, with no config of the account's own. A commit's
 /// detached auto maintenance would prune a test's half-made `.git/worktrees`.
 pub(crate) fn git_in(directory: &Path, arguments: &[&str]) -> String {
-    let output = Command::new(git_for_tests())
+    let output = run_in(directory, arguments);
+    assert!(output.status.success(), "{arguments:?}: {output:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// `git_in` where it may exit non-zero, as one stopping on a conflict does.
+pub(crate) fn try_git(directory: &Path, arguments: &[&str]) {
+    let _stopped = run_in(directory, arguments);
+}
+
+fn run_in(directory: &Path, arguments: &[&str]) -> Output {
+    Command::new(git_for_tests())
         .args([
             "-c",
             "init.defaultBranch=main",
@@ -29,10 +40,9 @@ pub(crate) fn git_in(directory: &Path, arguments: &[&str]) -> String {
         .current_dir(directory)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_EDITOR", "true")
         .output()
-        .unwrap();
-    assert!(output.status.success(), "{arguments:?}: {output:?}");
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        .unwrap()
 }
 
 /// A repository `widgets` with one commit on main, in a scratch folder that

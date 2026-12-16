@@ -779,13 +779,16 @@ capture.sh does.
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:
+  - [x] The daemon's side: the stop on the worktree's status, its paths, branch
+        and mark read on request, and an abort of that one stop.
   - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [ ] Abort, asking where an agent is working.
-  - [ ] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
-        and an alert where the paste fails.
-  - [ ] The setting that sends conflicts to the preferred agent in a new tab by
-        itself, global and per project, which saves but does nothing today.
+  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
+        pane then shown, and an alert where the paste fails.
+  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
+        a new tab by itself, global and per project, which saves but does nothing
+        today.
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
