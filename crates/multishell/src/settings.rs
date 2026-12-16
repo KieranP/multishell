@@ -73,6 +73,11 @@ fn open_window(cx: &App) -> Option<WindowHandle<SettingsView>> {
     cx.try_global::<SettingsWindow>().map(|it| it.0)
 }
 
+#[cfg(test)]
+pub(crate) fn is_open_for_test(cx: &App) -> bool {
+    open_window(cx).is_some()
+}
+
 /// Whether it has the keyboard.
 pub(crate) fn is_in_front(cx: &App) -> bool {
     open_window(cx).is_some_and(|handle| cx.active_window() == Some(handle.into()))

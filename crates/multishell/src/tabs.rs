@@ -3,6 +3,7 @@
 
 mod closing;
 mod group_view;
+mod keyed_changes;
 mod navigation;
 mod no_tabs_placeholder;
 mod open_panes;
@@ -20,7 +21,7 @@ pub(crate) use navigation::{TabPosition, numbered_panes};
 pub(crate) use open_panes::OpenPanes;
 pub(crate) use split_math::{
     MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, ShareRefusal, available as split_room,
-    share_refusal, sizes as split_sizes,
+    drawn_length, share_refusal, sizes as split_sizes,
 };
 pub(crate) use strip_layout::{TabStripLayout, TabStripWidths};
 pub(crate) use tab_area::{PanePlace, PaneRow, ShowTab, TabArea, show_tab_shortcuts};

@@ -41,25 +41,26 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   hook or `git worktree add` running then, or the next one where none is. A
   `worktrees update` stops once its fetch ends, before git writes to the branch.
 
-The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-screen`,
-`sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
-`--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
-`select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
-`find`, `panes` `split`, `select`, `close`, `type`, `paste`, `key`, `show`,
-`read`, `wait`, `find` and `clear-status`, `config global` `list`, `get` and
-`set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
-`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
-`refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
-`update`, `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
-`resize-groups`, `actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
+The requests in this build are `open`, `info`, `quit`, `window` `size`,
+`full-screen`, `sidebar-width` and `panel-width`, `debug screenshot` (window,
+one pane or `--settings`), `tabs` `list`, `open`, `open-file`,
+`open-all-changes`, `show`, `select`, `close`, `move`, `rename`, `resize`,
+`clear-status`, `step` and `find`, `panes` `split`, `select`, `close`, `type`,
+`paste`, `key`, `show`, `read`, `wait`, `find` and `clear-status`, `config
+global` `list`, `get` and `set`, `config project` `list`, `get` and `set`,
+`projects` `list`, `add`, `remove`, `move`, `expand`, `collapse`,
+`expand-hidden`, `collapse-hidden`, `refresh` and `fetch`, `sidebar list`, `ui
+filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
+`auto-rename`, `select`, `hide`, `unhide`, `clear-status` and `resize-groups`,
+`actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
-`install-agent-hooks` and `remove-agent-hooks`. Any other command or subcommand
-the Swift helper knew exits 2 with "X is not in this build of Multishell yet", a
-usage error, so a script sees the same code as for a typo. A refusal's hint
-keeps Swift's words even where it names such a command, since each lands with a
-later step.
+`search`, `review` `list`, `add`, `send` and `clear`, `debug report` and `debug
+notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew
+exits 2 with "X is not in this build of Multishell yet", a usage error, so a
+script sees the same code as for a typo. A refusal's hint keeps Swift's words
+even where it names such a command, since each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -107,6 +108,9 @@ later step.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.
+- **`review send` while an earlier Send is still writing its file is refused**
+  with `nothingToSend`, the comments being on their way. Swift wrote the file
+  and pasted in one call, so no second Send could come between.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
   showed the "Not a git repository" alert in the window; the helper's caller is
   a script, which reads the refusal.
@@ -115,7 +119,8 @@ later step.
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` and `full-screen` cannot refuse
-  `windowMinimized`, nor `tabs step` `windowMinimized` or `windowCovered`.
+  `windowMinimized`, nor `tabs step` and `review add` `windowMinimized` or
+  `windowCovered`.
   `areDebugToolsEnabled` is false until those land.
 - **`window size` moves no window**: GPUI only sizes one, so a window grown past
   its screen's edge runs off it, where Swift slid it back on. The size is still

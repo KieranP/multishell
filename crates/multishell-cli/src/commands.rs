@@ -8,6 +8,7 @@ mod debug;
 mod files;
 mod panes;
 mod projects;
+mod review;
 mod sidebar;
 mod tabs;
 mod ui;
@@ -27,6 +28,7 @@ pub(crate) const DEBUG: &str = "debug";
 pub(crate) const FILES: &str = "files";
 pub(crate) const PANES: &str = "panes";
 pub(crate) const PROJECTS: &str = "projects";
+pub(crate) const REVIEW: &str = "review";
 pub(crate) const SIDEBAR: &str = "sidebar";
 pub(crate) const TABS: &str = "tabs";
 pub(crate) const UI: &str = "ui";
@@ -34,7 +36,7 @@ pub(crate) const WINDOW: &str = "window";
 pub(crate) const WORKTREES: &str = "worktrees";
 
 /// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 3] = ["ci", "pr", "review"];
+const LATER_COMMANDS: [&str; 2] = ["ci", "pr"];
 
 /// `None` for a word that names no command driving the app.
 pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Option<Outcome> {
@@ -50,6 +52,7 @@ pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Op
         FILES => files::run_files(rest, environment),
         PANES => panes::run_panes(rest, environment),
         PROJECTS => projects::run_projects(rest, environment),
+        REVIEW => review::run_review(rest, environment),
         SIDEBAR => sidebar::run_sidebar(rest, environment),
         TABS => tabs::run_tabs(rest, environment),
         UI => ui::run_ui(rest, environment),

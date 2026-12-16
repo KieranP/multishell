@@ -1534,3 +1534,42 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Not yet heard in VoiceOver or Orca
 
 </details>
+
+<details>
+<summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
+
+- make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given
+- The install adds a menu entry, the icon and a link to the helper in bin
+- Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
+
+</details>
+
+<details>
+<summary>74c581f3 The helper's review commands (13e)</summary>
+
+- multishell review list, add, send and clear act on a worktree's review comments, the one their pane is in unless another is named
+- review add reads the file again before it quotes its lines, and --removed comments on lines the file no longer has
+- review send pastes into the agent the Review page shows, or the pane --to names; a file it cannot write is answered, not alerted
+- The daemon protocol is 38
+
+</details>
+
+<details>
+<summary>b6fc37e0 Ghostty keybinds for tabs, splits and the window (3j)</summary>
+
+- A keybind line can open, close, step through, move and title tabs, split, step between, resize and equalize panes, and open the palette, Settings or full screen
+- Each runs the menu item that does the same, so closing and quitting still ask
+- close_tab:other, close_tab:right, new_split:left and new_split:up do nothing here; Docs/design/terminals/keybinds.md says why
+
+</details>
+
+<details>
+<summary>9d7637f4 Spoken labels for Settings and the sheets (17h, part 3)</summary>
+
+- Settings reads its headings, rows, values, captions and controls, dimmed ones as disabled, and sliders step for a reader
+- Sheets and Linux's drawn alerts are dialogs named by their title, their fields by their rows
+- An action on its Settings page moves up and down without the pointer
+- Fixed: the (i) bubbles and Agent hooks' Show took only a mouse press
+- Not yet heard in VoiceOver or Orca
+
+</details>

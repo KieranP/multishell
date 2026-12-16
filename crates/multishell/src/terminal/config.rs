@@ -23,6 +23,7 @@ mod setting;
 mod shell_integration_features;
 mod terminal_settings;
 mod value;
+mod window_action;
 
 pub(crate) use bold_color::BoldColor;
 pub(crate) use clipboard_access::ClipboardAccess;
@@ -36,3 +37,4 @@ pub(crate) use mouse_shift_capture::MouseShiftCapture;
 pub(crate) use right_click_action::RightClickAction;
 pub(crate) use scroll_multiplier::ScrollMultiplier;
 pub(crate) use terminal_settings::TerminalSettings;
+pub(crate) use window_action::WindowAction;

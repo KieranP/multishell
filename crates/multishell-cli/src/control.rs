@@ -104,6 +104,14 @@ pub(crate) fn output_unless_cut_short(
     }
 }
 
+/// As `output`, with a refusal answered for the caller to read.
+pub(crate) fn answer(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+) -> Result<ControlReply, Failure> {
+    answer_within(request_to_send, environment, Some(ANSWER_TIMEOUT))
+}
+
 /// The app's reply, a refusal included; no answer at all fails in words.
 fn answer_within(
     request_to_send: &ControlRequest,
@@ -146,19 +154,22 @@ pub(crate) fn ask_without_timeout(
 }
 
 /// As `ask`, asked again while `tab`'s rows are read, each ask its own
-/// timeout; a wait that runs out ends on that refusal.
+/// timeout; a wait that runs out ends on that refusal. `None` waits on any tab,
+/// for a request naming a file.
 pub(crate) fn ask_once_read(
     request_to_send: &ControlRequest,
-    tab: Uuid,
+    tab: Option<Uuid>,
     environment: &Environment,
 ) -> Result<i32, Failure> {
     let deadline = Instant::now() + FILE_TAB_READ_TIMEOUT;
     loop {
-        let answer = answer_within(request_to_send, environment, Some(ANSWER_TIMEOUT))?;
+        let answer = answer(request_to_send, environment)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         match &answer.refusal {
             None => return print_answer(answer.output),
-            Some(ControlRefusal::FileTabNotRead { id }) if *id == tab && !remaining.is_zero() => {
+            Some(ControlRefusal::FileTabNotRead { id })
+                if tab.is_none_or(|tab| *id == tab) && !remaining.is_zero() =>
+            {
                 std::thread::sleep(FILE_TAB_READ_POLL_INTERVAL.min(remaining));
             }
             Some(refusal) => return Err(refused(refusal)),

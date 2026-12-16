@@ -48,6 +48,7 @@ mod terminal;
 mod text_width;
 mod theme;
 mod window_frame;
+mod window_keybinds;
 mod window_requests;
 mod words;
 mod workspace;

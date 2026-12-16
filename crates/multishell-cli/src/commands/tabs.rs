@@ -72,7 +72,7 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
             let tab = tab_or_pane_id(id, TABS)?;
             ask_once_read(
                 &ControlRequest::StepToChange { tab, direction },
-                tab,
+                Some(tab),
                 environment,
             )
         }
@@ -85,7 +85,7 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
             if is_close {
                 ask(&request, environment)
             } else {
-                ask_once_read(&request, id, environment)
+                ask_once_read(&request, Some(id), environment)
             }
         }
         ("select", [id]) => {
