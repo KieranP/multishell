@@ -2,8 +2,8 @@
 //! stand-in takes no keys and cannot be taken down from outside.
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Global, PromptButton, PromptResponse, Role,
-    WeakEntity, Window, actions, div, hsla, prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, PromptButton,
+    PromptResponse, Role, WeakEntity, Window, actions, div, hsla, prelude::*, px,
 };
 
 use crate::app::Shortcut;
@@ -31,6 +31,8 @@ pub(crate) struct DrawnAlert {
     title: String,
     message: String,
     buttons: Vec<PromptButton>,
+    /// The labels of those drawn red.
+    red_buttons: Vec<String>,
     focus_handle: FocusHandle,
 }
 
@@ -55,6 +57,7 @@ pub(crate) fn init(cx: &mut App) {
             title: title.to_owned(),
             message: message.unwrap_or_default().to_owned(),
             buttons: buttons.to_vec(),
+            red_buttons: Vec::new(),
             focus_handle: cx.focus_handle(),
         });
         let drawn = &mut cx.default_global::<DrawnAlerts>().0;
@@ -66,13 +69,35 @@ pub(crate) fn init(cx: &mut App) {
 
 /// Answers the alert titled `title` with its button at `answer`, if it is up.
 pub(crate) fn answer(title: &str, answer: usize, cx: &mut App) {
-    let drawn = cx.default_global::<DrawnAlerts>().0.iter();
-    let drawn: Vec<_> = drawn.filter_map(WeakEntity::upgrade).collect();
-    for alert in drawn {
-        if alert.read(cx).title == title {
-            alert.update(cx, |_, cx| cx.emit(PromptResponse(answer)));
-        }
+    for alert in titled(title, cx) {
+        alert.update(cx, |_, cx| cx.emit(PromptResponse(answer)));
     }
+}
+
+/// Draws the buttons of these labels red, on the alert titled `title` if it is up.
+pub(crate) fn redden(title: &str, buttons: Vec<String>, cx: &mut App) {
+    for alert in titled(title, cx) {
+        alert.update(cx, |alert, cx| {
+            alert.red_buttons.clone_from(&buttons);
+            cx.notify();
+        });
+    }
+}
+
+fn titled(title: &str, cx: &mut App) -> Vec<Entity<DrawnAlert>> {
+    let drawn = cx.default_global::<DrawnAlerts>().0.iter();
+    let mut drawn: Vec<_> = drawn.filter_map(WeakEntity::upgrade).collect();
+    drawn.retain(|alert| alert.read(cx).title == title);
+    drawn
+}
+
+#[cfg(test)]
+pub(crate) fn red_buttons_for_test(title: &str, cx: &mut App) -> Vec<String> {
+    let alerts = titled(title, cx);
+    alerts
+        .iter()
+        .flat_map(|alert| alert.read(cx).red_buttons.clone())
+        .collect()
 }
 
 impl DrawnAlert {
@@ -99,6 +124,13 @@ impl Render for DrawnAlert {
             text: color(InterfaceColorKey::TextSecondary),
             ..first_colors
         };
+        let red = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
+        let red_colors = BlockButtonColors {
+            border: red,
+            text: red,
+            hovered_text: red,
+            ..first_colors
+        };
         // The first is rightmost, as in every sheet.
         let buttons = self
             .buttons
@@ -106,10 +138,14 @@ impl Render for DrawnAlert {
             .enumerate()
             .rev()
             .map(|(index, button)| {
-                let colors = if index == 0 {
-                    first_colors
-                } else {
-                    other_colors
+                let is_red = self
+                    .red_buttons
+                    .iter()
+                    .any(|red| *red == button.label().as_ref());
+                let colors = match index {
+                    _ if is_red => red_colors,
+                    0 => first_colors,
+                    _ => other_colors,
                 };
                 block_button(
                     format!("drawn-alert-button-{index}"),

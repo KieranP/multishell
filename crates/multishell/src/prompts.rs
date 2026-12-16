@@ -10,7 +10,7 @@ use gpui::{
 use tokio::sync::oneshot;
 
 use crate::alert_words::AlertWords;
-use crate::platform::dismiss_alert;
+use crate::platform::{dismiss_alert, redden_alert};
 use crate::presentations::{Presentation, PresentationKind};
 
 pub(crate) struct Prompt {
@@ -19,6 +19,8 @@ pub(crate) struct Prompt {
     pub(crate) words: AlertWords,
     /// A question has a Cancel. An alert with none is put away by its first.
     pub(crate) buttons: Vec<PromptButton>,
+    /// Each button but Cancel removes something or ends what runs, so is red.
+    pub(crate) is_destructive: bool,
 }
 
 impl Prompt {
@@ -32,6 +34,11 @@ impl Prompt {
     fn show(&self, window: &mut Window, cx: &mut App) -> PromptAnswer {
         let AlertWords { title, message } = &self.words;
         let answer = window.prompt(self.level, title, Some(message), &self.buttons, cx);
+        if self.is_destructive {
+            let others = self.buttons.iter().filter(|button| !button.is_cancel());
+            let red = others.map(|button| button.label().to_string()).collect();
+            redden_alert(title, red, cx);
+        }
         Box::pin(async move { answer.await.ok() })
     }
 }

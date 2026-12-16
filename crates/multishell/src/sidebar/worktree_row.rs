@@ -11,6 +11,7 @@ use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{SessionState, WorktreeStatus};
 
 use super::service_glyphs::{service_glyphs, service_glyphs_width};
+use crate::components::progress_spinner::progress_spinner;
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
@@ -23,7 +24,7 @@ use crate::services::{ServiceMarks, ServiceWords};
 use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::text_width::{TextFace, TextWidth};
+use crate::text_width::{TextFace, TextWidth, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::worktrees::{
@@ -33,7 +34,12 @@ use crate::worktrees::{
 /// Swift's StateDot on a sidebar row.
 const ROW_DOT_SIZE: f32 = 7.0;
 const COUNT_SIDE_PADDING: f32 = 6.0;
-const COUNT_MIN_WIDTH: f32 = 20.0;
+const COUNT_VERTICAL_PADDING: f32 = 1.0;
+/// Held beside 9 and 10 alike, so the glyphs before the count stay put.
+const NARROWEST_COUNT: &str = "00";
+const COUNT_WEIGHT: FontWeight = FontWeight::SEMIBOLD;
+/// How far a row's name is held back until the row is selected.
+const UNSELECTED_NAME_OPACITY: f32 = 0.85;
 /// Between a git badge's counts, as Swift's HStack spaced them.
 const BADGE_PART_GAP: f32 = 4.0;
 /// What a crowded row keeps of its name, in the name's own face, before it
@@ -258,12 +264,12 @@ pub(crate) fn badges_width(
         widths.push(service_glyphs_width(services, metrics));
     }
     if fit.shows_count && tab_count > 0 {
-        let digits = width_of(
-            &tab_count.to_string(),
-            TextFace::Interface(FontWeight::NORMAL),
-            metrics.badge(),
-        );
-        widths.push((digits + 2.0 * COUNT_SIDE_PADDING).max(COUNT_MIN_WIDTH));
+        let digits = |count: &str| {
+            let face = TextFace::InterfaceDigits(COUNT_WEIGHT);
+            width_of(count, face, metrics.badge())
+        };
+        let count = digits(&tab_count.to_string()).max(digits(NARROWEST_COUNT));
+        widths.push(count + 2.0 * COUNT_SIDE_PADDING);
     }
     let gaps = widths.len().saturating_sub(1) as f32 * SIDEBAR_GLYPH_GAP;
     widths.iter().sum::<f32>() + gaps
@@ -356,6 +362,14 @@ pub(super) fn row_branch_form(
     })
 }
 
+fn name_color(text: Hsla, is_selected: bool) -> Hsla {
+    if is_selected {
+        text
+    } else {
+        text.opacity(UNSELECTED_NAME_OPACITY)
+    }
+}
+
 /// `clear_auto_rename_failure` runs on a click on that warning,
 /// `show_modified_files` on one on the git counts, `show_page` on a service's glyph.
 pub(crate) fn worktree_row(
@@ -371,13 +385,16 @@ pub(crate) fn worktree_row(
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     let name_has_two_lines = look.custom_name.is_some() || look.name_field.is_some();
     let dimmed = color(InterfaceColorKey::TextTertiary);
+    let name_color = name_color(color(InterfaceColorKey::Text), look.is_selected);
     let leaf_color = if name_has_two_lines {
         dimmed
     } else {
-        color(InterfaceColorKey::Text)
+        name_color
     };
     let branch = branch_name_text(look.name, dimmed, leaf_color)
-        .text_size(px(branch_size(name_has_two_lines, metrics)));
+        .id((id.clone(), "branch"))
+        .text_size(px(branch_size(name_has_two_lines, metrics)))
+        .with_tooltip(look.branch.clone());
     let name: AnyElement = match (look.name_field, look.custom_name) {
         (Some(field), _) => div()
             .flex_1()
@@ -404,7 +421,7 @@ pub(crate) fn worktree_row(
                     .truncate()
                     .text_size(px(metrics.secondary()))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(color(InterfaceColorKey::Text))
+                    .text_color(name_color)
                     .child(SharedString::from(custom_name)),
             )
             .child(branch)
@@ -443,14 +460,17 @@ pub(crate) fn worktree_row(
         div()
             .flex_none()
             .flex()
+            .flex_col()
             .items_center()
-            .justify_center()
-            .min_w(px(COUNT_MIN_WIDTH))
             .px(px(COUNT_SIDE_PADDING))
+            .py(px(COUNT_VERTICAL_PADDING))
             .rounded_full()
             .bg(color(InterfaceColorKey::Fill))
             .text_size(px(metrics.badge()))
+            .font_weight(COUNT_WEIGHT)
+            .font_features(tabular_digits())
             .text_color(color(InterfaceColorKey::TextSecondary))
+            .child(div().h_0().invisible().child(NARROWEST_COUNT))
             .child(SharedString::from(look.tab_count.to_string()))
             .id((id.clone(), "count"))
             .with_tooltip(t!("count-terminals", count = look.tab_count))
@@ -478,9 +498,6 @@ pub(crate) fn worktree_row(
         .when(look.is_selected, |row| {
             row.bg(color(InterfaceColorKey::SelectionBackground))
         })
-        .when(!look.is_selected, |row| {
-            row.hover(|row| row.bg(color(InterfaceColorKey::Fill)))
-        })
         .child(
             div()
                 .id((id, "dot"))
@@ -502,7 +519,7 @@ pub(crate) fn worktree_row(
         .children(count)
 }
 
-/// One look for anything under way, the orbit, and one for anything that
+/// One look for anything under way, the spinner, and one for anything that
 /// failed, the warning, so each reads one way.
 fn activity_glyphs(
     row: &gpui::ElementId,
@@ -513,10 +530,6 @@ fn activity_glyphs(
 ) -> Vec<AnyElement> {
     let side = metrics.badge();
     let failure = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
-    let working = theme.interface_color(
-        InterfaceColorKey::TextSecondary,
-        InterfaceSection::ProjectsPanel,
-    );
     let warning = move || {
         svg()
             .path(Icon::Warning.path())
@@ -540,7 +553,7 @@ fn activity_glyphs(
                 .size(px(side));
             match activity {
                 RowActivity::Running(text) => slot
-                    .child(state_dot(StateDotKind::OrbitingArc, working, side))
+                    .child(progress_spinner(theme, side))
                     .role(Role::ProgressIndicator)
                     .aria_label(text.clone())
                     .with_tooltip(text),
@@ -839,6 +852,32 @@ mod tests {
     }
 
     #[test]
+    fn a_count_of_one_digit_takes_the_width_of_two_and_three_take_their_own() {
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let fit = RowBadgeFit {
+            shows_count: true,
+            ..CROWDED
+        };
+        let width = |tab_count| {
+            let (git, services) = (RowGitState::default(), ServiceMarks::default());
+            badges_width(&git, services, tab_count, 0, fit, metrics, &|text, _, _| {
+                text.len() as f32 * 7.0
+            })
+        };
+
+        assert_eq!(width(9), 26.0);
+        assert_eq!(width(10), width(9));
+        assert_eq!(width(100), 33.0);
+    }
+
+    #[test]
+    fn a_rows_name_is_held_back_until_it_is_selected() {
+        let text = gpui::hsla(0.0, 0.0, 1.0, 1.0);
+        assert_eq!(name_color(text, true), text);
+        assert_eq!(name_color(text, false).a, UNSELECTED_NAME_OPACITY);
+    }
+
+    #[test]
     fn a_cramped_branch_name_gives_up_its_prefix_then_cuts_its_leaf_in_the_middle() {
         let width = |text: &str| text.chars().count() as f32 * 10.0;
         let form = |name, room| branch_name_form(name, room, &width);
@@ -888,7 +927,9 @@ mod tests {
     fn a_name_keeps_room_for_abc_and_an_ellipsis_in_its_own_face_before_a_badge_drops() {
         let width_of = |text: &str, face: TextFace, _: f32| match face {
             TextFace::Monospaced => text.chars().count() as f32 * 10.0,
-            TextFace::Interface(_) => text.chars().count() as f32 * 5.0,
+            TextFace::Interface(_) | TextFace::InterfaceDigits(_) => {
+                text.chars().count() as f32 * 5.0
+            }
         };
         let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
         let wide = badge_room(400.0, metrics, &width_of);

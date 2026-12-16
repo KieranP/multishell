@@ -10,7 +10,8 @@ use multishell_daemon::SessionState;
 
 use crate::components::corner_badge::CornerBadgeLayout;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
-use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::progress_spinner::progress_spinner;
+use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::HostState;
 use crate::icons::Icon;
@@ -27,6 +28,8 @@ use crate::words::t;
 
 const ITEM_GAP: f32 = 6.0;
 const CHEVRON_COLUMN_WIDTH: f32 = 10.0;
+/// Swift's mini spinner at 0.7 of its size, inside the icon's slot.
+const FETCHING_SPINNER_SIDE: f32 = 7.0;
 /// The least room the name leaves before the +.
 const SPACER_MIN_WIDTH: f32 = 4.0;
 const NEW_WORKTREE_GROUP: &str = "new-worktree";
@@ -183,11 +186,7 @@ pub(crate) fn toggle_area(
             .items_center()
             .justify_center()
             .size(px(metrics.project_icon_slot()))
-            .child(state_dot(
-                StateDotKind::OrbitingArc,
-                color(InterfaceColorKey::TextSecondary),
-                metrics.badge(),
-            ))
+            .child(progress_spinner(theme, FETCHING_SPINNER_SIDE))
             .with_tooltip(t!("sidebar-fetching"))
             .into_any_element(),
         ProjectRowSlot::CollapsedState(state) => {

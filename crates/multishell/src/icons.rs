@@ -100,6 +100,7 @@ icons! {
     Sliders = "sliders.svg",
     Sort = "sort.svg",
     SpeechBubble = "speech-bubble.svg",
+    Spinner = "spinner.svg",
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",
     Terminal = "terminal.svg",

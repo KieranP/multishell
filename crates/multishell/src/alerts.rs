@@ -42,6 +42,7 @@ fn tell_at(
             message: message.to_owned(),
         },
         buttons: vec![PromptButton::Ok(t!("action-ok").into())],
+        is_destructive: false,
     };
     let (_, answer) = raise(alert, window, cx);
     async move {

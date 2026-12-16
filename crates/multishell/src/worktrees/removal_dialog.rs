@@ -296,6 +296,7 @@ async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
                 message: notice.message,
             },
             buttons,
+            is_destructive: notice.force_deletion.is_some(),
         };
         let Ok((_, answer)) = cx.update(|window, cx| raise(alert, window, cx)) else {
             return;

@@ -33,6 +33,11 @@
 - **macOS 27's alert button keeps no bezel colour**, and draws a destructive one
   red itself, the one taking Return solid in a key window and the rest pale; so
   the test of the red reads the drawing there, offscreen.
+- **The Rust app reddens GPUI's alert once it is up**, found by its title, since
+  GPUI marks no button destructive. Marking after AppKit's layout leaves Return
+  where it was, but a layout after that takes it off, so `redden_alert` goes
+  over the buttons three times in the alert's first half second. Linux's drawn
+  alert gives the same buttons red text and edges.
 - **Clearing the pending value takes the sheet down with it.** A worktree
   removed outside the app clears `pendingWorktreeRemoval`, and a sheet left
   standing would confirm a removal on a path git no longer knows

@@ -7,10 +7,7 @@ use multishell_daemon::SessionState;
 use super::project_row::{collapsed_state, collapsed_state_dot};
 use super::worktree_row::width_around_glyph;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
-use crate::metrics::{
-    GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
-    STATE_DOT_DIAMETER,
-};
+use crate::metrics::{Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET, STATE_DOT_DIAMETER};
 use crate::spoken;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -62,8 +59,6 @@ pub(super) fn hidden_section_row(
         .h(px(metrics.row_height()))
         .pl(px(metrics.worktree_indent()))
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
-        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-        .hover(|row| row.bg(color(InterfaceColorKey::Fill)))
         .text_color(text)
         .child(
             div()
