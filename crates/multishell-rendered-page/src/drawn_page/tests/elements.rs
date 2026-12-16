@@ -1,4 +1,5 @@
 use super::*;
+use crate::style::style_with_code_family;
 
 #[test]
 fn a_closed_details_shows_its_summary_alone_and_an_open_one_its_text() {
@@ -49,6 +50,7 @@ fn an_image_keeps_its_place_until_it_is_known_not_to_come() {
             &plain_style(true),
         ),
         "README.md",
+        &[],
         move |_, reply| {
             let _ = hold.send(reply);
         },
@@ -60,8 +62,10 @@ fn an_image_keeps_its_place_until_it_is_known_not_to_come() {
     held.recv().unwrap().answer(None);
     let refused = wait(page.lay_out(VIEWPORT)).unwrap();
 
-    assert!(awaited.height > 300);
-    assert!(refused.height < 300);
+    assert!(awaited.size.height > 300);
+    assert!(awaited.awaits_images);
+    assert!(refused.size.height < 300);
+    assert!(!refused.awaits_images);
 }
 
 #[test]
@@ -69,6 +73,18 @@ fn a_task_lists_box_is_no_taller_than_its_text() {
     let place = Places::markdown("- [x] *done*\n");
 
     assert!(place.of_element("input").height <= place.of_element("em").height);
+}
+
+#[test]
+fn a_tables_cells_are_padded_about_their_text_with_one_border_between_them() {
+    let place = Places::markdown("word\n\n| <b>a</b> | <i>b</i> |\n|-|-|\n| <s>c</s> | d |\n");
+
+    let text = place.of_element("b");
+    let across = place.of_element("i").x - (text.x + text.width);
+    let down = place.of_element("td").y - place.of_element("th").y;
+    assert!((across - 27.0).abs() < 1.0, "{across}");
+    let line = place.of_element("p").height;
+    assert!((down - line - 13.0).abs() < 1.0, "{down} {line}");
 }
 
 #[test]
@@ -97,6 +113,40 @@ fn text_and_code_are_drawn_upright_and_only_emphasis_slanted() {
         let emphasised = format!("*{bar}*");
         assert!(!has_upright_stem(&emphasised), "{emphasised}");
     }
+}
+
+#[test]
+fn code_is_drawn_in_a_font_of_the_apps_own_that_is_not_installed() {
+    let html = markdown_page(
+        &format!("<kbd>{}</kbd>", "m".repeat(100)),
+        &style_with_code_family("Own Page Fonts"),
+    );
+    let width = |fonts| {
+        let page = Places::with_fonts(&html, fonts, Box::new(|_| None));
+        page.of_element("kbd").width / 100.0
+    };
+
+    let own = width(vec![bundled_font_named(*b"Own Page Fonts")]);
+    let without = width(Vec::new());
+
+    assert!((own - 0.6 * 14.5).abs() < 0.01, "{own}");
+    assert!((own - without).abs() > 0.1, "{own} {without}");
+}
+
+fn bundled_font_named(name: [u8; 14]) -> &'static [u8] {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../multishell/resources/fonts/JetBrainsMono-Regular.ttf"
+    );
+    let wide = |text: &[u8]| -> Vec<u8> { text.iter().flat_map(|byte| [0, *byte]).collect() };
+    let (old, new) = (wide(b"JetBrains Mono"), wide(&name));
+    let mut font = std::fs::read(file).unwrap();
+    for start in 0..font.len() - old.len() {
+        if font[start..].starts_with(&old) {
+            font[start..start + new.len()].copy_from_slice(&new);
+        }
+    }
+    font.leak()
 }
 
 fn has_upright_stem(markdown: &str) -> bool {

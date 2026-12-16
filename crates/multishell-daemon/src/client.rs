@@ -17,7 +17,7 @@ use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
 use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
-use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder, ImageBytes, LinkOpening};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -1097,6 +1097,21 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::IsFileGone(is_gone) => Ok(is_gone),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// An image a file's rendered page draws, `None` for one it may not.
+    pub fn read_page_image(
+        &self,
+        worktree: PathBuf,
+        path: String,
+    ) -> impl Future<Output = Result<Option<ImageBytes>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadPageImage { worktree, path });
+        async move {
+            match reply.await? {
+                ReplyBody::PageImage(image) => Ok(image),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

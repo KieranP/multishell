@@ -76,8 +76,6 @@ Multishell yet", a usage error, so a script sees the same code as for a typo.
   since launch has `isLive` false panes, `isDeleted` false and no find bar.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
-- **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
-  a script's value holds for when rendered tabs land.
 - **`info` and `ui dismiss` know three kinds Swift's did not**,
   `quit-confirmation`, `unsafe-paste` and `remote-project`: Swift's quit and
   paste alerts stood outside its list, and it had no hosts. They lack
@@ -90,8 +88,10 @@ Multishell yet", a usage error, so a script sees the same code as for a typo.
   Linux too, where no bar is drawn. Services and the open windows, which macOS
   fills, are never listed, nor is View > Enter Full Screen on macOS. Cut, Copy,
   Paste and Select All always read as enabled.
-- **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
-  land (12h). Into an All changes file not yet read it steps to the file's
+- **`tabs find` is refused with `fileTabShowsRenderedPage`** until a page can be
+  searched (12h), as `tabs step` is for good. Closing a find left from the rows
+  still works.
+- **`tabs step` into an All changes file not yet read** steps to the file's
   header, as the arrow does, where Swift had read every file.
 - **`tabs find` over an All changes tab counts only the files read**, which the
   tab does as they near the view; Swift had read every file. `--close` needs

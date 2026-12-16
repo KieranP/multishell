@@ -6,6 +6,7 @@ mod clicked_link;
 mod committed_side;
 mod file_rules;
 mod on_disk;
+mod page_image;
 mod patch;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ pub(crate) use clicked_link::link_opening;
 pub use clicked_link::{LinkOpening, names_a_kind_links_open};
 pub use file_rules::{opens_as_image, opens_in_default_application};
 pub(crate) use on_disk::link_target;
+pub(crate) use page_image::page_image;
 pub use patch::{DiffLine, LineKind};
 
 /// git diffs 1 MiB in under 40 ms, but a view of that many rows is costly.

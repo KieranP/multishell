@@ -46,7 +46,7 @@ project_settings_pages=(
 )
 
 # Seconds a view is given to draw before it is shot: a file tab reads and
-# highlights off the main thread, and a rendered page loads in WebKit.
+# highlights off the main thread, and a rendered page is laid out and painted there.
 settle=1
 page_settle=3
 # Each show reads the checks and jobs again, stand-in or not: 3 s caught every

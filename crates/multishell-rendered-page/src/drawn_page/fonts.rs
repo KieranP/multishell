@@ -17,12 +17,18 @@ const SYSTEM_CODE_FILES: [(&str, FontStyle); 2] = [
     ),
 ];
 
-/// Every installed font, the one Blitz draws bullets with and the system's code font.
-pub(super) fn for_a_page() -> FontContext {
+/// Every installed font, the app's `own`, the one Blitz draws bullets with and the system's
+/// code font.
+pub(super) fn for_a_page(own: &[&'static [u8]]) -> FontContext {
     let mut fonts = FontContext::new();
     fonts
         .collection
         .register_fonts(Blob::new(Arc::new(BULLET_FONT)), None);
+    for font in own {
+        fonts
+            .collection
+            .register_fonts(Blob::new(Arc::new(*font)), None);
+    }
     for (path, style) in SYSTEM_CODE_FILES {
         if let Ok(bytes) = std::fs::read(path) {
             let named = FontInfoOverride {

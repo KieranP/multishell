@@ -10,7 +10,8 @@ mod style;
 mod xml_declaration;
 
 pub use drawn_page::{
-    DrawnPage, ImageAddress, ImageReply, PageArea, PageNotDrawn, PagePixels, PageSize, PageViewport,
+    DrawnPage, ImageAddress, ImageReply, PageArea, PageLayout, PageNotDrawn, PagePixels, PageSize,
+    PageViewport,
 };
 pub use page::{markdown_page, svg_page};
 pub use remote_images::{RemoteImage, RemoteImageRefused, RemoteImages};

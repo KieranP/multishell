@@ -210,6 +210,10 @@ impl RowColors {
         self.background
     }
 
+    pub(super) fn role(&self, role: Role) -> Hsla {
+        self.roles.of(role).unwrap_or(self.text)
+    }
+
     fn tint(&self, kind: RowKind) -> Option<Hsla> {
         match kind {
             RowKind::Added => Some(self.added_tint),

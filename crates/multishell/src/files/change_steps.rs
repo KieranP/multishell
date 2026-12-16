@@ -85,6 +85,7 @@ pub(crate) enum BarRefusal {
     NotRead,
     ShowsImage,
     ShowsNotice,
+    ShowsRenderedPage,
     NoChangeThatWay,
     NotYetTaken,
 }

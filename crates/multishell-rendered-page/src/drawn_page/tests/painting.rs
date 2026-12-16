@@ -79,6 +79,7 @@ fn a_dropped_pages_thread_ends_though_an_image_is_still_awaited() {
     let page = DrawnPage::open(
         markdown_page("![](a.png)", &plain_style(true)),
         "README.md",
+        &[],
         move |_, reply| drop(hold.send(reply)),
         move || {
             let _ = ended.send(());

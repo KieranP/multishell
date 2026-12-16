@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, App, Context, Div, Hsla, IntoElement, Render, SharedString, Stateful, StyledText,
     Window, div, img, prelude::*, px, svg,
 };
-use multishell_core::model::settings::{ChangeScope, FileTabLayout};
+use multishell_core::model::settings::{ChangeScope, FileTabLayout, FileTabRendering};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
@@ -21,11 +21,11 @@ use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
-use crate::components::line_counts::line_counts;
+use crate::components::line_counts::{line_counts, line_counts_in};
 use crate::components::screen_reader::{DisabledControl, ScreenReaderText};
 use crate::components::segmented_control::{
-    SEGMENT_HEIGHT, Segment, SegmentedControlColors, segment_well, segment_well_width,
-    segmented_control,
+    DISABLED_OPACITY, SEGMENT_HEIGHT, Segment, SegmentedControlColors, disabled_segmented_control,
+    segment_well, segment_well_width, segmented_control,
 };
 use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
@@ -45,8 +45,6 @@ pub(super) const BAR_TRAILING: f32 = 8.0;
 pub(super) const BAR_SPACING: f32 = 6.0;
 const STEP_BUTTON_WIDTH: f32 = 28.5;
 const STEP_GLYPH_SIDE: f32 = 12.0;
-/// AppKit's own, over the tertiary text a disabled one takes already.
-const DISABLED_STEP_OPACITY: f32 = 0.5;
 const IMAGE_INSET: f32 = 16.0;
 const IMAGE_CAPTION_GAP: f32 = 8.0;
 const NOTICE_BUTTON_GAP: f32 = 10.0;
@@ -63,13 +61,23 @@ pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
-/// Spoken in words, as a bar's counts are no part of another label.
+/// Spoken in words, as a bar's counts are no part of another label. Faded over a page, which
+/// draws none of the changes counted.
 pub(super) fn bar_line_counts(
     counts: LineCounts,
+    is_faded: bool,
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
     let LineCounts { added, removed } = counts;
+    let size = metrics.caption();
+    let drawn = if is_faded {
+        let faded =
+            theme.interface_color(InterfaceColorKey::TextTertiary, InterfaceSection::FileTab);
+        line_counts_in([faded; 2], added, removed, false, size)
+    } else {
+        line_counts(added, removed, false, theme, size)
+    };
     div()
         .id("line-counts")
         .debug_selector(|| "line-counts".to_owned())
@@ -78,7 +86,7 @@ pub(super) fn bar_line_counts(
             ScreenReaderText::reads_as,
         )
         .flex_none()
-        .child(line_counts(added, removed, false, theme, metrics.caption()))
+        .child(drawn)
 }
 
 /// Branch has something to count against once the project's base is known.
@@ -140,6 +148,9 @@ impl FileTab {
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
+        if self.page.is_some() {
+            return None;
+        }
         let field = self.find_field.clone()?;
         Some(find_overlay(
             &cx.entity(),
@@ -190,7 +201,7 @@ fn step_button<F: Fn(CycleDirection, &mut App) + 'static>(
     let glyph = if is_enabled {
         color(InterfaceColorKey::TextSecondary)
     } else {
-        color(InterfaceColorKey::TextTertiary).opacity(DISABLED_STEP_OPACITY)
+        color(InterfaceColorKey::TextTertiary).opacity(DISABLED_OPACITY)
     };
     let (id, icon, label) = match direction {
         CycleDirection::Previous => (
@@ -252,6 +263,8 @@ pub(super) fn shaped_line(
 pub(super) const CHANGE_SCOPES: [ChangeScope; 2] = [ChangeScope::Modified, ChangeScope::Branch];
 pub(super) const FILE_TAB_LAYOUTS: [FileTabLayout; 2] =
     [FileTabLayout::Unified, FileTabLayout::Split];
+pub(super) const FILE_TAB_RENDERINGS: [FileTabRendering; 2] =
+    [FileTabRendering::Source, FileTabRendering::Rendered];
 
 pub(super) fn change_scope_name(scope: ChangeScope) -> String {
     match scope {
@@ -267,6 +280,13 @@ pub(super) fn layout_name(layout: FileTabLayout) -> String {
     }
 }
 
+pub(super) fn rendering_name(rendering: FileTabRendering) -> String {
+    match rendering {
+        FileTabRendering::Source => t!("file-source"),
+        FileTabRendering::Rendered => t!("file-rendered"),
+    }
+}
+
 pub(super) fn chosen_change_scope(cx: &App) -> ChangeScope {
     saved_workspace(cx)
         .map(|it| it.change_scope)
@@ -276,6 +296,12 @@ pub(super) fn chosen_change_scope(cx: &App) -> ChangeScope {
 pub(super) fn chosen_layout(cx: &App) -> FileTabLayout {
     saved_workspace(cx)
         .map(|it| it.file_tab_layout)
+        .unwrap_or_default()
+}
+
+pub(super) fn chosen_rendering(cx: &App) -> FileTabRendering {
+    saved_workspace(cx)
+        .map(|it| it.file_tab_rendering)
         .unwrap_or_default()
 }
 
@@ -308,6 +334,20 @@ pub(super) fn layout_segments(cx: &App) -> Vec<Segment> {
         .collect()
 }
 
+pub(super) fn rendering_segments(cx: &App) -> Vec<Segment> {
+    let chosen = chosen_rendering(cx);
+    FILE_TAB_RENDERINGS
+        .into_iter()
+        .map(|rendering| Segment {
+            label: rendering_name(rendering).into(),
+            is_chosen: rendering == chosen,
+            on_click: Box::new(move |_, _, cx| {
+                change(cx, |store| store.set_file_tab_rendering(rendering));
+            }),
+        })
+        .collect()
+}
+
 /// What a bar's switches size their words by.
 pub(super) fn switch_text_size(metrics: Metrics) -> f32 {
     metrics.caption()
@@ -320,18 +360,22 @@ fn bar_switch(
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
+    let colors = SegmentedControlColors::of(theme, InterfaceSection::FileTab);
+    let size = switch_text_size(metrics);
+    labelled_switch(
+        id,
+        label,
+        segmented_control(id, segments, size, colors, false),
+    )
+}
+
+fn labelled_switch(id: &'static str, label: String, control: Div) -> Stateful<Div> {
     div()
         .id(id)
         .role(gpui::Role::RadioGroup)
         .aria_label(label)
         .flex_none()
-        .child(segmented_control(
-            id,
-            segments,
-            switch_text_size(metrics),
-            SegmentedControlColors::of(theme, InterfaceSection::FileTab),
-            false,
-        ))
+        .child(control)
 }
 
 pub(super) fn scope_switch(
@@ -350,6 +394,27 @@ pub(super) fn layout_switch(
     metrics: Metrics,
 ) -> Stateful<Div> {
     bar_switch("file-layout", t!("file-layout"), segments, theme, metrics)
+}
+
+/// Over a page, which shows changes in neither layout; kept so the bar keeps its width.
+pub(super) fn disabled_layout_switch(
+    segments: Vec<Segment>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Stateful<Div> {
+    let (id, size) = ("file-layout", switch_text_size(metrics));
+    let colors = SegmentedControlColors::disabled(theme, InterfaceSection::FileTab);
+    let control = disabled_segmented_control(id, segments, size, colors);
+    labelled_switch(id, t!("file-layout"), control)
+}
+
+pub(super) fn rendering_switch(
+    segments: Vec<Segment>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Stateful<Div> {
+    let label = t!("file-rendering");
+    bar_switch("file-rendering", label, segments, theme, metrics)
 }
 
 /// Before beside After where the committed copy differs, else the one copy.
@@ -417,7 +482,7 @@ fn image_body(copies: &ImageCopies, theme: &Theme, metrics: Metrics) -> AnyEleme
         .into_any_element()
 }
 
-fn notice(
+pub(super) fn notice(
     text: &str,
     button: Option<Stateful<Div>>,
     theme: &Theme,
@@ -458,8 +523,9 @@ impl Render for FileTab {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let background = RowColors::of(theme).background();
+        let page = self.page_body(window, cx);
         let body = match &self.shown {
-            Shown::Text(_) => None,
+            Shown::Text(_) => page,
             Shown::Image(copies) => Some(image_body(copies, theme, metrics)),
             Shown::Notice(shown) => {
                 let is_local = is_on_this_machine(&self.worktree, cx);
@@ -482,7 +548,7 @@ impl Render for FileTab {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .when(self.takes_find(), |view| {
+            .when(self.takes_find(cx), |view| {
                 view.on_action(cx.listener(|view, _: &OpenFind, window, cx| {
                     view.open_find_on_selection(window, cx);
                 }))

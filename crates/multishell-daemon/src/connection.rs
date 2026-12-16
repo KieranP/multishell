@@ -386,6 +386,7 @@ async fn answer(
         | RequestBody::OpenLink { .. }
         | RequestBody::ReadFile { .. }
         | RequestBody::IsFileGone { .. }
+        | RequestBody::ReadPageImage { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
             let note_fetch = match (&later, &own.git_watch) {

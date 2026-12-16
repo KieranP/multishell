@@ -36,6 +36,7 @@ impl TestPage {
         let page = DrawnPage::open(
             html,
             "README.md",
+            &[],
             {
                 let asked = Arc::clone(&asked);
                 move |address, reply| {
@@ -65,7 +66,7 @@ impl TestPage {
     }
 
     fn lay_out(&self, viewport: PageViewport) -> PageSize {
-        wait(self.page.lay_out(viewport)).unwrap()
+        wait(self.page.lay_out(viewport)).unwrap().size
     }
 
     fn paint(&self, area: PageArea) -> PagePixels {
@@ -110,6 +111,10 @@ struct Places(PageDocument);
 
 impl Places {
     fn of(html: &str, answers: Answers) -> Self {
+        Self::with_fonts(html, Vec::new(), answers)
+    }
+
+    fn with_fonts(html: &str, fonts: Vec<&'static [u8]>, answers: Answers) -> Self {
         let (sender, arrived) = mpsc::channel();
         let commands = Arc::new(sender);
         let images = PageImages {
@@ -119,7 +124,8 @@ impl Places {
             awaited: AwaitedImages::default(),
             commands: Arc::downgrade(&commands),
         };
-        let mut page = PageDocument::parsed(html, image_address::of_page("README.md"), images);
+        let mut page =
+            PageDocument::parsed(html, image_address::of_page("README.md"), &fonts, images);
         for command in arrived.try_iter() {
             if let Command::TakeImage(image) = command {
                 page.take(image);

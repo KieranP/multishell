@@ -393,27 +393,30 @@ capture.sh does.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs through Blitz, asked for by the owner on 2026-12-16;
-      Markdown and SVG open as Source until the page draws. The probe's findings
-      are in Docs/develop/rust-port.md. Swift's covers:
+      the probe's findings are in Docs/develop/rust-port.md. Swift's covers:
   - [x] The page's HTML and style, built and tested in
-        `multishell-rendered-page`; no tab shows it yet.
+        `multishell-rendered-page`.
   - [x] The public-address-only HTTPS client for remote images, there too.
   - [x] The page laid out with Blitz and painted in parts on a thread of its own,
         with `align`, alt text, `<details>` and 2x images, there too.
-  - [ ] A file tab's view that shows the painted parts and scrolls, reading
+  - [x] A file tab's view that shows the painted parts and scrolls, reading
         worktree images through the daemon.
   - [ ] A click on a `<details>` summary, which opens and closes it.
-  - [ ] The app's bundled code font on a page.
-  - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
+  - [x] The app's bundled code font on a page.
+  - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
-  - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
+  - [x] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
         footnotes, task lists and the tag filter, with no page scripts.
-  - [ ] SVG as an image; worktree, inline `data:` and remote images, the last
+  - [x] SVG as an image; worktree, inline `data:` and remote images, the last
         through a public-address-only HTTPS client.
-  - [ ] The theme's colours and the file font, and pinch zoom.
+  - [x] The theme's colours and the file font.
+  - [ ] Pinch zoom.
   - [ ] Links by the pane's rule, with a beep for a refused one.
-  - [ ] Find, and the scroll kept until quit and across a re-read.
-  - [ ] The arrows, counts and Unified and Split switch off on a page, and
+  - [ ] Find, selection and Copy on a page.
+  - [ ] The scroll kept until quit; a re-read keeps it already.
+  - [ ] A wide code block or table scrolled sideways, and Space paging down.
+  - [ ] A page's text for a screen reader.
+  - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
 - [x] 12i. File tabs:
   - [x] Selection and copy.

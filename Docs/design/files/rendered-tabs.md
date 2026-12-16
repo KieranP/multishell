@@ -28,10 +28,9 @@ step that replaces them lands; what each says a user sees binds both.
   re-renders on the tab's own re-reads and paces, and a gone file's page is its
   last text. A re-read reloads the page at the scroll it had; one that only
   marks the same text afresh, staged or against another base, does not. A read
-  that starts or ends a tab's page starts it over as the switch does. Building
-  the page counts as highlighting the rows would, so the next read waits ten
-  times it as well (round 21); WebKit's own load, in its own process, is not
-  counted.
+  that starts or ends a tab's page starts it over as the switch does. Building,
+  laying out and painting the page counts as highlighting the rows would, so the
+  next read waits ten times it as well; the wait for its images does not.
 - **comrak parses it, the Rust port of the cmark-gfm GitHub uses**, with
   GitHub's extensions: tables, strikethrough, autolinks, task lists, footnotes
   and the tag filter, which escapes `<script>`, `<style>`, `<iframe>`,
@@ -125,10 +124,28 @@ step that replaces them lands; what each says a user sees binds both.
 - **Blitz lays each page out and paints it on a thread of the page's own**
   (12h), which parses, lays out, decodes images and paints while the window only
   asks and waits. It paints any part of the page, as a page taller than the
-  GPU's largest texture has to be shown in bands. In a debug build, 900 points
-  wide at 2x, a 42 KB README (21,000 points tall) is laid out in 0.4 s and one of
-  179 KB (67,000 points) in 0.9 s, and a window 800 points tall is painted in
-  0.3 to 1.0 s. The 2026-12-10 probe painted one in 3 to 5 ms optimised.
+  GPU's largest texture has to be shown in bands. A 42 KB README (21,000 points
+  tall, 900 wide at 2x) is laid out in 57 ms in a release build and a window 800
+  points tall of it painted in 3 to 5 ms. Its document takes 30 MB and the bands
+  kept for a window that size about 25 MB, held again in the window's atlas.
+- **A debug build optimises the painter and the page's crate**, which brings that
+  window from 0.3 to 0.4 s down to 13 to 26 ms. It adds about 6 s to a clean
+  build and 3 s to each build that changes the page's crate. Layout stays at
+  0.3 s: stylo is left unoptimised, as no paint waits for it.
+- **A tab holds the page as bands 512 device pixels tall**, those in view and one
+  above and below them, as a 42 KB README is 300 MB of pixels at 2x. A band
+  that leaves is dropped from the window's texture atlas too, which never lets go
+  of an image by itself.
+- **The last page stays up until the next is painted**, then gives way to it
+  whole, so a save, a theme or a new width never shows a blank. A page opened
+  over nothing is held back up to 150 ms for images that come at once, and one
+  opened over the last up to a second, or each save would shift its text as they
+  came. What comes later lays the page out again.
+- **A tab keeps 8 MB of the remote images it fetched**, as each save opens its
+  page anew and would fetch every badge again.
+- **A page's worktree image is asked for by a request of its own.** The one a
+  tab reads its file with answers a link with the path it holds and an SVG with
+  its lines, and runs git for the committed copy.
 - **A page nests 512 levels deep**, as Chrome's do. What is nested deeper is
   moved up to the last level in the order it was written: styling, layout and
   painting all recurse, and a README of ten thousand `<div>` would otherwise end
@@ -147,7 +164,8 @@ step that replaces them lands; what each says a user sees binds both.
   no broken-image icon as WebKit's did.
 - **Our style and a pass over the parsed page make up for what Blitz leaves
   out**: an image's `align` floats it, a centred table is centred and not its
-  text, and a closed `<details>` hides its bare text too.
+  text, a closed `<details>` hides its bare text too, and a table's cells are
+  padded a pixel less, as Blitz adds each cell's border to the one it shares.
 - **A GIF shows its first frame**, where WebKit played it.
 - **Inline code is padded by a no-break space before and after it**, which
   copying and Find never see, as Blitz gives an inline element no padding. Its

@@ -14,7 +14,7 @@ use std::thread;
 
 use tokio::sync::oneshot;
 
-pub use document::{PageArea, PagePixels, PageSize, PageViewport};
+pub use document::{PageArea, PageLayout, PagePixels, PageSize, PageViewport};
 pub(crate) use fonts::SYSTEM_CODE_FAMILY;
 pub use image_address::ImageAddress;
 pub use images::ImageReply;
@@ -26,7 +26,7 @@ use images::{AwaitedImages, LoadedImage, PageImages};
 const STACK_BYTES: usize = 64 << 20;
 
 enum Command {
-    LayOut(PageViewport, oneshot::Sender<PageSize>),
+    LayOut(PageViewport, oneshot::Sender<PageLayout>),
     Paint(PageArea, oneshot::Sender<PagePixels>),
     TakeImage(LoadedImage),
 }
@@ -43,14 +43,12 @@ pub struct DrawnPage {
 }
 
 impl DrawnPage {
-    /// `html` is a page this crate made of the file at `path`, from its worktree's root.
-    ///
-    /// `load` is asked, on the page's thread, for each image the page draws from elsewhere.
-    /// `images_arrived` is called there once images asked for have come, which the next layout
-    /// takes in.
+    /// `html` is this crate's page of the file at `path`, from its worktree's root. `load` and
+    /// `images_arrived`, called once images the next layout draws have come, run on its thread.
     pub fn open(
         html: String,
         path: &str,
+        fonts: &'static [&'static [u8]],
         load: impl Fn(ImageAddress, ImageReply) + Send + Sync + 'static,
         images_arrived: impl Fn() + Send + 'static,
     ) -> io::Result<Self> {
@@ -66,7 +64,7 @@ impl DrawnPage {
             .name("rendered-page".to_owned())
             .stack_size(STACK_BYTES)
             .spawn(move || {
-                let document = PageDocument::parsed(&html, address, images);
+                let document = PageDocument::parsed(&html, address, fonts, images);
                 drop(html);
                 run(document, &receiver, images_arrived);
             })?;
@@ -76,7 +74,7 @@ impl DrawnPage {
     pub fn lay_out(
         &self,
         viewport: PageViewport,
-    ) -> impl Future<Output = Result<PageSize, PageNotDrawn>> + Send + use<> {
+    ) -> impl Future<Output = Result<PageLayout, PageNotDrawn>> + Send + use<> {
         self.ask(move |answer| Command::LayOut(viewport, answer))
     }
 

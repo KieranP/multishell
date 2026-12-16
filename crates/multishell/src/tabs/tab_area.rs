@@ -396,7 +396,7 @@ impl TabArea {
                 .file_tabs
                 .get(&tab.id)
                 .map(|view| view.read(cx))
-                .filter(|view| view.takes_find())
+                .filter(|view| view.takes_find(cx))
                 .map(|view| view.find_bar_text().is_some()),
             TabRef::AllChanges(tab) => self
                 .all_changes_tabs
@@ -911,7 +911,7 @@ impl TabArea {
         let files = self.file_tabs.values();
         let all_changes = self.all_changes_tabs.values();
         files
-            .map(|tab| tab.read(cx).content_memory())
+            .map(|tab| tab.read(cx).content_memory(cx))
             .chain(all_changes.map(|tab| tab.read(cx).content_memory()))
             .sum()
     }

@@ -174,7 +174,7 @@ fn find_bar(tab: TabRef, window: Option<&Workspace>, cx: &App) -> Option<FindBar
     let area = tab_area(tab.worktree_id(), window, cx)?;
     match tab {
         TabRef::Terminal(_) => None,
-        TabRef::File(tab) => area.file_tab(tab.id)?.read(cx).find_bar_report(),
+        TabRef::File(tab) => area.file_tab(tab.id)?.read(cx).find_bar_report(cx),
         TabRef::AllChanges(tab) => area.all_changes_tab(tab.id)?.read(cx).find_bar_report(),
     }
 }

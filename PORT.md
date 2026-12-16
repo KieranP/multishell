@@ -37,8 +37,8 @@ done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h). The page is laid out
-  and painted by `multishell-rendered-page`; no tab shows it yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h). A tab shows and
+  scrolls its page; links, find, selection, zoom and `<details>` are left.
 - **18. Debug tools**: Debug Info and the sidebar's quick stats are in;
   `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
@@ -55,7 +55,7 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
-| `rendered-pages` | 12h's view and Source or Rendered switch, in progress        |
+| `rendered-pages` | 12h's links, find, selection, zoom and `<details>`, next     |
 | `step-12`        | 18f, in progress                                             |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |

@@ -200,6 +200,7 @@ impl FileTab {
 
     pub(super) fn take_keyboard_from_undrawn_composer(&self, window: &mut Window, cx: &mut App) {
         let is_drawn = match &self.shown {
+            Shown::Text(_) if self.page.is_some() => false,
             Shown::Text(_) if self.cards.measured_width > 0.0 => {
                 let mut cards = self.cards.laid.iter();
                 cards.any(|it| it.card == CardKey::Composer)
@@ -272,6 +273,10 @@ impl FileTab {
 }
 
 impl ShownCards {
+    pub(super) fn forget_reveal(&mut self) {
+        self.revealed = None;
+    }
+
     /// Where a card in `column` starts and how wide it is, in a list `width` wide.
     fn across(&self, column: usize, width: f32) -> (f32, f32) {
         let column_width = width / self.gutter_widths.len().max(1) as f32;

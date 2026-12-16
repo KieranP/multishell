@@ -44,9 +44,9 @@ App-wide entities, created at launch and reached through one GPUI global
   groups and splits (design/tabs-and-groups/), and whatever covers the detail.
 - **Tabs** are entities by kind: `TerminalTab` (its panes and their find bars),
   `FileTab` (reading, scroll, find, change steps, review composer),
-  `AllChangesTab` (reading, collapsed files, opened folds, top file), and
-  `RenderedTab`. A tab's state is a field of its entity and drops with the tab,
-  with no clean-up to forget.
+  and `AllChangesTab` (reading, collapsed files, opened folds, top file). A
+  `FileTab` showing its Rendered side holds a `RenderedPage`. A tab's state is a
+  field of its entity and drops with the tab, with no clean-up to forget.
 - **`FilesPanel`**, one for the window: the Files, Changes and Search pages,
   then Review, PR and CI. It keeps each worktree's opened folders, filter and
   search for the run, and only the worktree in view's listing.

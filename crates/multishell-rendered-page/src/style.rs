@@ -52,7 +52,7 @@ impl PageStyle {
         &self.css
     }
 
-    pub(crate) fn is_dark(&self) -> bool {
+    pub fn is_dark(&self) -> bool {
         self.is_dark
     }
 }
@@ -109,6 +109,10 @@ img[align=top i] { vertical-align: top; }
 table[align] { text-align: inherit; }
 table[align=center i] { margin-left: auto; margin-right: auto; }
 ";
+
+/// A pixel short of GitHub's each way, as Blitz lays a cell out inside its own border beside
+/// the one it shares.
+const CELL_PADDING: &str = "5px 12px";
 
 fn css(
     colors: &PageColors,
@@ -170,7 +174,7 @@ blockquote {{
   border-left: 0.25em solid {divider};
 }}
 table {{ max-width: 100%; border-collapse: collapse; }}
-th, td {{ padding: 6px 13px; border: 1px solid {divider}; }}
+th, td {{ padding: {CELL_PADDING}; border: 1px solid {divider}; }}
 th {{ font-weight: 600; background: {code_background}; }}
 img {{ max-width: 100%; }}
 hr {{ height: 0.25em; margin: 24px 0; border: 0; background: {divider}; }}
@@ -206,6 +210,11 @@ fn quoted(family: &str) -> String {
 #[cfg(test)]
 pub(crate) fn plain_style(is_dark: bool) -> PageStyle {
     tests::style(is_dark, None)
+}
+
+#[cfg(test)]
+pub(crate) fn style_with_code_family(family: &str) -> PageStyle {
+    tests::style(true, Some(family))
 }
 
 #[cfg(test)]

@@ -29,6 +29,13 @@ pub struct PageSize {
     pub height: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageLayout {
+    pub size: PageSize,
+    /// Whether images it asked for have yet to come, or to be refused.
+    pub awaits_images: bool,
+}
+
 /// A part of a page, in device pixels from its top left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageArea {
@@ -57,12 +64,13 @@ impl PageDocument {
     pub(super) fn parsed<Load: Fn(ImageAddress, ImageReply) + Send + Sync + 'static>(
         html: &str,
         address: String,
+        own_fonts: &[&'static [u8]],
         images: PageImages<Load>,
     ) -> Self {
         let awaited = images.awaited.clone();
         let config = DocumentConfig {
             base_url: Some(address),
-            font_ctx: Some(fonts::for_a_page()),
+            font_ctx: Some(fonts::for_a_page(own_fonts)),
             net_provider: Some(Arc::new(images)),
             ..DocumentConfig::default()
         };
@@ -76,7 +84,7 @@ impl PageDocument {
         }
     }
 
-    pub(super) fn lay_out(&mut self, viewport: PageViewport) -> PageSize {
+    pub(super) fn lay_out(&mut self, viewport: PageViewport) -> PageLayout {
         self.document.set_viewport(Viewport::new(
             viewport.width.clamp(1, LONGEST_SIDE),
             viewport.height.clamp(1, LONGEST_SIDE),
@@ -90,7 +98,10 @@ impl PageDocument {
         self.document.handle_messages();
         alt_text::write_for_missing_images(&mut self.document, &self.awaited.addresses());
         self.document.resolve_at_frame_time();
-        self.size()
+        PageLayout {
+            size: self.size(),
+            awaits_images: !self.awaited.addresses().is_empty(),
+        }
     }
 
     /// The next layout draws it.

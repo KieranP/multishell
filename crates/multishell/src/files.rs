@@ -14,6 +14,7 @@ mod file_tab_bar;
 mod file_tab_cards;
 mod file_tab_gutter;
 mod file_tab_menus;
+mod file_tab_page;
 mod file_tab_scroll;
 mod file_tab_selection;
 mod file_tab_view;
@@ -22,6 +23,7 @@ mod image_copies;
 #[cfg(test)]
 mod layout_tests;
 mod notice;
+mod rendered_page;
 mod review;
 mod row_gaps;
 #[cfg(test)]

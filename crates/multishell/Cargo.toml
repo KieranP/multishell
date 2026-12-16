@@ -26,6 +26,7 @@ libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }
+multishell-rendered-page = { path = "../multishell-rendered-page" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
