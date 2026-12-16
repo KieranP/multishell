@@ -416,6 +416,7 @@ fn an_untrusted_files_action_starts_from_nowhere_until_the_user_trusts_it() {
     });
     opened.click(crate::workspace::PLAY_BUTTON);
     opened.click("context-menu-item 1");
+    opened.cx.simulate_keystrokes("escape");
     assert!(opened.tabs().is_empty());
     assert!(opened.menu_paths().is_empty());
     assert!(!opened.switcher_lists("Serve"));

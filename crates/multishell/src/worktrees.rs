@@ -42,7 +42,7 @@ use serde_json::{Value, json};
 use crate::git_state::status_summary;
 use crate::terminal::ShellHome;
 use crate::words::t;
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::saved_workspace;
 
 pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
@@ -57,7 +57,10 @@ pub(crate) use folder_check::require_folder;
 #[cfg(test)]
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
 pub(crate) use new_worktree_draft::project_picker_labels;
-pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
+pub(crate) use new_worktree_sheet::{
+    KEY_CONTEXT as SHEET_KEY_CONTEXT, NewWorktreeSheet, NewWorktreeSheetEvent,
+    shortcuts as sheet_shortcuts,
+};
 pub(crate) use refresh::{
     Refreshed, list_again_on_request, read_branches_again, refresh_project,
     refresh_project_on_request, tell_if_git_is_missing, unreadable_title,
@@ -107,20 +110,6 @@ pub(crate) fn refresh_host(host: &str, cx: &mut App) {
     for project in projects {
         refresh_project(project, cx).detach();
     }
-}
-
-pub(crate) fn select_main_worktree(project: &ProjectId, cx: &mut App) {
-    change(cx, |store| {
-        let main = store
-            .workspace()
-            .worktrees_of(project)
-            .find(|it| it.is_primary)
-            .map(|it| it.id().clone());
-        if main.is_some() {
-            store.select_worktree(main.as_deref());
-        }
-    });
-    show_creation(None, cx);
 }
 
 /// What kind of checkout it is, as the dot's tooltip names it; `in_sentence`

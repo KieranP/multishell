@@ -44,6 +44,15 @@ error-host-not-connected = Its connection is down. Try again once the host is ba
 error-host-unreachable-title = Cannot reach { $host }
 error-files-skipped-message = An entry is a path inside the repository, placed at the same path in the worktree, and ~ and variables are not expanded. These name somewhere else, so they were skipped and the rest placed:
 error-files-skipped-title = Some listed files were not placed
+hook-exited-with-status = Exited with status { $status }
+hook-printed-nothing = { $ending } and printed nothing.
+hook-said-then-ending = { $said }
+
+    { $ending }.
+hook-stopped-after = { $seconds ->
+    [one] Stopped after { $seconds } second, the hook timeout
+   *[other] Stopped after { $seconds } seconds, the hook timeout
+}
 error-hook-did-not-finish = did not finish
 error-hook-failed = failed
 error-hook-was-stopped = was stopped
@@ -110,6 +119,8 @@ error-terminal-not-started-message = The terminal could not be started: { $reaso
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
 error-worktree-missing-message = { $path } does not exist. If it was deleted by hand, remove the worktree to let git prune it.
 error-worktree-missing-title = Worktree directory is missing
+error-removal-still-running = { $path } is still being removed. Create it again once that removal has finished.
+error-removal-still-running-title = A removal is still running there
 error-worktree-not-created = Worktree not created
 error-worktree-not-listed = git made { $path } but does not list it.
 error-worktree-not-removed = Worktree not removed
@@ -240,6 +251,7 @@ step-cancel-hook-help = Ends the hook now. It runs under the hook timeout in Set
 step-copying-files = Copying files into the worktree…
 step-after-removal-detail = Its terminals close when it is gone.
 step-creation-detail = The first terminal opens here when it finishes.
+step-creating-worktree = Creating the worktree…
 step-deleting-branch = Deleting the branch…
 step-deleting-worktree = Deleting the worktree…
 step-deletion-detail = Its terminals close when it is gone; the directory is deleted.

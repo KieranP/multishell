@@ -128,6 +128,18 @@ fn a_rename_is_offered_on_every_terminal_tab_and_worktree_and_on_no_file_tab() {
 }
 
 #[test]
+fn a_projects_row_counts_the_worktrees_listed_under_it_and_not_the_hidden_ones() {
+    let mut opened = opened(|store| store.set_hidden(Path::new(FEATURE), true));
+
+    let spoken = SpokenNodes::of(&mut opened.cx);
+
+    let rows = spoken.labels("Button").into_iter();
+    let projects: Vec<&str> = rows.filter(|label| label.contains(", project,")).collect();
+    assert_eq!(projects.len(), 1);
+    assert!(projects[0].contains("1 worktree"), "{projects:?}");
+}
+
+#[test]
 fn an_undrawn_button_leaves_a_point_on_its_row_to_the_row() {
     let mut opened = opened(|_| {});
     let row = opened

@@ -1,13 +1,20 @@
 //! A menu a right click or a menu button opens, as GPUI draws none: a column
 //! of items over everything, gone on a click outside it or on an item.
 
+mod menu_keyboard;
+
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton,
-    Pixels, Point, Role, SharedString, Toggled, Window, anchored, deferred, div, prelude::*, px,
-    svg,
+    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, FontWeight, HoverListenerMode,
+    Hsla, MouseButton, Pixels, Point, Role, SharedString, Toggled, Window, anchored, deferred, div,
+    prelude::*, px, svg,
 };
+
+pub(crate) use menu_keyboard::has_open_menu;
+#[cfg(test)]
+pub(crate) use menu_keyboard::open_menu_for_test;
+use menu_keyboard::{Choose, Dismiss, MenuKeyboard, MenuRow};
 
 use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
@@ -32,8 +39,6 @@ const HEADING_SIZE_BELOW_ITEMS: f32 = 2.0;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
 
-use super::ClickHandler;
-
 /// What a menu item does to the view that opened the menu.
 pub(crate) type ViewAction<V> = Box<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
@@ -53,7 +58,7 @@ pub(crate) enum ContextMenuItem {
         /// At the row's end, as a menu bar draws an item's keys.
         keys: Option<SharedString>,
         /// `None` draws the item dimmed and leaves it inert.
-        on_click: Option<ClickHandler>,
+        on_click: Option<Choose>,
     },
     Separator,
     /// Names the items under it and takes no click.
@@ -72,7 +77,7 @@ impl ContextMenuItem {
             icon: None,
             detail: None,
             keys: None,
-            on_click: Some(Box::new(on_click)),
+            on_click: Some(Rc::new(on_click)),
         }
     }
 
@@ -91,7 +96,7 @@ impl ContextMenuItem {
         if let ContextMenuItem::Action { on_click, .. } = &mut self
             && let Some(act) = on_click.take()
         {
-            *on_click = Some(Box::new(move |event, window, cx| {
+            *on_click = Some(Rc::new(move |event, window, cx| {
                 close(window, cx);
                 act(event, window, cx);
             }));
@@ -140,6 +145,22 @@ impl ContextMenuItem {
         }
         self
     }
+
+    fn keyboard_row(&self) -> MenuRow {
+        match self {
+            ContextMenuItem::Action {
+                label,
+                is_checked,
+                on_click,
+                ..
+            } => MenuRow {
+                label: label.clone(),
+                is_checked: *is_checked == Some(true),
+                choose: on_click.clone(),
+            },
+            ContextMenuItem::Separator | ContextMenuItem::Heading(_) => MenuRow::default(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -168,7 +189,7 @@ pub(crate) struct ContextMenuColors {
     pub(crate) background: Hsla,
     pub(crate) border: Hsla,
     pub(crate) text: Hsla,
-    /// Under the item the pointer is on.
+    /// Under the item the pointer or the arrow keys are on.
     pub(crate) highlight: Hsla,
 }
 
@@ -187,10 +208,12 @@ impl ContextMenuColors {
 
 /// Where the menu opens: at a point in window coordinates, as a right click
 /// asks, or where the element holding it is laid out, under a menu button.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum MenuPlacement {
     At(Point<Pixels>),
     InPlace,
+    /// As `InPlace`, opened on its chosen item as a pop-up's list is.
+    PopUp,
     /// As `InPlace`, its foot there: over a menu button at a window's foot.
     Above,
 }
@@ -249,11 +272,19 @@ pub(crate) fn context_menu(
     font_size: f32,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    menu_of_height(placement, items, colors, font_size, dismiss, None)
+    Menu {
+        placement,
+        items,
+        colors,
+        font_size,
+        dismiss: Rc::new(dismiss),
+        max_height: None,
+    }
+    .into_any_element()
 }
 
-/// A menu of more items than a window holds, such as every font, scrolling
-/// past `max_height`.
+/// A pop-up's list of more items than a window holds, such as every font,
+/// scrolling past `max_height`.
 pub(crate) fn scrolling_context_menu(
     items: Vec<ContextMenuItem>,
     colors: ContextMenuColors,
@@ -261,150 +292,204 @@ pub(crate) fn scrolling_context_menu(
     max_height: f32,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let placement = MenuPlacement::InPlace;
-    menu_of_height(
-        placement,
+    Menu {
+        placement: MenuPlacement::PopUp,
         items,
         colors,
         font_size,
-        dismiss,
-        Some(max_height),
-    )
+        dismiss: Rc::new(dismiss),
+        max_height: Some(max_height),
+    }
+    .into_any_element()
 }
 
-fn menu_of_height(
+#[derive(IntoElement)]
+struct Menu {
     placement: MenuPlacement,
     items: Vec<ContextMenuItem>,
     colors: ContextMenuColors,
     font_size: f32,
-    dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    dismiss: Dismiss,
     max_height: Option<f32>,
+}
+
+impl RenderOnce for Menu {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let keyboard = window.use_keyed_state("context-menu-keyboard", cx, MenuKeyboard::new);
+        let rows = self.items.iter().map(ContextMenuItem::keyboard_row);
+        let (highlighted, scroll) = keyboard.update(cx, |keyboard, _| {
+            keyboard.redraw(self.placement, rows.collect(), self.dismiss.clone());
+            (keyboard.highlighted(), keyboard.scroll().clone())
+        });
+        let look = ItemLook {
+            colors: self.colors,
+            font_size: self.font_size,
+            has_marks: self
+                .items
+                .iter()
+                .any(|item| matches!(item, ContextMenuItem::Action { mark: Some(_), .. })),
+        };
+        let rows = self
+            .items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| item_row(index, item, highlighted == Some(index), look));
+        let (moved, left, scrolled) = (keyboard.clone(), keyboard.clone(), keyboard);
+        let dismiss = self.dismiss;
+        let menu = div()
+            .id("context-menu")
+            .role(Role::Menu)
+            .track_scroll(&scroll)
+            .when_some(self.max_height, |menu, height| {
+                menu.max_h(px(height)).overflow_y_scroll()
+            })
+            .occlude()
+            .min_w(px(MENU_MIN_WIDTH))
+            .p(px(MENU_PADDING))
+            .flex()
+            .flex_col()
+            .rounded(px(MENU_CORNER_RADIUS))
+            .border_1()
+            .border_color(self.colors.border)
+            .bg(self.colors.background)
+            .shadow_md()
+            .children(rows)
+            .on_mouse_move(move |_, window, cx| {
+                moved.update(cx, |menu, cx| menu.point_at_row_under_pointer(window, cx));
+            })
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(move |is_over, _, cx| {
+                if !is_over {
+                    left.update(cx, |menu, cx| menu.point_at(None, cx));
+                }
+            })
+            .on_scroll(move |_, window, _| {
+                let scrolled = scrolled.clone();
+                window.on_next_frame(move |window, cx| {
+                    scrolled.update(cx, |menu, cx| menu.point_at_row_under_pointer(window, cx));
+                });
+            })
+            .on_mouse_down_out(move |_, window, cx| {
+                let dismiss = dismiss.clone();
+                window.defer(cx, move |window, cx| dismiss(window, cx));
+            })
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        let anchored = match self.placement {
+            MenuPlacement::At(position) => anchored().position(position),
+            MenuPlacement::InPlace | MenuPlacement::PopUp => anchored(),
+            MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
+        };
+        deferred(
+            anchored
+                .snap_to_window_with_margin(px(WINDOW_MARGIN))
+                .child(menu),
+        )
+        .with_priority(1)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ItemLook {
+    colors: ContextMenuColors,
+    font_size: f32,
+    /// Every item keeps a mark's room where any has one.
+    has_marks: bool,
+}
+
+fn item_row(
+    index: usize,
+    item: ContextMenuItem,
+    is_highlighted: bool,
+    look: ItemLook,
 ) -> AnyElement {
-    let dismiss = Rc::new(dismiss);
-    let has_marks = items
-        .iter()
-        .any(|item| matches!(item, ContextMenuItem::Action { mark: Some(_), .. }));
-    let rows = items
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| match item {
-            ContextMenuItem::Separator => div()
-                .flex_none()
-                .h(px(SEPARATOR_HEIGHT))
+    let colors = look.colors;
+    match item {
+        ContextMenuItem::Separator => div()
+            .flex_none()
+            .h(px(SEPARATOR_HEIGHT))
+            .flex()
+            .items_center()
+            .px(px(ITEM_SIDE_INSET))
+            .child(div().w_full().h(px(1.0)).bg(colors.border))
+            .into_any_element(),
+        ContextMenuItem::Heading(label) => div()
+            .id(("context-menu-heading", index))
+            .reads_as(label.clone())
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(px(ITEM_HEIGHT))
+            .px(px(ITEM_SIDE_INSET))
+            .text_size(px(look.font_size - HEADING_SIZE_BELOW_ITEMS))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text)
+            .opacity(HEADING_TEXT_OPACITY)
+            .child(label)
+            .into_any_element(),
+        ContextMenuItem::Action {
+            label,
+            mark,
+            is_checked,
+            icon,
+            detail,
+            keys,
+            on_click,
+        } => {
+            let row = div()
+                .id(("context-menu-item", index))
+                .debug_selector(move || format!("context-menu-item {index}"))
+                .map(|row| match is_checked {
+                    Some(is_checked) => row
+                        .role(Role::MenuItemCheckBox)
+                        .aria_toggled(Toggled::from(is_checked)),
+                    None => row.role(Role::MenuItem),
+                })
+                .aria_label(label.clone())
                 .flex()
                 .items_center()
-                .px(px(ITEM_SIDE_INSET))
-                .child(div().w_full().h(px(1.0)).bg(colors.border))
-                .into_any_element(),
-            ContextMenuItem::Heading(label) => div()
-                .id(("context-menu-heading", index))
-                .reads_as(label.clone())
-                .flex_none()
-                .flex()
-                .items_center()
+                .gap(px(MARK_GAP))
                 .h(px(ITEM_HEIGHT))
                 .px(px(ITEM_SIDE_INSET))
-                .text_size(px(font_size - HEADING_SIZE_BELOW_ITEMS))
-                .font_weight(FontWeight::SEMIBOLD)
+                .rounded(px(ITEM_CORNER_RADIUS))
+                .text_size(px(look.font_size))
                 .text_color(colors.text)
-                .opacity(HEADING_TEXT_OPACITY)
-                .child(label)
-                .into_any_element(),
-            ContextMenuItem::Action {
-                label,
-                mark,
-                is_checked,
-                icon,
-                detail,
-                keys,
-                on_click,
-            } => {
-                let row = div()
-                    .id(("context-menu-item", index))
-                    .debug_selector(move || format!("context-menu-item {index}"))
-                    .map(|row| match is_checked {
-                        Some(is_checked) => row
-                            .role(Role::MenuItemCheckBox)
-                            .aria_toggled(Toggled::from(is_checked)),
-                        None => row.role(Role::MenuItem),
-                    })
-                    .aria_label(label.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(MARK_GAP))
-                    .h(px(ITEM_HEIGHT))
-                    .px(px(ITEM_SIDE_INSET))
-                    .rounded(px(ITEM_CORNER_RADIUS))
-                    .text_size(px(font_size))
-                    .text_color(colors.text)
-                    .when(has_marks, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(MARK_SIDE))
-                                .children(mark),
-                        )
-                    })
-                    .children(icon)
-                    .child(label)
-                    .children(detail.map(|it| div().opacity(DETAIL_TEXT_OPACITY).child(it)))
-                    .children(keys.map(|it| {
+                .when(is_highlighted, |row| row.bg(colors.highlight))
+                .when(look.has_marks, |row| {
+                    row.child(
                         div()
-                            .ml_auto()
-                            .pl(px(KEYS_GAP))
-                            .opacity(DETAIL_TEXT_OPACITY)
-                            .child(it)
-                    }));
-                match on_click {
-                    Some(on_click) => row
-                        .hover(|row| row.bg(colors.highlight))
-                        .on_click(move |event, window, cx| on_click(event, window, cx))
-                        .into_any_element(),
-                    None => row
-                        .opacity(DISABLED_TEXT_OPACITY)
-                        .a11y_synthetic_children(|row| row.parent_node().set_disabled())
-                        .into_any_element(),
-                }
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(MARK_SIDE))
+                            .children(mark),
+                    )
+                })
+                .children(icon)
+                .child(label)
+                .children(detail.map(|it| div().opacity(DETAIL_TEXT_OPACITY).child(it)))
+                .children(keys.map(|it| {
+                    div()
+                        .ml_auto()
+                        .pl(px(KEYS_GAP))
+                        .opacity(DETAIL_TEXT_OPACITY)
+                        .child(it)
+                }));
+            match on_click {
+                Some(on_click) => row
+                    .on_click(move |event, window, cx| on_click(event, window, cx))
+                    .into_any_element(),
+                None => row
+                    .opacity(DISABLED_TEXT_OPACITY)
+                    .a11y_synthetic_children(|row| row.parent_node().set_disabled())
+                    .into_any_element(),
             }
-        });
-    let menu = div()
-        .id("context-menu")
-        .role(Role::Menu)
-        .when_some(max_height, |menu, height| {
-            menu.max_h(px(height)).overflow_y_scroll()
-        })
-        .occlude()
-        .min_w(px(MENU_MIN_WIDTH))
-        .p(px(MENU_PADDING))
-        .flex()
-        .flex_col()
-        .rounded(px(MENU_CORNER_RADIUS))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.background)
-        .shadow_md()
-        .children(rows)
-        .on_mouse_down_out(move |_, window, cx| {
-            let dismiss = dismiss.clone();
-            window.defer(cx, move |window, cx| dismiss(window, cx));
-        })
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
-    let anchored = match placement {
-        MenuPlacement::At(position) => anchored().position(position),
-        MenuPlacement::InPlace => anchored(),
-        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
-    };
-    deferred(
-        anchored
-            .snap_to_window_with_margin(px(WINDOW_MARGIN))
-            .child(menu),
-    )
-    .with_priority(1)
-    .into_any_element()
+        }
+    }
 }
+
+#[cfg(test)]
+mod in_use;
 
 #[cfg(test)]
 mod tests {

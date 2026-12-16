@@ -39,6 +39,7 @@ use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::components::context_menu::has_open_menu;
 use crate::components::text_field;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
@@ -231,7 +232,7 @@ impl TerminalPane {
         let own_window = window.window_handle();
         let pane = cx.weak_entity();
         cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != own_window {
+            if window.window_handle() != own_window || has_open_menu(window, cx) {
                 return;
             }
             let is_taken = pane.update(cx, |pane, cx| {

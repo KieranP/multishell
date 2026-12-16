@@ -83,7 +83,7 @@ impl Scratch {
         })
     }
 
-    fn order(&self, branch: &str) -> NewWorktree {
+    pub(super) fn order(&self, branch: &str) -> NewWorktree {
         NewWorktree {
             project: self.repository.clone(),
             branch: branch.to_owned(),

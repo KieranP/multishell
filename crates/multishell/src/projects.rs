@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 use crate::alert_words::{AlertWords, git_not_found};
 use crate::hosts::{HostState, Hosts};
 use crate::review_comments::release_review_files;
-use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -96,7 +95,7 @@ pub(crate) enum ProjectNotAdded {
 }
 
 /// Adds the repository holding `folder` on `host` under its main worktree, so
-/// a subfolder or linked worktree names one project, and selects its checkout.
+/// a subfolder or linked worktree names one project. What is selected stays.
 pub(crate) fn add_project(
     folder: PathBuf,
     host: Option<HostName>,
@@ -150,10 +149,6 @@ async fn add_through(
         Ok(worktrees::refresh_project(id.clone(), cx))
     })?;
     listing.await;
-    cx.update(|cx| {
-        worktrees::select_main_worktree(&id, cx);
-        turned_to_selected_worktree(cx);
-    });
     Ok(id)
 }
 
@@ -297,6 +292,26 @@ mod tests {
     use multishell_daemon::control::pretty_json;
 
     use super::*;
+    use crate::scratch_project::git;
+
+    #[test]
+    fn adding_a_project_leaves_the_selection_as_it_was() {
+        let mut scratch = crate::scratch_project::scratch();
+        let other = scratch.root.join("other");
+        std::fs::create_dir(&other).unwrap();
+        git(&other, &["init", "-q", "-b", "main"]);
+        let selected = |cx: &gpui::TestAppContext| {
+            cx.read(|cx| saved_workspace(cx).unwrap().selected_worktree_id.clone())
+        };
+        assert_eq!(selected(&scratch.cx), None);
+
+        let adding = scratch.cx.update(|cx| add_project(other.clone(), None, cx));
+        assert_eq!(scratch.finish(adding), Ok(other.clone()));
+
+        let workspace = scratch.cx.read(|cx| saved_workspace(cx).unwrap().clone());
+        assert_eq!(workspace.worktrees_of(&other).count(), 1);
+        assert_eq!(selected(&scratch.cx), None);
+    }
 
     #[test]
     fn an_add_refused_for_a_project_on_another_host_names_that_host_not_a_missing_repository() {

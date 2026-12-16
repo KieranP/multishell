@@ -27,7 +27,8 @@ use super::sidebar::SIDEBAR_WIDTH;
 use super::{action_keys, agent_hooks, app_pages, fonts, host_tools, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
+    ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing, has_open_menu,
+    scrolling_context_menu,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
@@ -130,7 +131,7 @@ impl SettingsView {
         let this_window = window.window_handle().window_id();
         let view = cx.entity().downgrade();
         let recorder = cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
-            if window.window_handle().window_id() != this_window {
+            if window.window_handle().window_id() != this_window || has_open_menu(window, cx) {
                 return;
             }
             let took = view
@@ -451,7 +452,7 @@ impl SettingsView {
                 )
             } else {
                 context_menu(
-                    MenuPlacement::InPlace,
+                    MenuPlacement::PopUp,
                     items,
                     colors.menu(),
                     MENU_TEXT_SIZE,

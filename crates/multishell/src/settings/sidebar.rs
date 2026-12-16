@@ -209,7 +209,7 @@ fn scope_picker(
         }
         let dismiss = dismissing(SharedString::from(SCOPE_MENU_ID), menu_of, cx);
         div().absolute().top_full().left_0().child(context_menu(
-            MenuPlacement::InPlace,
+            MenuPlacement::PopUp,
             items,
             colors.menu(),
             PAGE_FONT_SIZE,

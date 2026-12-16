@@ -210,6 +210,11 @@ pub(crate) fn bind_keys(
         cx,
     );
     bind_keys_in(
+        worktrees::SHEET_KEY_CONTEXT,
+        worktrees::sheet_shortcuts(),
+        cx,
+    );
+    bind_keys_in(
         unsafe_paste_sheet::KEY_CONTEXT,
         unsafe_paste_sheet::shortcuts(),
         cx,
@@ -356,6 +361,7 @@ mod tests {
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())
                 .chain(shared_settings::shortcuts())
+                .chain(worktrees::sheet_shortcuts())
                 .chain(unsafe_paste_sheet::shortcuts())
                 .chain(drawn_alert::shortcuts())
                 .map(|(keys, _)| keys.to_owned())

@@ -530,8 +530,8 @@ impl Sidebar {
             )
     }
 
-    /// The project's row and the rows under it move as one, so a drop over
-    /// any of them lands by the block's halves, as Swift's did.
+    /// A drop over the project's row or any row under it lands by the block's
+    /// halves; only the project's own row starts a drag or opens its menu.
     fn project_block(
         &self,
         index: usize,
@@ -588,7 +588,7 @@ impl Sidebar {
             is_missing,
             is_fetching,
             state: shown_state,
-            worktree_count: worktrees_here.len(),
+            worktree_count: entry.worktrees.len(),
         });
         let toggle = {
             let id = id.clone();
@@ -622,6 +622,7 @@ impl Sidebar {
             cx.emit(SidebarEvent::NewWorktree(new_worktree_for.clone()));
         });
         let selector = format!("project-row {}", id.display());
+        let (menu_id, name) = (id.clone(), SharedString::from(project.name()));
         let row = project_row(
             toggle,
             ("new-worktree", index),
@@ -629,7 +630,18 @@ impl Sidebar {
             theme,
             metrics,
         )
-        .debug_selector(move || selector);
+        .id(("project-row", index))
+        .debug_selector(move || selector)
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
+                sidebar.open_menu(MenuRow::Project(menu_id.clone()), event, cx);
+            }),
+        )
+        .on_drag(DraggedProject(id.clone()), move |_, _, _, cx| {
+            let name = name.clone();
+            cx.new(|_| DraggedProjectPreview { name })
+        });
         let insertion = self
             .insertion
             .as_ref()
@@ -638,8 +650,7 @@ impl Sidebar {
             InterfaceColorKey::Selection,
             InterfaceSection::ProjectsPanel,
         );
-        let (menu_id, move_id, drop_id) = (id.clone(), id.clone(), id);
-        let name = SharedString::from(project.name());
+        let (move_id, drop_id) = (id.clone(), id);
         div()
             .id(("project-block", index))
             .relative()
@@ -653,16 +664,6 @@ impl Sidebar {
                     placement == ProjectPlacement::Below,
                     line_color,
                 ))
-            })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
-                    sidebar.open_menu(MenuRow::Project(menu_id.clone()), event, cx);
-                }),
-            )
-            .on_drag(DraggedProject(move_id.clone()), move |_, _, _, cx| {
-                let name = name.clone();
-                cx.new(|_| DraggedProjectPreview { name })
             })
             .on_drag_move(cx.listener(
                 move |sidebar, event: &DragMoveEvent<DraggedProject>, _, cx| {
@@ -862,6 +863,7 @@ impl Sidebar {
                 .filter_map(|worktree| self.worktree_tabs.get(worktree.id())?.state),
         );
         let project = entry.project.id().clone();
+        let selector = format!("hidden-section {}", project.display());
         hidden_section_row(
             ("hidden-section", index),
             entry.is_hidden_section_expanded,
@@ -870,6 +872,7 @@ impl Sidebar {
             theme,
             metrics,
         )
+        .debug_selector(move || selector)
         .on_click(cx.listener(move |sidebar, _, _, cx| {
             sidebar.listing.toggle_hidden_section(&project);
             sidebar.listing_changed(cx);
@@ -1069,7 +1072,6 @@ impl Sidebar {
                 .child(modified_files_button)
                 .debug_selector(move || selector)
                 .on_click(cx.listener(move |sidebar, _, _, cx| {
-                    worktrees::clear_auto_rename_failure(&select, cx);
                     sidebar.show_worktree_row(&select, cx);
                 }))
                 .can_drop({
@@ -1112,6 +1114,7 @@ impl Sidebar {
                         width_of,
                         cx,
                     )
+                    .debug_selector(move || format!("pane-row {index}"))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SidebarEvent::ShowPane(pane));
                     }))
@@ -1168,6 +1171,7 @@ impl Sidebar {
                 git: RowGitState::default(),
                 fit: row_badge_fit(room, |_| 0.0).0,
             };
+            let selector = format!("creation-row {}", folder.display());
             rows.push(
                 worktree_row(
                     SharedString::from(format!("creating-{}", folder.display())),
@@ -1177,6 +1181,7 @@ impl Sidebar {
                     theme,
                     metrics,
                 )
+                .debug_selector(move || selector)
                 .on_click(move |_, _, cx| {
                     agents::set_board_shown(false, cx);
                     show_creation(Some(&folder), cx);
@@ -1380,14 +1385,127 @@ fn field_colors(theme: &Theme) -> TextFieldColors {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use gpui::{TestAppContext, VisualTestContext};
+    use gpui::{Modifiers, TestAppContext, VisualTestContext, point};
+    use multishell_core::store::WorkspaceStore;
 
     use super::*;
-    use crate::workspace::tests::{store_with_a_project_on, window_over};
+    use crate::workspace::tests::{store_with_a_project_on, store_with_one_project, window_over};
 
     const PROJECT: &str = "/repos/demo";
+    const FEATURE: &str = "/repos/feature";
+
+    struct Opened {
+        _folder: tempfile::TempDir,
+        sidebar: Entity<Sidebar>,
+        cx: VisualTestContext,
+    }
+
+    fn opened(prepare: impl FnOnce(&mut WorkspaceStore)) -> Opened {
+        let (folder, mut store) = store_with_one_project();
+        prepare(&mut store);
+        let (mut cx, window) = window_over(store);
+        let sidebar = window
+            .update(&mut cx, |workspace, _, _| workspace.sidebar().clone())
+            .unwrap();
+        let cx = VisualTestContext::from_window(window.into(), &cx);
+        cx.run_until_parked();
+        Opened {
+            _folder: folder,
+            sidebar,
+            cx,
+        }
+    }
+
+    impl Opened {
+        fn right_click(&mut self, selector: &'static str) -> Option<MenuRow> {
+            let place = self.cx.debug_bounds(selector).unwrap().center();
+            let right = MouseButton::Right;
+            self.cx.simulate_mouse_down(place, right, Modifiers::none());
+            self.cx.simulate_mouse_up(place, right, Modifiers::none());
+            self.cx.run_until_parked();
+            self.sidebar.update(&mut self.cx, |sidebar, cx| {
+                cx.notify();
+                sidebar.menu.take().map(|menu| menu.row)
+            })
+        }
+
+        fn has_drag_after_pulling(&mut self, selector: &'static str) -> bool {
+            let place = self.cx.debug_bounds(selector).unwrap().center();
+            let left = MouseButton::Left;
+            self.cx.simulate_mouse_down(place, left, Modifiers::none());
+            self.cx
+                .simulate_mouse_move(place + point(px(0.0), px(9.0)), left, Modifiers::none());
+            let has_drag = self.cx.update(|_, cx| cx.has_active_drag());
+            self.cx.simulate_mouse_up(place, left, Modifiers::none());
+            has_drag
+        }
+    }
+
+    #[test]
+    fn only_a_projects_own_row_opens_its_menu_and_a_worktrees_row_opens_the_worktrees() {
+        let mut opened = opened(|store| {
+            store.open_tab(Path::new(PROJECT), None, None);
+            store.select_worktree(Some(Path::new(PROJECT)));
+            store.set_shows_all_terminals(true);
+            store.set_hidden(Path::new(FEATURE), true);
+        });
+        opened.cx.update(|_, cx| {
+            worktrees::begin_stage_for_test(
+                Path::new("/repos/creating"),
+                &PathBuf::from(PROJECT),
+                "fix",
+                worktrees::Stage::AddingWorktree,
+                cx,
+            );
+        });
+        opened.cx.run_until_parked();
+
+        let project = MenuRow::Project(PathBuf::from(PROJECT));
+        let worktree = MenuRow::Worktree(PathBuf::from(PROJECT));
+        assert!(opened.right_click("project-row /repos/demo") == Some(project));
+        assert!(opened.right_click("worktree-row /repos/demo") == Some(worktree));
+        assert!(opened.right_click("pane-row 0").is_none());
+        assert!(opened.right_click("hidden-section /repos/demo").is_none());
+        assert!(opened.right_click("creation-row /repos/creating").is_none());
+    }
+
+    #[test]
+    fn a_project_is_dragged_by_its_own_row_and_not_by_the_rows_under_it() {
+        let mut opened = opened(|_| {});
+        assert!(opened.has_drag_after_pulling("project-row /repos/demo"));
+        assert!(!opened.has_drag_after_pulling("worktree-row /repos/feature"));
+    }
+
+    #[test]
+    fn a_click_on_a_row_leaves_the_failed_auto_rename_on_its_badge() {
+        let mut opened = opened(|_| {});
+        let feature = PathBuf::from(FEATURE);
+        let failed = worktrees::AutoRenameState::Failed("no reply".to_owned());
+        let state = failed.clone();
+        opened
+            .cx
+            .update(|_, cx| worktrees::set_auto_rename_state_for_test(&feature, state, cx));
+        opened.cx.run_until_parked();
+        let row = opened
+            .cx
+            .debug_bounds("worktree-row /repos/feature")
+            .unwrap();
+
+        opened
+            .cx
+            .simulate_click(row.origin + point(px(40.0), px(8.0)), Modifiers::none());
+        opened.cx.run_until_parked();
+
+        let (selected, state) = opened.cx.update(|_, cx| {
+            let selected = saved_workspace(cx).unwrap().selected_worktree_id.clone();
+            let state = worktrees::auto_rename_state(&feature, cx).cloned();
+            (selected, state)
+        });
+        assert_eq!(selected, Some(feature));
+        assert_eq!(state, Some(failed));
+    }
 
     fn project_menu(
         host: Option<&str>,
