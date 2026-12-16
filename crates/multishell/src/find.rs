@@ -9,7 +9,9 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use crate::app::{OwnedShortcut, Shortcut};
 use crate::appearance::Appearance;
-use crate::components::find_bar::{FindBarButton, FindBarColors, FindBarParts, find_bar};
+use crate::components::find_bar::{
+    FindBarButton, FindBarColors, FindBarParts, MatchCount, find_bar,
+};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::settings::shortcuts::keystroke_text;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
@@ -55,14 +57,6 @@ pub(crate) struct FindBarReport {
     pub(crate) selected: Option<usize>,
 }
 
-/// `2/7`, or `-/7` with none selected; `selected` is from 0.
-pub(crate) fn match_count_label(selected: Option<usize>, total: usize) -> String {
-    match selected {
-        Some(index) => format!("{}/{total}", index + 1),
-        None => format!("-/{total}"),
-    }
-}
-
 /// Starts with `text` selected, so typing takes its place.
 pub(crate) fn new_find_field<V: 'static>(
     text: &str,
@@ -91,7 +85,7 @@ pub(crate) fn find_field_colors(cx: &App) -> TextFieldColors {
 pub(crate) fn find_overlay<V: 'static>(
     view: &Entity<V>,
     field: Entity<TextField>,
-    count: Option<String>,
+    count: Option<MatchCount>,
     step: fn(&mut V, CycleDirection, &mut Context<V>),
     close: fn(&mut V, &mut Window, &mut Context<V>),
     cx: &App,

@@ -8,15 +8,18 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Axis, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement,
-    MouseButton, Pixels, Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*,
-    px, svg,
+    MouseButton, Pixels, Render, Role, ScrollEvent, SharedString, Window, canvas, div, list,
+    prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
 use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
 use super::bar_menu::{menu_button, open_menu};
-use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, widest_chars};
+use super::diff_rows::LineCounts;
+use super::diff_view::{
+    Column, RowColors, RowsLook, columns, row, row_height, step_announcement, widest_chars,
+};
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
@@ -27,6 +30,7 @@ use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
+use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{MeasuredList, ScrollExtent, Scrollable, scroll_bar};
 use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
@@ -36,8 +40,9 @@ use crate::git_state;
 use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
-use crate::review_comments::count_badge::review_count_badge;
+use crate::review_comments::count_badge::{review_count_badge, spoken_with_pending};
 use crate::review_comments::pending_counts;
+use crate::spoken::{self, SpokenFileRow};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace::open_file_in_tab;
@@ -224,7 +229,6 @@ impl AllChangesTab {
     ) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
         let (added, removed) = self.counts();
-        let (added, removed) = count_parts(super::diff_rows::LineCounts { added, removed });
         let switch_colors = bar_switch_colors(theme);
         let (can_go_up, can_go_down) = self.step_ends();
         let entity = cx.entity();
@@ -252,20 +256,25 @@ impl AllChangesTab {
             .border_color(color(InterfaceColorKey::Border))
             .child(
                 div()
+                    .id("all-changes-title")
+                    .reads_as(t!("all-changes-title"))
                     .flex_none()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color(InterfaceColorKey::Text))
                     .child(t!("all-changes-title")),
             )
             .when(self.has_listed, |bar| {
+                let count = t!("all-changes-file-count", count = self.files.len());
                 bar.child(
                     div()
+                        .id("all-changes-file-count")
+                        .reads_as(count.clone())
                         .flex_none()
                         .text_color(color(InterfaceColorKey::TextTertiary))
-                        .child(t!("all-changes-file-count", count = self.files.len())),
+                        .child(count),
                 )
             })
-            .child(line_counts(added, removed, theme, metrics))
+            .child(line_counts(LineCounts { added, removed }, theme, metrics))
             .child(div().flex_1().min_w(px(8.0)))
             .when(!self.files.is_empty(), |bar| {
                 bar.child(
@@ -362,12 +371,16 @@ impl AllChangesTab {
             .gap(px(6.0))
             .child(
                 div()
+                    .id("empty-changes-title")
+                    .reads_as(title.clone())
                     .text_size(px(metrics.body_size()))
                     .text_color(color(InterfaceColorKey::TextSecondary))
                     .child(title),
             )
             .children(detail.map(|detail| {
                 div()
+                    .id("empty-changes-detail")
+                    .reads_as(detail.clone())
                     .text_size(px(metrics.secondary()))
                     .text_color(color(InterfaceColorKey::TextTertiary))
                     .child(detail)
@@ -425,6 +438,7 @@ impl Render for AllChangesTab {
         let menu = self.bar_menu(theme, metrics, cx);
         let text_menu = self.open_text_menu(theme, metrics, cx);
         let mut sticky = None;
+        let mut stepped_line = None;
         let body = if self.files.is_empty() {
             self.empty_body(theme, metrics, cx)
         } else {
@@ -444,11 +458,17 @@ impl Render for AllChangesTab {
                     row_height: height,
                     offset_x: 0.0,
                     stepped: None,
+                    is_screen_reader_on: window.is_a11y_active(),
                 },
                 metrics,
                 columns: self.columns(digit_width, height),
                 stepped_box: self.stepped_box(),
             });
+            stepped_line = look
+                .stepped_box
+                .as_ref()
+                .filter(|_| look.rows.is_screen_reader_on)
+                .and_then(|(file, rows)| step_announcement(look.columns.get(*file)?, rows.start));
             let entity = cx.entity();
             let (_, box_width) = rows_across(self.list.viewport_bounds());
             let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
@@ -460,6 +480,7 @@ impl Render for AllChangesTab {
                     file,
                     is_collapsed,
                     held.takes_clicks(),
+                    !held.covers_its_own,
                     &look,
                     &entity,
                 );
@@ -562,7 +583,7 @@ impl Render for AllChangesTab {
             find_overlay(
                 &cx.entity(),
                 field,
-                self.find.count_label(),
+                self.find.count(),
                 AllChangesTab::step_find,
                 AllChangesTab::close_find,
                 cx,
@@ -628,6 +649,7 @@ impl Render for AllChangesTab {
                             .child(body),
                     )
                     .child(drags)
+                    .children(stepped_line)
                     .children(sticky)
                     .children(bar_over_list)
                     .children(overlay)
@@ -714,7 +736,9 @@ fn item_element(
 ) -> AnyElement {
     let colors = look.colors;
     match item {
-        Item::Header { file: index } => header(*index, file, is_collapsed, true, look, entity),
+        Item::Header { file: index } => {
+            header(*index, file, is_collapsed, true, true, look, entity)
+        }
         Item::Row {
             file: index,
             row: drawn,
@@ -730,7 +754,10 @@ fn item_element(
                 stepped,
                 ..look.rows.clone()
             };
-            boxed(colors, row(*drawn, columns, &rows_look).into_any_element()).into_any_element()
+            // Parts this file's line ids from another file's.
+            boxed(colors, row(*drawn, columns, &rows_look).into_any_element())
+                .id(("all-changes-line-of", *index))
+                .into_any_element()
         }
         // Drawn by the view itself, whose buttons and field its cards hold.
         Item::Cards { .. } => div().into_any_element(),
@@ -761,7 +788,14 @@ fn item_element(
                     .bg(colors.background)
                     .text_size(px(look.metrics.secondary()))
                     .text_color(colors.text_tertiary)
-                    .child(div().min_w_0().truncate().child(text))
+                    .child(
+                        div()
+                            .id(("all-changes-notice-text", *index))
+                            .reads_as(text.clone())
+                            .min_w_0()
+                            .truncate()
+                            .child(text),
+                    )
                     .children(button)
                     .into_any_element(),
             )
@@ -789,6 +823,7 @@ fn header(
     file: &ChangedFile,
     is_collapsed: bool,
     takes_clicks: bool,
+    is_spoken: bool,
     look: &ItemsLook,
     entity: &Entity<AllChangesTab>,
 ) -> AnyElement {
@@ -803,7 +838,7 @@ fn header(
     };
     let (added, removed) = change
         .lines
-        .map(|(added, removed)| count_parts(super::diff_rows::LineCounts { added, removed }))
+        .map(|(added, removed)| count_parts(LineCounts { added, removed }))
         .unwrap_or_default();
     let pending_comments = look.pending_comments.get(&change.path);
     let pending_comments = pending_comments.copied().unwrap_or(0);
@@ -815,11 +850,26 @@ fn header(
     } else {
         t!("all-changes-collapse")
     };
+    let has_spoken_buttons = is_spoken && takes_clicks;
+    let spoken = spoken::file_row(SpokenFileRow {
+        name: &name,
+        folder: folder.as_deref(),
+        is_expanded: None,
+        holds_changes: false,
+        is_selected: false,
+        change: Some(change.kind),
+        lines: change.lines,
+    });
     div()
         .px(px(BOX_MARGIN))
         .child(
             div()
                 .id(("all-changes-header", index))
+                .when(is_spoken, |header| {
+                    header
+                        .role(Role::Group)
+                        .aria_label(spoken_with_pending(&spoken, pending_comments))
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -845,6 +895,12 @@ fn header(
                 .child(
                     div()
                         .id(("all-changes-collapse", index))
+                        .when(has_spoken_buttons, |chevron| {
+                            chevron
+                                .role(Role::Button)
+                                .aria_label(toggle_label.clone())
+                                .aria_expanded(!is_collapsed)
+                        })
                         .flex_none()
                         .child(
                             svg()
@@ -914,6 +970,11 @@ fn header(
                 .child(
                     div()
                         .id(("all-changes-open", index))
+                        .when(has_spoken_buttons, |button| {
+                            button
+                                .role(Role::Button)
+                                .aria_label(t!("all-changes-open-file"))
+                        })
                         .flex_none()
                         .child(
                             svg()
@@ -947,7 +1008,16 @@ fn fold(
         .line_number(rows.start, shows_split)
         .zip(file.line_number(rows.end.saturating_sub(1), shows_split));
     let opening = entity.clone();
-    let count = rows.len();
+    let shown = t!("all-changes-show-unchanged", count = rows.len());
+    let lines = lines.map(|(first, last)| t!("all-changes-fold-lines", first = first, last = last));
+    let spoken = match &lines {
+        Some(lines) => t!(
+            "spoken-named",
+            first = shown.as_str(),
+            second = lines.as_str()
+        ),
+        None => shown.clone(),
+    };
     boxed(
         colors,
         div()
@@ -955,6 +1025,8 @@ fn fold(
                 "all-changes-fold-{index}-{}",
                 rows.start
             )))
+            .role(Role::Button)
+            .aria_label(spoken)
             .flex()
             .flex_row()
             .items_center()
@@ -968,18 +1040,8 @@ fn fold(
             .bg(colors.fold)
             .text_size(px(look.metrics.secondary()))
             .cursor_pointer()
-            .child(
-                div()
-                    .text_color(colors.fold_text)
-                    .child(t!("all-changes-show-unchanged", count = count)),
-            )
-            .children(lines.map(|(first, last)| {
-                div().text_color(colors.text_tertiary).child(t!(
-                    "all-changes-fold-lines",
-                    first = first,
-                    last = last
-                ))
-            }))
+            .child(div().text_color(colors.fold_text).child(shown))
+            .children(lines.map(|lines| div().text_color(colors.text_tertiary).child(lines)))
             .on_click(move |_, _, cx| {
                 opening.update(cx, |view, cx| view.open_fold(index, &rows, cx));
             })

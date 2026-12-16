@@ -329,10 +329,28 @@ spoken-file = file { $name }
 spoken-file-added = new file
 spoken-file-deleted = deleted
 spoken-file-modified = modified
+spoken-find-match = match { $number } of { $count }
 spoken-focused = focused
+spoken-folder = folder { $name }
 spoken-hidden-section = Hidden worktrees
+spoken-holds-changes = holds changes
+spoken-in-folder = in { $folder }
 spoken-lane-count = { $count } { $lane }
 spoken-expanded = expanded
+spoken-line = line { $line }: { $text }
+spoken-line-added = Added, { $staging }, line { $line }: { $text }
+spoken-line-added-unmarked = Added, line { $line }: { $text }
+spoken-line-removed = Removed, { $staging }, was line { $line }: { $text }
+spoken-line-removed-unmarked = Removed, was line { $line }: { $text }
+spoken-line-text = Line { $line }, { $text }
+spoken-lines-added = { $count ->
+    [one] { $count } line added
+   *[other] { $count } lines added
+}
+spoken-lines-removed = { $count ->
+    [one] { $count } line removed
+   *[other] { $count } lines removed
+}
 spoken-locked = locked
 spoken-named = { $first }, { $second }
 spoken-new-tab-group-left = New tab group left
@@ -343,8 +361,10 @@ spoken-pane-position = pane { $number } of { $count }
 spoken-project = { $name }, project
 spoken-selected = selected
 spoken-split = split
+spoken-staged = staged
 spoken-tab = { $title }, tab
 spoken-tab-group = Tab group { $number } of { $count }
+spoken-unstaged = unstaged
 state-attention = Waiting on you
 state-done = Done
 state-error = Failed

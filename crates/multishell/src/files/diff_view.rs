@@ -11,6 +11,7 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 use multishell_core::model::review_comment::DiffSide;
+use multishell_daemon::LineKind;
 use multishell_highlight::Role;
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
@@ -20,7 +21,9 @@ use super::find_matches::FindMatch;
 use super::review::{GutterMark, GutterMarkColors, gutter_mark, plus_width};
 use super::row_gaps::Slot;
 use super::text_selection::{TextPoint, selected_on_row};
+use crate::components::screen_reader::{ScreenReaderText, announcement};
 use crate::components::scroll_bar::{ScrollExtent, Scrollable, scroll_bar};
+use crate::spoken::file_line;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
 /// Natural rows are 15 to 18 pt by script; a fixed one a little taller than
@@ -246,6 +249,8 @@ pub(crate) struct RowsLook {
     pub(crate) row_height: f32,
     pub(crate) offset_x: f32,
     pub(crate) stepped: Option<Range<usize>>,
+    /// The rows are worded only then, as each is built on every draw.
+    pub(crate) is_screen_reader_on: bool,
 }
 
 impl FileTab {
@@ -287,6 +292,11 @@ impl FileTab {
         .py(px(VERTICAL_INSET));
         // A sideways swipe moves the text, not the rows.
         list.style().restrict_scroll_to_axis = Some(true);
+        let stepped_line = look
+            .stepped
+            .as_ref()
+            .filter(|_| look.is_screen_reader_on)
+            .and_then(|stepped| step_announcement(&columns, stepped.start));
         let column_count = columns.len().max(1) as f32;
         let view = cx.entity();
         let viewport_width = f32::from(window.viewport_size().width);
@@ -334,6 +344,7 @@ impl FileTab {
                 .absolute()
                 .size_full(),
             )
+            .children(stepped_line)
             .child(upright_bar)
             .child(sideways_bar)
             .on_scroll(
@@ -404,7 +415,18 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
     });
     let cells = columns.iter().map(|column| {
         let line = column.rows.get(index)?;
-        Some(cell(index, line, column, look).into_any_element())
+        let cell = cell(index, line, column, look);
+        let spoken = look.is_screen_reader_on.then(|| spoken_line(line, column));
+        Some(match spoken.flatten() {
+            Some(spoken) => {
+                let id = match column.numbering {
+                    DiffSide::Committed => "committed-line",
+                    DiffSide::OnDisk => "line",
+                };
+                cell.id((id, index)).reads_as(spoken).into_any_element()
+            }
+            None => cell.into_any_element(),
+        })
     });
     across(cells, look).when(is_stepped, |row| {
         let (is_top, is_bottom) = stepped_edges.unwrap_or_default();
@@ -423,6 +445,33 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
         )
         .relative()
     })
+}
+
+/// What a screen reader says of a line; a split's two sides share their
+/// unchanged lines, which the right one alone reads.
+fn spoken_line(line: &DiffRow, column: &Column) -> Option<String> {
+    let (kind, number) = match line.kind {
+        RowKind::Added => (LineKind::Added, line.new_number),
+        RowKind::Removed => (LineKind::Removed, line.old_number),
+        RowKind::Context if column.numbering == DiffSide::OnDisk => {
+            (LineKind::Context, line.new_number)
+        }
+        RowKind::Context | RowKind::Padding => return None,
+    };
+    let is_staged = column.marks_staging.then_some(line.is_staged);
+    Some(file_line(kind, number?, is_staged, &line.text))
+}
+
+/// Says the first line of the change at `row`, a step there moving no focus.
+pub(super) fn step_announcement(
+    columns: &[Column],
+    row: usize,
+) -> Option<impl IntoElement + use<>> {
+    let line = columns
+        .iter()
+        .rev()
+        .find_map(|column| spoken_line(column.rows.get(row)?, column))?;
+    Some(announcement("stepped-change", line))
 }
 
 /// One slot of the list, each column's cell in it or left blank.
@@ -470,7 +519,7 @@ fn role_style(role: Role, color: Hsla) -> HighlightStyle {
     }
 }
 
-fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement {
+fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> Div {
     let colors = look.colors;
     let text_color = match line.kind {
         RowKind::Removed => colors.removed_text,

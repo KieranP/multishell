@@ -695,8 +695,10 @@ capture.sh does.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
-  - [ ] The find bar's match count.
-  - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
+  - [x] The find bar's match count.
+  - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
+        in place of the Changes rotor, and the review cards in file tabs.
+  - [ ] The Review page's rows, with what takes each off the list, and its foot.
   - [ ] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the

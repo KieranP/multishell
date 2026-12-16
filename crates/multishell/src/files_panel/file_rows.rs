@@ -16,6 +16,7 @@ use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
 use crate::components::panel_footer::panel_footer;
+use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::segmented_control::{SegmentedControlColors, segmented_control};
 use crate::components::tooltip::WithTooltip;
@@ -29,6 +30,7 @@ use crate::review_comments::count_badge::{
     review_count_badge, review_count_badge_width, spoken_with_pending,
 };
 use crate::review_comments::pending_counts;
+use crate::spoken::{self, SpokenFileRow};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -219,6 +221,8 @@ fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> St
     };
     div()
         .id("change-scope")
+        .role(Role::RadioGroup)
+        .aria_label(t!("files-panel-change-scope"))
         .flex_none()
         .px(px(LIST_SIDE_INSET))
         .pt(px(SCOPE_SWITCH_TOP_INSET))
@@ -269,6 +273,7 @@ fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Stateful<
     )
     .id("files-panel-footer")
     .debug_selector(|| FOOTER_SELECTOR.to_owned())
+    .when(!whole.is_empty(), |band| band.reads_as(whole.clone()))
     .with_tooltip(whole)
     .child(SharedString::from(footer.changes))
     .children(totals)
@@ -345,18 +350,21 @@ fn file_row(
         .map(|(insertions, deletions)| {
             line_counts(insertions, deletions, false, theme, metrics.badge())
         });
+    let spoken = spoken::file_row(SpokenFileRow {
+        name: &row.name,
+        folder: row.parent_folder.as_deref(),
+        is_expanded: row.is_folder.then_some(row.is_expanded),
+        holds_changes: row.shows_change_dot,
+        is_selected: is_shown,
+        change: row.change,
+        lines: row.lines,
+    });
     div()
         .id(("file-row", index))
-        .role(if row.is_folder {
-            Role::TreeItem
-        } else {
-            Role::Button
-        })
-        .aria_label(SharedString::from(spoken_with_pending(
-            &row.path,
-            pending_comments,
-        )))
+        .role(Role::Button)
+        .aria_label(spoken_with_pending(&spoken, pending_comments))
         .aria_selected(is_shown)
+        .when(row.is_folder, |line| line.aria_expanded(row.is_expanded))
         .with_tooltip(row.path.clone())
         .flex()
         .flex_row()
