@@ -36,7 +36,7 @@ As of 2026-12-16, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
 - **3. Terminals**: images in a pane, the Ghostty settings not acted on yet, and
-  secure keyboard entry, which waits for the owner.
+  secure keyboard entry.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h), started on
   2026-12-16.
 - **14. Services**: reads and row marks are in. Create Pull Request, the pull
@@ -132,10 +132,12 @@ shape the work:
   binary (helper and `multishell daemon`), `multishell-core` (the state file's
   model and store, which the daemon and the app both read),
   `multishell-highlight`, `multishell-packaging` and `multishell-test-support`.
-- **No unsafe and no panics outside tests.** Lint denies `unsafe_code`,
-  `unwrap_used`, `expect_used`, `panic` and `unreachable`; root `clippy.toml`
-  allows them in tests. Reach for std, tokio, rustix or a maintained crate
-  (pty-process, process-wrap, sysinfo) before anything unsafe.
+- **No panics outside tests, and `unsafe` only where nothing safe will do.**
+  Lint denies `unsafe_code`, `unwrap_used`, `expect_used`, `panic` and
+  `unreachable`; root `clippy.toml` allows the last four in tests. Reach for
+  std, tokio, rustix or a maintained crate (pty-process, process-wrap, sysinfo)
+  first. The owner allowed the exception on 2026-12-16;
+  Docs/develop/rust-port.md has its rules.
 - **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
   run in it; the app runs one in-process for this machine over the same wire
   format, and reaches others with `ssh -T <host> multishell daemon --stdio`.

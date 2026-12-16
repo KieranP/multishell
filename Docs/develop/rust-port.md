@@ -21,10 +21,9 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 - `crates/multishell`: the GPUI app, a binary and a library of feature modules
   (workspace, sidebar, tabs, terminal views, panel, settings, theme, store,
   debug, words).
-- `crates/multishell-daemon`: what runs on the machine a worktree lives on:
-  ptys and sessions, git, files, agents and hooks, services, the helper's
-  socket, and the protocol. No GPUI. The app runs it in-process for this
-  machine.
+- `crates/multishell-daemon`: what runs on the machine a worktree lives on: ptys
+  and sessions, git, files, agents and hooks, services, the helper's socket, and
+  the protocol. No GPUI. The app runs it in-process for this machine.
 - `crates/multishell-cli`: the `multishell` binary, the helper's requests and
   `multishell daemon` for a remote host.
 - `crates/multishell-highlight`: tree-sitter highlighting and its grammars.
@@ -33,8 +32,8 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   agent event, and a remote host may have no display.
 - **Highlighting is its own crate** because it compiles 33 C grammars. Kept
   apart, an edit to the app never rebuilds them.
-- **Everything else is a module.** A module splits into a crate only when
-  build time proves it should.
+- **Everything else is a module.** A module splits into a crate only when build
+  time proves it should.
 
 ## Decisions
 
@@ -44,12 +43,20 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 - **tokio for async below the views.** GPUI's executor drives the views; the app
   bridges to a tokio runtime the way Zed's `gpui_tokio` does. Nothing blocks a
   runtime thread: blocking file work goes to `spawn_blocking`.
-- **No `unsafe` and no panics in our code.** Each start, pty and socket call
-  goes through std, tokio, rustix or a crate with a safe API, so the unsafe
-  lives in widely used dependencies. Nothing outside tests may `unwrap`,
-  `expect`, `panic!` or `unreachable!`; workspace lints deny both. No module
-  holds an allowed exception today; one would carry a two-line `// SAFETY:`
-  and be listed here.
+- **No panics in our code, and `unsafe` only where there is no safe way at
+  all.** Each start, pty and socket call goes through std, tokio, rustix or a
+  crate with a safe API, so the unsafe lives in widely used dependencies.
+  Nothing outside tests may `unwrap`, `expect`, `panic!` or `unreachable!`;
+  workspace lints deny both. No file holds an exception today. One that does:
+  - is small, holds only that system call, and is listed here with the safe ways
+    that were tried;
+  - allows `unsafe_code` for itself alone, and gives the rest of the code a safe
+    function or type that cannot be misused, such as a guard that undoes its
+    call when dropped;
+  - makes one call to a block, under a `// SAFETY:` of at most two lines;
+  - checks every pointer, length, status and thread the call relies on, and
+    answers a failure with `None` or an error, never a crash;
+  - is tested through its safe side, failures included.
 - **Programs start through `tokio::process`**: `pty-process` gives a session's
   program its own session with the replica as controlling terminal (setsid and
   `TIOCSCTTY` between fork and exec, no allocation), and `process-wrap`'s
@@ -57,17 +64,17 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   only the signal mask and SIGPIPE in the child, where our spawn reset every
   signal. Our code ignores no other signal, so a child inherits none.
 - **A pty's open is tried up to five times on macOS's -6**: XNU's
-  kernel-internal `EREDRIVEOPEN` reaches us from `openpt` or the replica's
-  open in about one run in four of `tests/sessions.rs`, and opening again
-  succeeds. It was the session launch flake, not `posix_spawn` after fork.
+  kernel-internal `EREDRIVEOPEN` reaches us from `openpt` or the replica's open
+  in about one run in four of `tests/sessions.rs`, and opening again succeeds.
+  It was the session launch flake, not `posix_spawn` after fork.
 - **A child's exit is awaited, not waited on a thread**: tokio reaps it on
-  SIGCHLD on macOS and through a pidfd on Linux. A child let go of unawaited
-  is reaped by tokio when it ends.
-- **The macOS process table comes from `sysinfo`**: Darwin's sysctl and
-  libproc reads have no safe binding in libc or rustix. The debug tools' own
-  readings come from `libproc` and `sysctl`, as sysinfo has no footprint,
-  wakeups, threads or memory regions. `libproc` runs bindgen, so a macOS build
-  needs the libclang that comes with Xcode or its command line tools.
+  SIGCHLD on macOS and through a pidfd on Linux. A child let go of unawaited is
+  reaped by tokio when it ends.
+- **The macOS process table comes from `sysinfo`**: Darwin's sysctl and libproc
+  reads have no safe binding in libc or rustix. The debug tools' own readings
+  come from `libproc` and `sysctl`, as sysinfo has no footprint, wakeups,
+  threads or memory regions. `libproc` runs bindgen, so a macOS build needs the
+  libclang that comes with Xcode or its command line tools.
 - **Fluent for user-visible words**, in the app's `words` module, looked up by
   key at the call site. The helper speaks English, as design/translation.md
   says. Counted forms are Fluent plurals. design/translation.md's rules hold
@@ -94,10 +101,10 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   Glyphs paint one per cell: GPUI's line layout spaces by the font's 7.8 pt
   advance and drifts off Ghostty's whole-pixel 8 pt cells.
 - **Window shortcuts add Shift off macOS** (Ctrl+Shift+T, W and Q; Ctrl+Alt+W
-  closes the tab), as Ghostty's Linux keys do, since GPUI binds before the
-  pane sees a key and Ctrl+W and Ctrl+T belong to readline.
-  Ctrl+Shift+W closes the pane and Ctrl+Alt+W the tab; Ctrl+Shift+D and
-  Ctrl+Alt+D split; Shortcuts (design/shortcuts.md) lists the rest.
+  closes the tab), as Ghostty's Linux keys do, since GPUI binds before the pane
+  sees a key and Ctrl+W and Ctrl+T belong to readline. Ctrl+Shift+W closes the
+  pane and Ctrl+Alt+W the tab; Ctrl+Shift+D and Ctrl+Alt+D split; Shortcuts
+  (design/shortcuts.md) lists the rest.
 
 - **State lives where it did on macOS**,
   `~/Library/Application Support/Multishell`; Linux uses
@@ -105,12 +112,12 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   build's variant comes from `MULTISHELL_VARIANT` at compile time.
 - **The state file is read and written by `multishell-core`**, below the daemon
   and the app. Settings are typed: a wrong `appearance` or `worktreeDefaults`
-  fails the file and repair takes over, as Swift's did; any other setting of
-  the wrong type reads as its default and costs only itself. Every setting is
+  fails the file and repair takes over, as Swift's did; any other setting of the
+  wrong type reads as its default and costs only itself. Every setting is
   written back, so a file Swift wrote saves byte for byte.
 - **Written files are 0666 less the umask**, as Swift's were, not a temporary
-  file's 0600, so a `.multishell.json` in a repository reads for others. A
-  file already there keeps its own mode, as Swift's atomic write kept it.
+  file's 0600, so a `.multishell.json` in a repository reads for others. A file
+  already there keeps its own mode, as Swift's atomic write kept it.
 - **Path ids are composed (NFC) on macOS**: Foundation wrote decomposed paths,
   git prints composed ones and APFS treats both as one name. A name hashed from
   a Swift-era path, such as a review file's, uses the decomposed spelling. Linux
@@ -120,14 +127,14 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   `.multishell.json` diffs cleanly and socket lines match. Swift's enum shape
   (`{"case":{"_0":…}}`) stays the wire format.
 - **Shell scripts, themes and the OpenCode plugin are embedded** with
-  `include_str!`, not found on disk. The daemon writes the shells' startup
-  files at each start into a folder only the user can enter, so a new build's
-  scripts take over.
+  `include_str!`, not found on disk. The daemon writes the shells' startup files
+  at each start into a folder only the user can enter, so a new build's scripts
+  take over.
 - **A session names its terminal `TERM_PROGRAM=ghostty`**, as Swift's did: the
   engine is Ghostty's, and the scripts write marks only where it says so.
 - **The daemon owns a session's title, directory and state**, read from the
-  marks its own libghostty sees, so a remote host's tabs work the same way.
-  Each client says when it shows the session in a pane being looked at.
+  marks its own libghostty sees, so a remote host's tabs work the same way. Each
+  client says when it shows the session in a pane being looked at.
 - **Words**: a Swift key `group.name` is the Fluent id `group-name`; arguments
   have names; no isolation marks. Tests read the `t!` calls from the source and
   check the catalogue against them. Report length limits count graphemes.
@@ -136,8 +143,8 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   mix with crates.io `gpui`. Revisit if it moves to the `gpui` crate.
 - **Chrome sizes are Swift's UIMetrics** at UI font size 13, in `metrics.rs`.
   The UI font is `.SystemUIFont` on macOS. On Linux GPUI maps that to IBM Plex
-  Sans, so the app picks the first installed of Inter, Adwaita Sans,
-  Cantarell, Noto Sans, Ubuntu and DejaVu Sans.
+  Sans, so the app picks the first installed of Inter, Adwaita Sans, Cantarell,
+  Noto Sans, Ubuntu and DejaVu Sans.
 - **A window opens a point taller than asked on macOS 27**, so the app resizes
   it once after opening and a screenshot waits for that.
 - **Blitz draws rendered pages on both platforms**, Markdown through comrak with
@@ -162,9 +169,9 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   `tree-sitter` `links` its C runtime, so a build holds one, and a binding on
   0.20 to 0.24 does not resolve. Git config and ignore files have no such
   binding and read as plain text.
-- **The helper keeps Swift's wire format and words**: each line, reply,
-  refusal and exit code is the Swift app's, so hooks and scripts written for
-  it work unchanged. Docs/develop/rust-helper.md lists where it differs.
+- **The helper keeps Swift's wire format and words**: each line, reply, refusal
+  and exit code is the Swift app's, so hooks and scripts written for it work
+  unchanged. Docs/develop/rust-helper.md lists where it differs.
 - **Screenshots ship in every build**, as Swift's did: macOS turns on gpui's
   `test-support` for `render_to_image` (offscreen Metal, so a hidden window
   shoots; it adds proptest and three small crates), and Linux reads X11 back
@@ -174,9 +181,9 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 
 - **Edition 2024, workspace lints.** `cargo fmt`, and
   `cargo clippy --all-targets -- -D warnings` clean, for every crate touched.
-- **No `unsafe`, no panic outside tests.** A value that cannot be missing is
-  typed so, or let-else returns; a lock takes its poisoned guard. Tests and
-  `multishell-test-support` may `unwrap`, `expect` and `panic!`.
+- **No panic outside tests, `unsafe` by the rule above.** A value that cannot be
+  missing is typed so, or let-else returns; a lock takes its poisoned guard.
+  Tests and `multishell-test-support` may `unwrap`, `expect` and `panic!`.
 - **Visibility starts private.** `pub(crate)` for another module, `pub` only
   where another crate reads it; `unreachable_pub` finds the rest.
 - **One concern a module**, named for its main type or job in snake_case.

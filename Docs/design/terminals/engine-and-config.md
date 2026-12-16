@@ -128,8 +128,9 @@ it reads. Newest at the bottom.
   password typed in a pane.** The lock marks a password prompt and nothing more.
   macOS turns secure keyboard entry on only through Carbon's
   `EnableSecureEventInput` and `DisableSecureEventInput`, which no crate wraps
-  safely, and this code holds no `unsafe`. So `macos-auto-secure-input` is read
-  and does nothing, and no menu item or setting offers it.
+  safely. Until this build calls them itself (TODO.md 3j),
+  `macos-auto-secure-input` is read and does nothing, and no menu item or
+  setting offers it.
 - **Secure keyboard entry, once it can be had**, goes on while a pane at a
   password prompt has the keyboard, and stays off where
   `macos-auto-secure-input` says so, as accessibility and snippet tools need. It

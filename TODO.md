@@ -9,8 +9,6 @@ runs on macOS and Linux, passes lint and tests, and matches the Swift baseline.
 
 To decide:
 
-- Whether one file may use `unsafe`, for the two Carbon calls that turn secure
-  keyboard entry on and off (3j). No crate offers them safely.
 - Whether CI installs the musl targets, so it builds the Linux helpers that
   remote hosts take.
 
@@ -77,8 +75,6 @@ To run once:
   serve; two apps of one build on one host share its daemon.
 - Keys typed while a host is away go nowhere, as remote-hosts.md binds.
 - GPUI cannot tell a minimized window; GNOME takes Ctrl+Alt+arrows.
-- GPUI does not give the Mac's double-click speed, taken as 500 ms unless
-  `click-repeat-interval` sets it.
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Git config and ignore files draw as plain text, as no grammar crate for them
@@ -171,9 +167,9 @@ capture.sh does.
 - [ ] 3j. The rest of what Ghostty does with input:
   - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
         and the lock cursor at a password prompt.
-  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
-        `DisableSecureEventInput`, so it waits for the owner to allow one
-        `unsafe` file, or for a crate with a safe API.
+  - [ ] Secure keyboard entry, through Carbon's `EnableSecureEventInput` and
+        `DisableSecureEventInput` in an `unsafe` file of its own, as no crate
+        wraps them safely.
   - [x] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [x] Pointer shapes, hiding while typing, right-click actions, and
@@ -860,6 +856,11 @@ capture.sh does.
         shallow clone.
   - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
+  - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
+        where nothing safe does it. Each is looked at again: a Mac's graphics
+        memory not mapped in and heap in use, promised files, the quit question
+        from the Dock and at log out, the Mac's double-click speed, and the date
+        and number patterns of a Linux locale.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.
