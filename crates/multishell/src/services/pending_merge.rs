@@ -1,6 +1,5 @@
-//! The merge form as plain values: what it offers, what was typed over the
-//! host's messages and where its merge stands. See
-//! Docs/design/services/create-and-merge.md.
+//! The merge form as plain values: what it offers, what was typed over the host's messages and
+//! where its merge stands. See Docs/design/services/create-and-merge.md.
 
 mod wording;
 

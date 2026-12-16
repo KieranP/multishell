@@ -1,6 +1,5 @@
-//! A text field, themed by its owner: Return commits, Escape cancels, and
-//! every edit is reported. One line scrolls across; `multi_line` wraps and
-//! grows between its limits, then scrolls down. GPUI has no field of its own.
+//! A text field, themed by its owner, as GPUI has none: Return commits, Escape cancels and every
+//! edit is reported. `multi_line` wraps, grows, then scrolls.
 
 mod edit_history;
 mod edited_text;

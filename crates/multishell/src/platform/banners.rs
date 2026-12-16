@@ -1,6 +1,5 @@
-//! The system's banners. An app bundle on macOS posts its own, as GPUI's play no
-//! sound; elsewhere, and in tests, GPUI posts them.
-//! See Docs/design/agents/board-and-pane-rows.md.
+//! The system's banners. An app bundle on macOS posts its own, as GPUI's play no sound; elsewhere,
+//! and in tests, GPUI posts them. See Docs/design/agents/board-and-pane-rows.md.
 
 use gpui::{App, SharedString, SystemNotification};
 

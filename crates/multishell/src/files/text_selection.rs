@@ -1,6 +1,5 @@
-//! A file tab's selection, decided over plain rows: where a pointer lands, how
-//! a drag or Shift-click grows what a click chose, where a re-read carries it,
-//! and what Copy takes. See Docs/design/files/file-tabs.md.
+//! A file tab's selection, decided over plain rows: where a pointer lands, how a drag grows it,
+//! where a re-read carries it and what Copy takes.
 
 use std::ops::{Range, RangeInclusive};
 
@@ -326,9 +325,8 @@ pub(crate) fn text_to_find(rows: &[DiffRow], selection: &TextSelection) -> Optio
     (!found.is_empty()).then(|| found.to_owned())
 }
 
-/// What Copy takes. Unified copies a selection holding both removed and
-/// added rows as `git diff` prints it, each row whole and marked; otherwise the
-/// selected text, a split side leaving its padding rows out.
+/// What Copy takes: a Unified selection of both removed and added rows as `git diff` prints it,
+/// else the selected text, a split side without its padding rows.
 pub(crate) fn copied_text(rows: &[DiffRow], selection: &TextSelection) -> String {
     let range = &selection.range;
     let Some(touched) = touched_rows(range, rows.len()) else {
@@ -371,9 +369,8 @@ pub(crate) fn copied_text(rows: &[DiffRow], selection: &TextSelection) -> String
     pieces.join("\n")
 }
 
-/// Where a pointer `y` below the first row's top lands: above the rows is the
-/// first one's start, below them the last one's end, and across a row the
-/// place `offset_at_x` finds in its text.
+/// Where a pointer `y` below the first row's top lands: above the rows is the first one's start,
+/// below them the last one's end, and across a row the place `offset_at_x` finds in its text.
 pub(crate) fn point_at(
     rows: &[DiffRow],
     y: f32,

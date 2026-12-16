@@ -1,6 +1,5 @@
-//! Every branch's tip, upstream and last commit, and the default branch, in
-//! one `for-each-ref`; what the merge badge and the sidebar's last-commit
-//! order start from. See Docs/design/merged-branch.md.
+//! Every branch's tip, upstream and last commit, and the default branch, in one `for-each-ref`. See
+//! Docs/design/merged-branch.md.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

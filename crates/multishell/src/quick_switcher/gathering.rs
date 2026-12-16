@@ -1,6 +1,5 @@
-//! The switcher's rows read from the app, unmatched and in sidebar order:
-//! every worktree by its project's sort with its hidden ones after the rest,
-//! and each worktree's tabs in their strips' order.
+//! The switcher's rows read from the app, unmatched and in sidebar order: worktrees by their
+//! project's sort, hidden ones last, and tabs in strip order.
 
 use std::collections::HashMap;
 

@@ -1,6 +1,5 @@
-//! A file tab's rows, Unified or Split: the gutter's numbers and change bars,
-//! the tints edge to edge, and the text in its colours. See
-//! Docs/design/files/file-tabs.md.
+//! A file tab's rows, Unified or Split: the gutter's numbers and change bars, the tints edge to
+//! edge, and the text in its colours. See Docs/design/files/file-tabs.md.
 
 use std::ops::Range;
 use std::sync::Arc;

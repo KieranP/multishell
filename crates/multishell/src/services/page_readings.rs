@@ -1,6 +1,5 @@
-//! What the panel's pull request and CI pages last heard of each worktree: its
-//! checks and review threads, its branch's last runs and what each one read did. See
-//! Docs/design/services/marks-and-pages.md.
+//! What the panel's pull request and CI pages last heard of each worktree, and what each read did.
+//! See Docs/design/services/marks-and-pages.md.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

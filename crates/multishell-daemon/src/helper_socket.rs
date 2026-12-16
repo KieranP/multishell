@@ -1,6 +1,5 @@
-//! The Unix socket the `multishell` helper and shell integration speak to:
-//! lines in, at most one answer back per line. The daemon serves it; the
-//! helper's blocking client is here too, so both ends share one wire.
+//! The Unix socket the `multishell` helper and shell integration speak to: lines in, at most one
+//! answer a line. Both ends are here, so they share one wire.
 
 mod address;
 mod claim;

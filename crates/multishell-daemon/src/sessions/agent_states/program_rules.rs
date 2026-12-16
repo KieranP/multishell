@@ -220,9 +220,8 @@ impl AgentState {
             })
     }
 
-    /// The roster's turn as the agent's hooks tell it: a Stop vouches for the
-    /// workers out, and an Idle or a failure ends all but what it keeps. A
-    /// worker's report says nothing of it.
+    /// The roster's turn as the agent's hooks tell it: a Stop vouches for the workers out, and an
+    /// Idle or a failure ends all but what it keeps. A worker's report says nothing of it.
     pub(super) fn keep_turn_under_program_hold(
         &mut self,
         report: &SessionStateReport,

@@ -1,6 +1,5 @@
-//! What the panel's CI page reads past the list, only while it shows: the
-//! branch's last runs, and the workflows and report of the newest and of each
-//! earlier one opened. See Docs/design/services/marks-and-pages.md.
+//! What the panel's CI page reads past the list, only while it shows. See
+//! Docs/design/services/marks-and-pages.md.
 
 mod run_details;
 

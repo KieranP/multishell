@@ -1,6 +1,5 @@
-//! How a frame row breaks into what the element paints: background spans,
-//! text spans each shaped as one line and placed at their column, and the
-//! characters this app draws itself.
+//! How a frame row breaks into what the element paints: background spans, text spans each shaped as
+//! one line and placed at their column, and the characters this app draws itself.
 
 use libghostty_vt::color::Rgb;
 use unicode_segmentation::UnicodeSegmentation;

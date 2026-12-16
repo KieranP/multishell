@@ -267,9 +267,8 @@ impl WorkerRoster {
         self.overflowed.contains_key(id) || self.position(id).is_some()
     }
 
-    /// Past the limit a worker shares one overflow place, so none still out is
-    /// dropped until it holds the overflow limit of ids. A shell is dropped, its
-    /// pid having nowhere to go there.
+    /// Past the limit a worker shares one overflow place, so none still out is dropped until it
+    /// holds the overflow limit of ids. A shell is dropped, its pid having nowhere to go there.
     pub(super) fn add(&mut self, worker: Worker) -> Place {
         let placed = self.workers.len() - usize::from(self.overflow_index().is_some());
         if placed < ROSTER_CAPACITY {

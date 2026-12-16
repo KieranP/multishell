@@ -1,6 +1,5 @@
-//! The app's side of a host reached over ssh: this build found on it or copied
-//! there, then a connection to its long-lived daemon, made again whenever it
-//! drops. Docs/design/remote-hosts.md says what a user sees.
+//! The app's side of a host over ssh: this build found or copied there, then a connection to its
+//! daemon, made again whenever it drops. See Docs/design/remote-hosts.md.
 
 mod build_shelf;
 mod hosts_stand_in;

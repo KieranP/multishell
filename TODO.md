@@ -48,8 +48,6 @@ To run once:
   runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
 - The linker says the app's debug test binary holds more unwind data than its
   compact table can index. Check the release build does not say so.
-- Module docs of three lines or more, 150 of them, cut to the two CLAUDE.md
-  allows.
 - A code review and cleanup pass over the whole branch. It starts with
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that

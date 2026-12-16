@@ -1,6 +1,5 @@
-//! Selection and Copy in the All changes tab: a selection lies in one file's
-//! column, and Copy takes only the rows shown. text_selection decides; see
-//! Docs/design/files/all-changes-tab.md.
+//! Selection and Copy in the All changes tab: a selection lies in one file's column, and Copy takes
+//! only the rows shown. text_selection decides; see Docs/design/files/all-changes-tab.md.
 
 use std::ops::Range;
 use std::sync::Arc;

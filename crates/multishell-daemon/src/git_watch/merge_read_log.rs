@@ -1,6 +1,5 @@
-//! When and at what cost each branch's merge verdict was last read, and how
-//! much re-asking one round may start across its projects; see
-//! Docs/design/merged-branch.md.
+//! When and at what cost each branch's merge verdict was last read, and how much re-asking one
+//! round may start across its projects; see Docs/design/merged-branch.md.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

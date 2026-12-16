@@ -73,9 +73,8 @@ impl AgentState {
         Some(note)
     }
 
-    /// Copilot's prompt mode starts its session after the first prompt, so a
-    /// start on a pane already working is dropped before it can re-point the
-    /// conversation.
+    /// Copilot's prompt mode starts its session after the first prompt, so a start on a pane
+    /// already working is dropped before it can re-point the conversation.
     fn drops_start_on_working_pane(&mut self, report: &SessionStateReport) -> bool {
         let entry = &self.entry;
         if report.starts_session != Some(true)

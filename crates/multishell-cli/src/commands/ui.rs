@@ -1,6 +1,5 @@
-//! `ui show` and `ui hide`: what the menu item or a click opens and closes;
-//! `ui show pull-request` and `ci`, as a row's glyph does; `ui filter`,
-//! `ui switcher` and `ui dismiss`.
+//! `ui show` and `ui hide`: what the menu item or a click opens and closes; `ui show pull-request`
+//! and `ci`, as a row's glyph does; `ui filter`, `ui switcher` and `ui dismiss`.
 
 use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::control::{

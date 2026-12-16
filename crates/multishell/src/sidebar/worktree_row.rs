@@ -1,7 +1,5 @@
-//! A worktree's row under its project: its state dot, its name in the
-//! monospaced face with the part up to the last slash dimmed, its git badges,
-//! its services' glyphs and its tab count; and under the selected one, a row per tab. See
-//! worktrees/sidebar.md.
+//! A worktree's row under its project: its state dot, name, git badges, services' glyphs and tab
+//! count. See Docs/design/worktrees/sidebar.md.
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful,
@@ -159,9 +157,8 @@ pub(crate) enum RowActivity {
     AutoRenameFailed(String),
 }
 
-/// A create or remove first, then an update from the base or a crowded row's
-/// stop, then Auto Rename, as Swift's row drew them. `stage` is its title and
-/// whether it failed.
+/// A create or remove first, then an update from the base or a crowded row's stop, then Auto
+/// Rename, as Swift's row drew them. `stage` is its title and whether it failed.
 pub(crate) fn row_activities(
     stage: Option<(String, bool)>,
     base_update: Option<BaseUpdateStep>,
@@ -251,9 +248,8 @@ pub(crate) struct WorktreeRowLook {
     pub(crate) fit: RowBadgeFit,
 }
 
-/// The width the badges take at `fit`, for the row to pick the widest that
-/// leaves its name a few characters. `activity_count` leaves out a crowded
-/// stop's warning, which depends on the fit.
+/// The width the badges take at `fit`, for the row to pick the widest that leaves its name a few
+/// characters. `activity_count` leaves out a crowded stop's warning, which depends on the fit.
 pub(crate) fn badges_width(
     git: &RowGitState,
     services: ServiceMarks,

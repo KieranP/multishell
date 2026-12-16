@@ -1,6 +1,5 @@
-//! A session's state as a hook or the shell integration reports it, one JSON
-//! object a line on the helper's socket. Fields are only ever added; see
-//! Docs/design/agents/reports-and-hooks.md.
+//! A session's state as a hook or the shell integration reports it, one JSON object a line on the
+//! helper's socket. Fields are only ever added; see Docs/design/agents/reports-and-hooks.md.
 
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;

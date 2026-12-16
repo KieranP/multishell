@@ -126,9 +126,8 @@ impl ShellSession {
         );
     }
 
-    /// The summary as the daemon holds it once every request sent before has
-    /// landed: a fresh attach sends it right after the snapshot. Updates still
-    /// in flight from the first attach arrive ahead of that snapshot.
+    /// The summary once every request sent before has landed: a fresh attach sends it right after
+    /// the snapshot, which the first attach's updates arrive ahead of.
     async fn summary_now(&mut self) -> SessionSummary {
         self.attachment = self.client.attach(self.session).await.unwrap();
         let received = timeout(PATIENCE, async {

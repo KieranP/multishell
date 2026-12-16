@@ -1,6 +1,5 @@
-//! The answers to the Files panel's and file tabs' requests: its lists, an
-//! ignored folder's entries, a search, an opening, a clicked link's and a file's
-//! read, each run off the connection's read loop.
+//! The answers to the Files panel's and file tabs' requests, each run off the connection's read
+//! loop.
 
 use crate::file_reading::{LinkOpening, file_opening, is_file_gone, link_opening, read_file};
 use crate::git::{SearchOutcome, folder_entries, list_files, search_text};

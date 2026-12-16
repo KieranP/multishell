@@ -1,6 +1,5 @@
-//! Which git to run: the one a terminal on this host would, from the login
-//! shell's PATH, past Apple's `/usr/bin/git` shim, which looks up the
-//! developer tools' git on every call. See Docs/design/architecture.md.
+//! Which git to run: the one on the login shell's PATH, past Apple's `/usr/bin/git` shim, which
+//! looks up the developer tools' git on every call.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

@@ -1,6 +1,5 @@
-//! The files under the common `.git` deciding what `git worktree list` says;
-//! compared across a change, they tell a new worktree or a checkout from an
-//! index write.
+//! The files under the common `.git` deciding what `git worktree list` says; compared across a
+//! change, they tell a new worktree or a checkout from an index write.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

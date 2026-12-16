@@ -1,6 +1,5 @@
-//! The pane's font: the family picked in Settings, else the user's Ghostty
-//! `font-family`. Where that is not installed it is JetBrains Mono, which
-//! Ghostty ships and this app embeds the same way.
+//! The pane's font: Settings' family, else Ghostty's `font-family`, else JetBrains Mono, which
+//! Ghostty ships and this app embeds too.
 
 use std::borrow::Cow;
 use std::sync::Arc;

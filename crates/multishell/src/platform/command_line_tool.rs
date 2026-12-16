@@ -42,9 +42,8 @@ pub(crate) fn is_installed(link: &Path) -> bool {
     }
 }
 
-/// Links the tool to this build's helper link, which the daemon points at its
-/// helper as it starts, so the tool survives the app moving. Blocks until the
-/// user answers the prompt.
+/// Links the tool to this build's helper link, which the daemon points at its helper as it starts,
+/// so the tool survives the app moving. Blocks until the user answers the prompt.
 pub(crate) fn install_for_this_build() -> ToolInstall {
     let Some(paths) = state_paths() else {
         return ToolInstall::Failed(t!("error-agent-hooks-no-home"));

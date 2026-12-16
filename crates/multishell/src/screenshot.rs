@@ -1,6 +1,5 @@
-//! The window as a PNG, for the helper's `debug screenshot` and for one shot
-//! of the first frame that `MULTISHELL_SCREENSHOT` asks for. The variables a
-//! run reads are in Docs/develop/rust-helper.md.
+//! The window as a PNG, for `debug screenshot` and for `MULTISHELL_SCREENSHOT`, which shoots the
+//! first frame. See Docs/develop/rust-helper.md.
 
 #[cfg(target_os = "linux")]
 mod linux;

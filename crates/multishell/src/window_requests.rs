@@ -1,6 +1,5 @@
-//! The helper's requests only the window answers, as this machine's daemon
-//! forwards them: the app's info, quitting, the window's size and picture,
-//! projects, worktrees, tabs and settings. See Docs/develop/rust-helper.md.
+//! The helper's requests only the window answers, as this machine's daemon forwards them. See
+//! Docs/develop/rust-helper.md.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

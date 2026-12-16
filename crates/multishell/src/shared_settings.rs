@@ -245,9 +245,8 @@ pub(crate) fn file_actions<'a>(project: &ProjectId, cx: &'a App) -> FileActions<
     }
 }
 
-/// The settings in force written to the file, over it as its host has it now.
-/// What to say where it was left as it was.
-/// One runs at a time, again where asked meanwhile, so the last asked for lands.
+/// The settings in force written over the file as its host has it now; returns what to say where it
+/// was left alone. One runs at a time, so the last asked for lands.
 pub(crate) async fn export(
     project: ProjectId,
     client: Client,

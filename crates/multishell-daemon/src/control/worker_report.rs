@@ -1,6 +1,5 @@
-//! One worker's change, riding on a report. The daemon keeps the roster, a
-//! hook being a fresh process with nothing to remember; see
-//! Docs/design/agents/subagents.md.
+//! One worker's change, riding on a report. The daemon keeps the roster, a hook being a fresh
+//! process with nothing to remember; see Docs/design/agents/subagents.md.
 
 use serde::{Deserialize, Deserializer, Serialize};
 

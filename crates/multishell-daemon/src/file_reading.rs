@@ -1,6 +1,5 @@
-//! A file tab's reads on the worktree's host: what a click opens the file as,
-//! and the file on disk against its committed side, as rows or image bytes.
-//! Docs/design/files/file-tabs.md and image-tabs.md say why each part.
+//! A file tab's reads on the worktree's host: what a click opens the file as, and the file on disk
+//! against its committed side. See Docs/design/files/.
 
 mod clicked_link;
 mod committed_side;

@@ -1,6 +1,5 @@
-//! Which services' page the panel shows, and what its pull request page reads
-//! past the list, for its own worktree and only while it shows. See
-//! Docs/design/services/marks-and-pages.md.
+//! Which services' page the panel shows, and what its pull request page reads past the list, for
+//! its own worktree and only while it shows. See Docs/design/services/marks-and-pages.md.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

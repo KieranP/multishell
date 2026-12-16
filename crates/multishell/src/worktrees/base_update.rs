@@ -1,6 +1,5 @@
-//! Merge from Base and Rebase onto Base from a worktree's menu: the step or the
-//! stop its row names, the question asked first, and the alert where it did not
-//! run. See Docs/design/worktrees/updating-from-base.md.
+//! Merge from Base and Rebase onto Base from a worktree's menu: the question, the row's step or
+//! stop, and the alert. See Docs/design/worktrees/updating-from-base.md.
 
 mod abort;
 mod conflicts;

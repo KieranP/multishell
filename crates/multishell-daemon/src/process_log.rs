@@ -1,6 +1,5 @@
-//! What this process logged of itself: to its standard error as it comes, and
-//! the newest kept for `multishell debug log`, since an app opened from the
-//! desktop has a standard error no one reads.
+//! What this process logged of itself: to its standard error as it comes, and the newest kept for
+//! `multishell debug log`, since an app opened from the desktop has a standard error no one reads.
 
 use std::collections::VecDeque;
 use std::fmt::Display;

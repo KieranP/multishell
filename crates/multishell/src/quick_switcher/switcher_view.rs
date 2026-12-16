@@ -1,5 +1,4 @@
-//! The quick switcher over the window: a panel under the header with the
-//! field in a well, the scopes, the list and the keys it answers to. See
+//! The quick switcher's panel over the window: its field, scopes, list and keys. See
 //! Docs/design/quick-switcher/field-keys-and-look.md.
 
 use std::collections::HashMap;

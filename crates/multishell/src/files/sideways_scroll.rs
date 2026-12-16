@@ -165,9 +165,8 @@ impl MeasuredColumns {
     }
 }
 
-/// How wide a font draws the characters that make up most lines. An ideograph
-/// comes from a fallback font, 0.94 of the size beside the system's own face
-/// and the whole of it beside Menlo.
+/// How wide a font draws the characters that make up most lines. An ideograph comes from a fallback
+/// font, 0.94 of the size beside the system's own face and the whole of it beside Menlo.
 #[derive(Clone, Copy)]
 struct Advances {
     widest_ascii: f32,

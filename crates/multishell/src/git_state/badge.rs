@@ -1,6 +1,5 @@
-//! What a worktree row shows of its git state: the lock, the merged glyph and
-//! the `+N −M ~K ↑a ↓b` counts, and how much of them a crowded row keeps.
-//! See Docs/design/worktrees/line-count-badge.md and merged-branch.md.
+//! What a worktree row shows of its git state, and how much of it a crowded row keeps. See
+//! Docs/design/worktrees/line-count-badge.md and merged-branch.md.
 
 use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{MergeEvidence, MergeState, WorktreeStatus};

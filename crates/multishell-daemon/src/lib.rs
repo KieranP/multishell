@@ -1,6 +1,5 @@
-//! What runs on the machine a worktree lives on: so far, terminal sessions,
-//! what their shells report and the helper's socket, served to the app over
-//! the protocol. Docs/develop/rust-daemon/overview.md.
+//! What runs on the machine a worktree lives on, served to the app over the protocol. See
+//! Docs/develop/rust-daemon/overview.md.
 
 mod agent_detection;
 pub mod agent_hooks;

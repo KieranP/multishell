@@ -42,9 +42,8 @@ impl MouseCapture {
     }
 }
 
-/// Whether the keys held ask for the link under the pointer: `link_key`
-/// alone, which a mouse report has no room for, or with the Shift that takes
-/// the mouse back from a program.
+/// Whether the keys held ask for the link under the pointer: `link_key` alone, which a mouse report
+/// has no room for, or with the Shift that takes the mouse back from a program.
 pub(crate) fn asks_for_link(capture: MouseCapture, held: Modifiers, link_key: Modifiers) -> bool {
     let with_shift = Modifiers {
         shift: true,

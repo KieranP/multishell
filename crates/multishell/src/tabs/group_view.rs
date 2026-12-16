@@ -1,6 +1,5 @@
-//! A worktree's groups side by side, each its strip over its shown tab's
-//! pane tree, with the dividers between them and the bands a dragged tab
-//! makes a group on. See tabs-and-groups/groups-and-dragging.md.
+//! A worktree's groups side by side, their dividers, and the bands a dragged tab makes a group on.
+//! See Docs/design/tabs-and-groups/groups-and-dragging.md.
 
 use std::time::Instant;
 

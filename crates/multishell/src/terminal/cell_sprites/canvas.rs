@@ -1,6 +1,5 @@
-//! What a cell's shapes are drawn on, in device pixels from the cell's top
-//! left, as Ghostty's sprite canvas is. A shape may run a quarter of a cell over
-//! each edge, to meet its neighbour's.
+//! What a cell's shapes are drawn on, in device pixels from the cell's top left, as Ghostty's
+//! sprite canvas is. A shape may run a quarter of a cell over each edge, to meet its neighbour's.
 
 use std::fmt::Write;
 

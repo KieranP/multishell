@@ -1,6 +1,5 @@
-//! When each project's services are read: at their pace while a row is in view
-//! and the app in front, and again as a branch is pushed. A task of its own, as
-//! a hung tool would hold git's rounds. See Docs/design/services/reads.md.
+//! When each project's services are read. A task of its own, as a hung tool would hold git's
+//! rounds. See Docs/design/services/reads.md.
 
 mod ci_page_reads;
 mod page_reads;

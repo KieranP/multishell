@@ -1,6 +1,5 @@
-//! Stands in for the daemon, which would run the account's own `gh`: a test sees
-//! what is asked and answers when it wants to. A daemon that stands in for `gh`
-//! runs none, so it is asked as the app asks it.
+//! Stands in for the daemon, which would run the account's own `gh`: a test sees what is asked and
+//! answers when it wants to.
 
 use gpui::{App, AsyncApp, Global};
 use multishell_core::model::worktree::WorktreeId;

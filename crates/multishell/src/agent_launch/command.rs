@@ -1,6 +1,5 @@
-//! What an agent session's shell runs first, built as it starts so a saved
-//! tab resumes and a changed setting applies. See
-//! Docs/design/agents/launch-arguments.md.
+//! What an agent session's shell runs first, built as it starts so a saved tab resumes and a
+//! changed setting applies. See Docs/design/agents/launch-arguments.md.
 
 use multishell_core::model::session::TerminalSession;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;

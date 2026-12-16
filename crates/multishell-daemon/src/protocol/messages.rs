@@ -193,9 +193,8 @@ pub struct SessionSummary {
     pub state: Option<SessionState>,
     #[serde(default)]
     pub detail: StateDetail,
-    /// The catalogue agent at the prompt: a program holding the pane, else
-    /// one whose hooks reported while its process is up, else one typed
-    /// there, else the agent the pane was opened as.
+    /// The catalogue agent at the prompt: a program holding the pane, else one whose hooks reported
+    /// while its process is up, else one typed there, else the agent the pane was opened as.
     #[serde(default)]
     pub agent: Option<String>,
     /// An agent, not a plain command, reported Working: what a close or a
@@ -482,9 +481,8 @@ pub(crate) enum RequestBody {
     ReadDebugCounts,
     /// The tools went off, so what `ReadDebugCounts` started recording stops.
     EndDebugCounts,
-    /// Answers for `gh` and `circleci` on this connection until the next one or
-    /// its end, `None` handing back to the tools; answered once the projects in
-    /// view are read again and their events sent.
+    /// Answers for `gh` and `circleci` on this connection, `None` handing back to the tools;
+    /// answered once the projects in view are read again and their events sent.
     StandInServices(Option<Box<ServiceStandIn>>),
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,

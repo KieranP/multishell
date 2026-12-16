@@ -46,9 +46,8 @@ impl AgentState {
         }
     }
 
-    /// What the poll found gone: every dead agent's claims first, then each
-    /// dead shell's end, so a shell swept before its dead agent announces no
-    /// Done. Returns what each end meant.
+    /// What the poll found gone: every dead agent's claims first, then each dead shell's end, so a
+    /// shell swept before its dead agent announces no Done. Returns what each end meant.
     pub(in crate::sessions) fn note_processes_gone(
         &mut self,
         gone: &[i32],

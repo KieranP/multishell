@@ -1,6 +1,5 @@
-//! The field's text, caret and selection, painted from what it holds and
-//! clipped to its box, and the place the platform's input system is handed
-//! the keyboard.
+//! The field's text, caret and selection, painted from what it holds and clipped to its box, and
+//! the place the platform's input system is handed the keyboard.
 
 use std::rc::Rc;
 

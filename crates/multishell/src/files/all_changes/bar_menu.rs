@@ -1,6 +1,5 @@
-//! The menu the All changes bar ends in, as a file tab's bar ends in its
-//! file's: it collapses or expands every file. See
-//! Docs/design/files/all-changes-tab.md.
+//! The menu the All changes bar ends in, as a file tab's bar ends in its file's: it collapses or
+//! expands every file. See Docs/design/files/all-changes-tab.md.
 
 use std::collections::HashSet;
 

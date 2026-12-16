@@ -1,6 +1,5 @@
-//! Up to two parses for a file's rows, the file on disk and the committed text,
-//! each side's colours moved onto the rows that show it. See
-//! Docs/design/files/syntax-highlighting.md.
+//! Up to two parses for a file's rows, the file on disk and the committed text, each side's colours
+//! moved onto the rows that show it. See Docs/design/files/syntax-highlighting.md.
 
 use std::ops::Range;
 

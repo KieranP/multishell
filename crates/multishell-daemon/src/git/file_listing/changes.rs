@@ -1,6 +1,5 @@
-//! Each changed path with what happened to it and its lines, from one
-//! `diff-index --raw --numstat` pass and the new files. See
-//! Docs/design/files/modified-and-branch.md.
+//! Each changed path with what happened to it and its lines, from one `diff-index --raw --numstat`
+//! pass and the new files. See Docs/design/files/modified-and-branch.md.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

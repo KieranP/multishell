@@ -1,6 +1,5 @@
-//! A new worktree from the sheet or the helper: the pre-create hook, git's
-//! add and a refresh, answered then; the post-create hook runs on in the
-//! worktree's pane. See Docs/design/worktrees/creating-and-removing.md.
+//! A new worktree from the sheet or the helper, answered before its post-create hook, which runs on
+//! in the pane. See Docs/design/worktrees/creating-and-removing.md.
 
 use std::path::{Path, PathBuf};
 

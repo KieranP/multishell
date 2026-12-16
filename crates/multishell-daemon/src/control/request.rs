@@ -1,6 +1,5 @@
-//! A request from the command line, one JSON line in an envelope carrying the
-//! protocol version. Swift's enum spelling, `{"selectTab":{"id":…}}`, is the
-//! wire format; cases are only ever added.
+//! A request from the command line, one JSON line in an envelope carrying the protocol version.
+//! Swift's enum spelling, `{"selectTab":{"id":…}}`, is the wire format; cases are only ever added.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -131,9 +131,8 @@ impl ProgramStatusRecords {
         self.work_started_at = Some(start);
     }
 
-    /// A report replaces its record whole, and a child's clear takes the
-    /// record and every one under it. The program's own clear ends the hold,
-    /// its caller's.
+    /// A report replaces its record whole, and a child's clear takes the record and every one under
+    /// it. The program's own clear ends the hold, its caller's.
     pub(super) fn record(&mut self, status: &ProgramStatus, pid: Option<i32>, now: Instant) {
         let before = self.shown_state();
         if let Some(id) = &status.record_id {

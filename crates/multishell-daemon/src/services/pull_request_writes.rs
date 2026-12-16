@@ -1,6 +1,5 @@
-//! Merges and auto-merges called off: each sent once, and numbered so that a
-//! list read begun after one is known from one begun before. See
-//! Docs/develop/rust-services.md.
+//! Merges and auto-merges called off: each sent once, and numbered so that a list read begun after
+//! one is known from one begun before. See Docs/develop/rust-services.md.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

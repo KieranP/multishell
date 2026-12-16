@@ -321,9 +321,8 @@ fn mark_sent(
     }
 }
 
-/// Written off the main thread at once, a comment being rarer than a keystroke;
-/// the file's ticket keeps the writes in order. `false` where nothing changed,
-/// as for a worktree no longer listed.
+/// Written off the main thread at once, a comment being rarer than a keystroke; the file's ticket
+/// keeps the writes in order. `false` where nothing changed, as for a worktree no longer listed.
 pub(crate) fn change_comments(
     worktree: &WorktreeId,
     cx: &mut App,

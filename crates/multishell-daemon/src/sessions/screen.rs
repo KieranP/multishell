@@ -1,6 +1,5 @@
-//! A session's terminal as the daemon keeps it: the truth an attaching app is
-//! given, what answers the program's queries whatever the app is doing, and
-//! what the shell says of itself through it.
+//! A session's terminal as the daemon keeps it: the truth an attaching app is given, what answers
+//! the program's queries whatever the app is doing, and what the shell says of itself through it.
 
 mod clearing;
 mod color_reports;

@@ -1,6 +1,5 @@
-//! Whether a worktree's branch has landed on the default branch: five reads
-//! behind the three ways work lands, none of them writing. See
-//! Docs/design/merged-branch.md.
+//! Whether a worktree's branch has landed on the default branch: five reads behind the three ways
+//! work lands, none of them writing. See Docs/design/merged-branch.md.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

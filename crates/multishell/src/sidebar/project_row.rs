@@ -1,6 +1,5 @@
-//! A project's row: its chevron, icon and name, which toggle it, and the +
-//! that opens the New Worktree sheet. A missing project's icon and name are
-//! dimmed, as are those of one whose host is not connected, named after it.
+//! A project's row: its chevron, icon and name, which toggle it, and the + for a new worktree.
+//! Dimmed where its folder or its host is missing.
 
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, Role, Window, div, prelude::*, px,

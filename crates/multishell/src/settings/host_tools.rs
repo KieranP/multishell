@@ -133,9 +133,8 @@ pub(super) fn known_service_tool<'a>(
         .map(|(_, status)| status)
 }
 
-/// The line under an integration's switch, naming the command that would fix
-/// what is wrong. `None` while its tool is still being asked. Homebrew is only
-/// named for this Mac, another host having its own package manager.
+/// The line under an integration's switch, naming the command that would fix what is wrong.
+/// Homebrew is named only for this Mac, as a host has its own packages.
 pub(super) fn service_tool_caption(
     integration: ServiceIntegration,
     status: Option<&ServiceToolStatus>,

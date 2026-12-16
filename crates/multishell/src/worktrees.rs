@@ -1,6 +1,5 @@
-//! A project's worktrees: listed by git on the project's host, kept in the
-//! store, and created and removed in stages around their hooks. See
-//! Docs/design/worktrees/.
+//! A project's worktrees: listed by git on the project's host, kept in the store, and created and
+//! removed in stages around their hooks. See Docs/design/worktrees/.
 
 #[cfg(test)]
 mod alerts_in_use;

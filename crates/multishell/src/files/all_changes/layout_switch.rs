@@ -1,6 +1,5 @@
-//! A switch between Unified and Split, which keeps the line at the top, the
-//! selection and find's match on their source lines: a row number names
-//! another line in the other layout. See Docs/design/files/all-changes-tab.md.
+//! A switch between Unified and Split keeps the top line, the selection and find's match by source
+//! line, as a row number names another line in the other.
 
 use std::sync::Arc;
 
@@ -99,9 +98,8 @@ pub(super) fn point_across(
     ))
 }
 
-/// `selection` on the same lines in the other layout, in the column its start
-/// lands in; an end on Split's other side ends at its row's end, never above
-/// the start's row.
+/// `selection` on the same lines in the other layout, in the column its start lands in; an end on
+/// Split's other side ends at its row's end, never above the start's row.
 pub(super) fn selection_across(
     rows: &FileRows,
     selection: &TextSelection,

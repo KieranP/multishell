@@ -1,6 +1,5 @@
-//! A box naming the chosen value, after its image where it has one, with a
-//! chevron saying a list opens from it. The caller opens its menu on click
-//! and draws it under the box.
+//! A box naming the chosen value, after its image where it has one, with a chevron saying a list
+//! opens from it. The caller opens its menu on click and draws it under the box.
 
 use gpui::{
     AnyElement, Div, ElementId, Hsla, Role, SharedString, Stateful, div, prelude::*, px, relative,

@@ -1,6 +1,5 @@
-//! What one batch of file changes calls for: a change in a project's git
-//! directory can move any of its rows, one in a worktree's files that row
-//! alone. See Docs/design/worktrees/watching-and-status-reads.md.
+//! What a batch of file changes calls for: one in a git directory can move any of its project's
+//! rows, one in a worktree's files that row alone.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;

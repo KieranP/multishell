@@ -1,6 +1,5 @@
-//! What a worktree holds against its branch, for the sidebar's badge: one
-//! list of changes, every count a sum over it. See
-//! Docs/design/worktrees/line-count-badge.md.
+//! What a worktree holds against its branch, for the sidebar's badge: one list of changes, every
+//! count a sum over it. See Docs/design/worktrees/line-count-badge.md.
 
 mod file_lines;
 mod file_marks;

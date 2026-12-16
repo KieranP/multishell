@@ -69,9 +69,8 @@ fn terminals_ended_by_quitting(cx: &App) -> (usize, usize) {
     })
 }
 
-/// `None` where a quit ends nothing, so nothing is asked. A shell at its
-/// prompt loses nothing and an agent mid-task loses the task, so they are
-/// counted apart.
+/// `None` where a quit ends nothing, so nothing is asked. A shell at its prompt loses nothing and
+/// an agent mid-task loses the task, so they are counted apart.
 fn quit_message(terminals: usize, working: usize) -> Option<String> {
     if terminals == 0 {
         return None;

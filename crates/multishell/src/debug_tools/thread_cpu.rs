@@ -91,9 +91,8 @@ pub(super) struct ThreadCpuMeter {
 }
 
 impl ThreadCpuMeter {
-    /// `None` for the first reading and where the threads could not be read,
-    /// which leaves the next measured from the last that could. A thread not
-    /// seen before started since, so all its time counts.
+    /// `None` for the first reading and where the threads could not be read. A thread not seen
+    /// before started since, so all its time counts.
     pub(super) fn take_reading(
         &mut self,
         threads: &[ThreadUsage],

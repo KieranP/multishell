@@ -1,6 +1,5 @@
-//! The switcher while it is up, and what it shows: its sections and the row
-//! the keyboard is on, where the list scrolls as that moves, and why it may
-//! list nothing.
+//! The switcher while it is up, and what it shows: its sections and the row the keyboard is on,
+//! where the list scrolls as that moves, and why it may list nothing.
 
 use multishell_core::shared::cycle_direction::CycleDirection;
 
@@ -67,9 +66,8 @@ impl SwitcherState {
         self.scope == SwitcherScope::Files || (self.scope == SwitcherScope::All && !is_query_empty)
     }
 
-    /// A `>` typed into All's empty field turns it to Commands, as an
-    /// editor's palette takes it; one carried into All by Tab stays text.
-    /// `true` where the field must drop the `>`.
+    /// A `>` typed into All's empty field turns it to Commands, as an editor's palette takes it;
+    /// one carried into All by Tab stays text. `true` where the field must drop the `>`.
     pub(crate) fn set_text(&mut self, text: &str) -> bool {
         if self.text == text {
             return false;
@@ -197,9 +195,8 @@ impl SwitcherResults {
             .collect()
     }
 
-    /// New text or scope, or the row moved to gone, goes to the top;
-    /// otherwise only an arrow scrolls. Up onto a section's first row shows
-    /// its title too.
+    /// New text or scope, or the row moved to gone, goes to the top; otherwise only an arrow
+    /// scrolls. Up onto a section's first row shows its title too.
     pub(crate) fn scroll_target(&self, previous: &SwitcherResults) -> Option<ScrollTarget> {
         if self.basis != previous.basis {
             return Some(ScrollTarget::Top);

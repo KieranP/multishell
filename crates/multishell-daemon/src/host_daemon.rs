@@ -1,7 +1,5 @@
-//! A host's long-lived daemon, `multishell daemon`: it serves app connections
-//! on a socket in its build's folder, so its sessions outlive any one of them,
-//! and `multishell daemon --stdio` relays ssh's pipes to it, starting it if
-//! none runs. Docs/develop/rust-daemon/remote-hosts.md.
+//! A host's long-lived daemon, whose sessions outlive any app connection, and the `--stdio` relay
+//! ssh runs to it. See Docs/develop/rust-daemon/remote-hosts.md.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};

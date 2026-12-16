@@ -21,9 +21,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const NEVER: Duration = Duration::from_secs(3600);
 const QUIET_SPELL: Duration = Duration::from_millis(700);
 
-/// Each call is logged, held while its tool `waits`, and answered from a file a
-/// test writes: `fails` first, then the branch's own or the whole list. A list of
-/// checks exits 1, as `gh` does for a failing one.
+/// Each call is logged, held while its tool `waits`, and answered from a file a test writes. A list
+/// of checks exits 1, as `gh` does for a failing one.
 const STUB: &str = r#"
 here=${0%/*}; tool=${0##*/}
 echo "$tool $*" >> "$here/calls"

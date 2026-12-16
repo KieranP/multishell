@@ -100,9 +100,8 @@ impl UnixSocketServer {
     }
 }
 
-/// From inside a runtime: listens at `path`, its folder made if missing, with
-/// the claim saying this process serves it. A crashed instance's socket is
-/// unlinked once no one holds the claim and a connect is refused.
+/// From inside a runtime: listens at `path`, under a claim saying this process serves it. A crashed
+/// instance's socket goes once no one holds the claim.
 pub(crate) fn listen_claimed(path: &Path) -> Result<(UnixListener, SocketClaim), SocketFailure> {
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)

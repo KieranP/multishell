@@ -20,9 +20,8 @@ use crate::appearance::Appearance;
 /// The sticky header lies over about this many rows at the list's top.
 const ROWS_UNDER_THE_STICKY_HEADER: usize = 2;
 
-/// The place `distance` above `top`, from each item's own height: the list
-/// counts one it has not laid out as nothing, and so would go past it. It
-/// stops under an item of no known height.
+/// The place `distance` above `top`, from each item's own height: the list counts one it has not
+/// laid out as nothing, and so would go past it. It stops under an item of no known height.
 pub(super) fn offset_above(
     top: ListOffset,
     distance: f32,

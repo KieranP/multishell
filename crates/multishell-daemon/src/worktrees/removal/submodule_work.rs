@@ -1,6 +1,5 @@
-//! Whether a checkout's populated submodules hold anything their remotes lack,
-//! which removing the checkout's record would take; see
-//! Docs/design/worktrees/creating-and-removing.md.
+//! Whether a checkout's populated submodules hold anything their remotes lack, which removing the
+//! checkout's record would take; see Docs/design/worktrees/creating-and-removing.md.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;

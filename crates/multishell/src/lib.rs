@@ -1,6 +1,5 @@
-//! Multishell: terminals, agents and git worktrees in one window.
-//!
-//! Each module is a feature; Docs/develop/rust-port.md says how they divide.
+//! Multishell: terminals, agents and git worktrees in one window. Each module is a feature;
+//! Docs/develop/rust-port.md says how they divide.
 
 mod agent_launch;
 mod agents;

@@ -27,9 +27,8 @@ use crate::review_comments::{comments_in, select_comment};
 use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
-    /// A text or image file opens in a tab, at the Search page's line with
-    /// what it matched selected; a PDF opens in its default app on this machine.
-    /// `false` where no tab opened.
+    /// A text or image file opens in a tab, at the Search page's line with what it matched
+    /// selected; a PDF opens in its default app on this machine. `false` where no tab opened.
     pub(super) fn open_file(
         &mut self,
         opening: FileOpening,

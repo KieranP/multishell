@@ -1,6 +1,5 @@
-//! Taking a worktree away once asked: the pre-delete hook, the Trash and
-//! git's record, the post-delete hook, then its branch; see
-//! Docs/design/worktrees/creating-and-removing.md.
+//! Taking a worktree away once asked: the pre-delete hook, the Trash and git's record, the
+//! post-delete hook, then its branch; see Docs/design/worktrees/creating-and-removing.md.
 
 use gpui::{App, AsyncApp, Task};
 use multishell_core::model::project::Project;

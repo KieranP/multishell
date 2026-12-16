@@ -22,9 +22,8 @@ struct Tree<'a> {
     placed: HashSet<i32>,
 }
 
-/// Depth first, siblings by what their whole tree holds, so a small shell running
-/// a large agent leads. `processes` are heaviest first, and one in a loop of
-/// parents, which a reused pid can make, starts a tree at its heaviest.
+/// Depth first, the heaviest tree first. `processes` are heaviest first, and a loop of parents,
+/// which a reused pid can make, starts a tree at its heaviest.
 pub(super) fn process_rows(processes: &[ProcessUsage]) -> Vec<ProcessRow> {
     let pids: HashSet<i32> = processes.iter().map(|process| process.pid).collect();
     let mut children: HashMap<i32, Vec<&ProcessUsage>> = HashMap::new();

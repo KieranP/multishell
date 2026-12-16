@@ -1,9 +1,4 @@
-//! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
-//! file browser, banners with a sound and their permission, the Dock badge,
-//! Linux's selection clipboard, copied images, what a paste could take, the
-//! command line tool's link, the applications installed, opened by their id, how
-//! fast a double click is and what a title bar's does, the Help menu, the About
-//! panel, and an alert's red buttons and taking down.
+//! The desktop where GPUI does not reach it, each system's way behind one function.
 
 use std::path::Path;
 use std::process::Command;

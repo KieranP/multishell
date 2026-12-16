@@ -162,9 +162,8 @@ pub(crate) fn ask_without_timeout(
     print_answer(output_within(request_to_send, environment, None)?)
 }
 
-/// As `ask`, asked again while `tab`'s rows are read, each ask its own
-/// timeout; a wait that runs out ends on that refusal. `None` waits on any tab,
-/// for a request naming a file.
+/// As `ask`, asked again while `tab`'s rows are read, each ask its own timeout; a wait that runs
+/// out ends on that refusal. `None` waits on any tab.
 pub(crate) fn ask_once_read(
     request_to_send: &ControlRequest,
     tab: Option<Uuid>,

@@ -1,6 +1,5 @@
-//! What the app keeps adding to, printed as it lands, one record a line, until
-//! as many as asked, the app goes or no one reads on. An interrupt ends it too,
-//! as it ends any program.
+//! What the app keeps adding to, printed a record a line as it lands, until as many as asked, the
+//! app goes or no one reads on.
 
 use std::io::{self, Write};
 use std::time::{Duration, SystemTime};

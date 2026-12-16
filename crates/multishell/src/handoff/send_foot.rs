@@ -1,6 +1,5 @@
-//! A page's foot: the agent picker and Send, what the last Send did, or that
-//! there is nobody to send to. A view of its own, so an agent's state change
-//! redraws it and not the page. See Docs/design/services/send-feedback.md.
+//! A page's foot: the agent picker, Send and what the last Send did. A view of its own, so an
+//! agent's state change redraws it and not the page.
 
 use std::time::Instant;
 

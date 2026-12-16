@@ -1,6 +1,5 @@
-//! How well the typed text names a place's row: each word found in order
-//! through the title, or starting a word of its location. See
-//! Docs/design/quick-switcher/lists-and-matching.md.
+//! How well the typed text names a place's row: each word found in order through the title, or
+//! starting a word of its location. See Docs/design/quick-switcher/lists-and-matching.md.
 
 use std::collections::BTreeSet;
 

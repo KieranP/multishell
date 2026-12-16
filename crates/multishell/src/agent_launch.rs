@@ -1,6 +1,5 @@
-//! Starting agents in tabs and panes: which agent a request names, the tab
-//! the store keeps for it, and what its shell runs first, on the host the
-//! worktree is on. See Docs/design/agents/launch-arguments.md.
+//! Starting agents in tabs and panes: which agent, the tab the store keeps for it, and what its
+//! shell runs first. See Docs/design/agents/launch-arguments.md.
 
 mod command;
 mod default_tab;

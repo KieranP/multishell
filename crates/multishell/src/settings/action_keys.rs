@@ -1,6 +1,5 @@
-//! The Actions page's Keys column: an action's keys recorded in place as a
-//! Shortcuts row records a command's, judged by the same rules but never
-//! taken from a menu command; Docs/design/actions.md.
+//! The Actions page's Keys column: an action's keys recorded in place as a Shortcuts row records a
+//! command's, judged by the same rules but never taken from a menu command; Docs/design/actions.md.
 
 use gpui::{AnyElement, App, Context, Hsla, Keystroke, SharedString, div, prelude::*, px};
 use multishell_core::model::project::ProjectId;

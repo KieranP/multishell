@@ -1,6 +1,5 @@
-//! A program's clipboard requests (OSC 52 and kitty's OSC 5522), answered as
-//! this terminal reads them, and the paste events kitty's protocol asks for.
-//! See Docs/design/terminals/paste-and-drop.md.
+//! A program's clipboard requests, OSC 52 and kitty's OSC 5522, and the paste events kitty's asks
+//! for. See Docs/design/terminals/paste-and-drop.md.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

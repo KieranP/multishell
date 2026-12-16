@@ -1,6 +1,5 @@
-//! One file tab: its file read through the host's daemon, re-read as the file
-//! and its git change, and what it shows of the read. See
-//! Docs/design/files/file-tabs.md.
+//! One file tab: its file read through the host's daemon, re-read as the file and its git change,
+//! and what it shows of the read. See Docs/design/files/file-tabs.md.
 
 #[cfg(test)]
 mod kept_reading_tests;
@@ -962,9 +961,8 @@ fn language_of(lines: &[DiffLine], path: &str) -> Option<Language> {
     Language::for_path(path, first_line)
 }
 
-/// A read text's rows, and the lines to colour them from where that is still
-/// to do: a first read shows at once, as a parse takes up to 0.4 s. A read over
-/// rows shown waits for its colours, or they would go out at each save. Blocking.
+/// A read text's rows, and the lines still to colour: a first read shows at once, a parse taking up
+/// to 0.4 s; one over rows shown waits, or colours would blink. Blocking.
 pub(super) fn read_rows(
     lines: Vec<DiffLine>,
     marks_staging: bool,

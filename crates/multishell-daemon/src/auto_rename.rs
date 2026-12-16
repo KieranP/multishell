@@ -1,6 +1,5 @@
-//! Auto Rename on the worktree's host: read the branch, ask a catalogue
-//! agent once, take the name out of its reply. The app words the outcome.
-//! See Docs/design/agents/auto-rename.md.
+//! Auto Rename on the worktree's host: read the branch, ask a catalogue agent once, take the name
+//! out of its reply. The app words the outcome. See Docs/design/agents/auto-rename.md.
 
 mod prompt;
 mod reply;

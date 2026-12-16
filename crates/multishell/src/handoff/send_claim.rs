@@ -1,6 +1,5 @@
-//! What keeps two Sends from carrying one item twice: a page's claim before its
-//! first read, and a hold on the items from the last look at them to their marks.
-//! See Docs/design/services/send-feedback.md.
+//! What keeps two Sends from carrying one item twice: a page's claim before its first read, then a
+//! hold on the items. See Docs/design/services/send-feedback.md.
 
 use std::cell::Cell;
 use std::rc::Rc;

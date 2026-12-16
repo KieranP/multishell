@@ -1,6 +1,5 @@
-//! What a tab is when nothing names it: Cmd+T, the first tab of a worktree
-//! selected, and the first of one just created, which the helper may have
-//! asked to start an agent.
+//! What a tab is when nothing names it: Cmd+T, the first tab of a worktree selected, and the first
+//! of one just created, which the helper may have asked to start an agent.
 
 use std::collections::HashMap;
 use std::path::Path;

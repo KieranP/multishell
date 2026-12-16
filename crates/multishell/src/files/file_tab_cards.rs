@@ -56,9 +56,8 @@ struct LaidCard {
     height: f32,
 }
 
-/// Each column's cards stacked in the gap under their row, which is as tall as
-/// the taller column's, so a split's rows stay level. A gap is whole rows: the
-/// margins give up to half of theirs to save one, and share what is left over.
+/// Each column's cards in the gap under their row, as tall as the taller column's, so a split's
+/// rows stay level. A gap is whole rows, the margins giving way.
 fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGaps) {
     let mut ends: BTreeMap<usize, [f32; 2]> = BTreeMap::new();
     let mut laid = Vec::new();
@@ -163,9 +162,8 @@ impl FileTab {
         f32::from(self.list.0.borrow().base_handle.offset().y)
     }
 
-    /// A + on the last row in view opens its card below it, shown by the least
-    /// scroll. A click on a Review row names a comment anywhere in the file, whose
-    /// lines give way only to a card that would not fit under them.
+    /// A + on the last row in view opens its card below it, shown by the least scroll. A Review
+    /// row's comment keeps its lines in view unless its card would not fit.
     fn show_revealed_card(&mut self, row_height: f32) {
         let Some(revealed) = self.cards.revealed else {
             return;

@@ -1,6 +1,5 @@
-//! The helper's `config global`: every setting by the state file's key, read
-//! and written through what the Settings pages call, a value refused where no
-//! page would take it.
+//! The helper's `config global`: every setting by the state file's key, read and written through
+//! what the Settings pages call, a value refused where no page would take it.
 
 use std::ops::RangeInclusive;
 use std::path::Path;

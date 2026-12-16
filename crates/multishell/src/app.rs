@@ -162,10 +162,8 @@ pub(crate) fn window_keys(
     }
 }
 
-/// Binds every key afresh, as the user's changes leave them. GPUI gives one
-/// bound both everywhere and in the focused view to the later: the view's own
-/// come last, so a field or a file tab keeps its keys, and a menu command's
-/// come after the tabs' numbers, so one given a number has it.
+/// Binds every key afresh. GPUI gives one bound both everywhere and in the focused view to the
+/// later, so a field's and a file tab's own come last.
 pub(crate) fn bind_keys(
     shortcuts: &ShortcutOverrides,
     actions: &[Vec<OfferedAction>],

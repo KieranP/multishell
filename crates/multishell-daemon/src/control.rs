@@ -1,6 +1,5 @@
-//! What travels on the helper's socket: the helper's requests and the app's
-//! replies, and the session reports hooks and shells send. The Swift app's
-//! lines, byte for byte; see Docs/develop/rust-helper.md.
+//! What travels on the helper's socket: requests, replies and the session reports hooks and
+//! shells send, byte for byte as the Swift app's. See Docs/develop/rust-helper.md.
 
 pub mod control_id;
 mod control_key;

@@ -1,6 +1,5 @@
-//! A file tab's selection by pointer and keys: a press, drag or Shift-click in
-//! its rows, Select All and Copy, and the selection kept across a re-read and
-//! moved by find. text_selection decides; see Docs/design/files/file-tabs.md.
+//! A file tab's selection by pointer and keys, kept across a re-read and moved by find.
+//! text_selection decides; see Docs/design/files/file-tabs.md.
 
 use gpui::{
     AnyElement, App, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,

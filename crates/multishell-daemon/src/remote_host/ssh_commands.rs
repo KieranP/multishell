@@ -1,6 +1,5 @@
-//! What the app asks a host's ssh to run: a look at its system and builds, a
-//! build's copy, and the relay to its daemon. Each runs through `sh -c` where
-//! it needs a shell, as the user's own shell may be fish or csh.
+//! What the app asks a host's ssh to run. Each goes through `sh -c` where it needs a shell, as the
+//! user's own may be fish or csh.
 
 use super::build_shelf::{HostSystem, is_build_id};
 
@@ -85,10 +84,8 @@ pub(crate) fn parse_probe(output: &[u8]) -> Option<Probe> {
     })
 }
 
-/// Reads the build from standard input into a private folder, renamed in only
-/// once all `length` bytes came, as `cat` ends quietly on a cut connection.
-/// Each copy has its own partial file, `$$` the shell's pid, so two aliases
-/// of one host installing at once never write into one file.
+/// Renamed in only once all `length` bytes came, as `cat` ends quietly on a cut connection. `$$`,
+/// the shell's pid, keeps two aliases of one host off one partial file.
 fn install_command(id: &str, length: u64) -> String {
     let folder = format!("{INSTALL_FOLDER}/{id}");
     let partial = format!("{folder}/{BUILD_FILE_NAME}.partial.$$");

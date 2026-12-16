@@ -1,6 +1,5 @@
-//! Each connection's watch over the git state of the worktrees its app
-//! shows: status, branches and merges, read when files change and paced by
-//! what reads cost. See Docs/design/worktrees/watching-and-status-reads.md.
+//! Each connection's watch over its worktrees' git state, read when files change and paced by what
+//! reads cost. See Docs/design/worktrees/watching-and-status-reads.md.
 
 mod change_routing;
 mod folder_watcher;

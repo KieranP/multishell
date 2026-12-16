@@ -1,6 +1,5 @@
-//! Remove Worktree… from a row: what git says of the worktree, whether to
-//! ask, and the question in Swift's words; see
-//! Docs/design/worktrees/creating-and-removing.md.
+//! Remove Worktree… from a row: what git says of the worktree, whether to ask, and the question in
+//! Swift's words; see Docs/design/worktrees/creating-and-removing.md.
 
 use std::borrow::Cow;
 use std::future::{Future, poll_fn};
@@ -110,9 +109,8 @@ pub(crate) fn decide(context: &RemovalContext) -> RemovalDecision {
     })
 }
 
-/// Where the settings have answered everything and git could only be slow:
-/// whether the branch goes too. The default branch has to be known, as it is
-/// never deleted.
+/// Where the settings have answered everything and git could only be slow: whether the branch goes
+/// too. The default branch has to be known, as it is never deleted.
 fn decided_without_git(context: &RemovalContext, knows_default_branch: bool) -> Option<bool> {
     match decide(context) {
         RemovalDecision::Remove { deletes_branch } if knows_default_branch => Some(deletes_branch),

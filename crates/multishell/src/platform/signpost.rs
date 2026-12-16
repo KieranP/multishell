@@ -36,9 +36,8 @@ unsafe extern "C" {
     );
 }
 
-/// What the compiler's `__builtin_os_log_format` writes for one public string:
-/// that some argument is no number, how many there are, then that argument's
-/// kind and size and its address.
+/// What the compiler's `__builtin_os_log_format` writes for one public string: that some argument
+/// is no number, how many there are, then that argument's kind and size and its address.
 #[repr(C, align(16))]
 struct EncodedArguments([u8; 12]);
 

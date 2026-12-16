@@ -24,9 +24,8 @@ impl WorkerRoster {
             .map_or_else(|| Place::named(OVERFLOW_ID), |index| self.place(index))
     }
 
-    /// The overflowed worker an end takes, in `ending_index`'s order: an
-    /// unnamed end takes an unnamed one first, and any only where no named
-    /// place is left.
+    /// The overflowed worker an end takes, in `ending_index`'s order: an unnamed end takes an
+    /// unnamed one first, and any only where no named place is left.
     pub(super) fn overflowed_id_ended_by(&self, report: &WorkerReport) -> Option<String> {
         if !report.is_anonymous() {
             return self

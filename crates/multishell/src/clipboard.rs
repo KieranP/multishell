@@ -1,6 +1,5 @@
-//! What the app copies, and whether the clipboard holds anything Paste takes:
-//! asked as the app comes to the front, so the menus follow it at no cost.
-//! See Docs/design/shortcuts.md.
+//! What the app copies, and whether the clipboard holds anything Paste takes: asked as the app
+//! comes to the front, so the menus follow it at no cost. See Docs/design/shortcuts.md.
 
 use gpui::{App, ClipboardItem, Global};
 

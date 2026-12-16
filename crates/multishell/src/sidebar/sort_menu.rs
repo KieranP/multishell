@@ -1,6 +1,5 @@
-//! The menu behind the sort glyph beside Projects: the global worktree order
-//! and active-at-the-top. A project's override stays in its settings; see
-//! Docs/design/worktrees/sidebar.md.
+//! The menu behind the sort glyph beside Projects: the global worktree order and active-at-the-top.
+//! A project's override stays in its settings; see Docs/design/worktrees/sidebar.md.
 
 use gpui::{Context, Hsla};
 use multishell_core::model::settings::WorktreeSortOrder;

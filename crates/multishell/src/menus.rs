@@ -1,6 +1,5 @@
-//! The menu bar as one table of items: words, action, keys, whether each can
-//! act now and its tick. macOS draws it; the key bindings, the tooltips, the
-//! quick switcher and `ui menu` read it too. See Docs/design/shortcuts.md.
+//! The menu bar as one table of items, which macOS, the key bindings, the tooltips, the quick
+//! switcher and `ui menu` read. See Docs/design/shortcuts.md.
 
 mod about;
 mod command;

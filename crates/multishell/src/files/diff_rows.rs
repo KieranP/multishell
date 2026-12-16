@@ -1,6 +1,5 @@
-//! A read file's lines as a file tab draws them: Unified's rows, Split's two
-//! sides, the bar's counts and each changed line's changed words. See
-//! Docs/design/files/file-tabs.md.
+//! A read file's lines as a file tab draws them: Unified's rows, Split's two sides, the bar's
+//! counts and each changed line's changed words. See Docs/design/files/file-tabs.md.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -15,9 +14,8 @@ use super::word_diff::{RunSide, changed_parts_by_line};
 
 /// A 1 MiB file can be one line; past this a line is cut for drawing.
 pub(crate) const LINE_CHARACTER_LIMIT: usize = 10_000;
-/// The spaces a tab at a stop is drawn as, GPUI drawing a tab as one narrow
-/// glyph; past a stop it is drawn as those left to the next. Swift's stops stood
-/// 28 pt apart, 3.9 columns at the default size.
+/// A tab at a stop is drawn as spaces, GPUI drawing it as one narrow glyph, and past one as those
+/// left to the next. Swift's stops stood 3.9 columns apart.
 const TAB_SPACES: &str = "    ";
 const CUT_MARK: &str = "…";
 

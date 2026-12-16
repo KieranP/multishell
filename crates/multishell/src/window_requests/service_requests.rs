@@ -1,6 +1,5 @@
-//! `ui show pull-request` and `ci`, and `debug services`: a row's glyph clicked,
-//! and answers in place of `gh` and `circleci`. See
-//! Docs/design/services/debug-stand-in.md.
+//! `ui show pull-request` and `ci`, and `debug services`: a row's glyph clicked, and answers in
+//! place of `gh` and `circleci`. See Docs/design/services/debug-stand-in.md.
 
 use gpui::App;
 use multishell_core::shared::files_panel::ServicePage;

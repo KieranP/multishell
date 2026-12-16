@@ -201,9 +201,8 @@ fn general(
     ]
 }
 
-/// The editor pop-up: none, what this machine has in catalogue order, the
-/// chosen editor marked where it lacks it, an id this build does not know,
-/// then the custom command. A chosen id left out would draw a blank title.
+/// The editor pop-up: none, what this machine has, then the custom command. The chosen id is kept
+/// where it is missing or unknown, or the title would be blank.
 fn editor_options(
     chosen: Option<&str>,
     detection: &EditorDetection,
@@ -222,9 +221,8 @@ fn editor_options(
     options
 }
 
-/// What is installed of `catalogue`'s ids and names, in its order, and the
-/// chosen one where it is not, labelled by `missing_label`; one the catalogue
-/// does not know comes last.
+/// What is installed of `catalogue`'s ids and names, in its order, and the chosen one where it is
+/// not, labelled by `missing_label`; one the catalogue does not know comes last.
 fn installed_or_chosen_options(
     catalogue: impl Iterator<Item = (&'static str, &'static str)>,
     chosen: Option<&str>,

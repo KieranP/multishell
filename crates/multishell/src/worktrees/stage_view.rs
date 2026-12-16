@@ -1,6 +1,5 @@
-//! What the detail area shows of a worktree mid-stage: the step, what follows
-//! it, and Cancel for a hook; once failed, what the hook or git said and
-//! Dismiss. See Docs/design/hooks.md.
+//! What the detail area shows of a worktree mid-stage: the step, what follows it, and Cancel for a
+//! hook; once failed, what the hook or git said and Dismiss. See Docs/design/hooks.md.
 
 use std::path::Path;
 

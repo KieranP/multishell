@@ -1,5 +1,4 @@
-//! When and at what cost each worktree's status was last read, the pace
-//! those readings are judged by, and which reads are under way. See
+//! When and at what cost each worktree's status was last read, and which reads are under way. See
 //! Docs/design/worktrees/watching-and-status-reads.md.
 
 use std::collections::HashMap;

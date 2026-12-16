@@ -1,6 +1,5 @@
-//! The images a program names by a file or shared memory, in the Kitty graphics
-//! protocol. The daemon reads them and passes them on as if the program had sent
-//! the contents, so the app's terminal, which parses the same output, has them too.
+//! The images a program names by a file or shared memory, in the Kitty protocol: read here and
+//! passed on as contents, so the app's terminal has them too.
 
 mod contents;
 

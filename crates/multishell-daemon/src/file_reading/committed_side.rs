@@ -200,9 +200,8 @@ pub(crate) async fn patches(
     })
 }
 
-/// git's letter for what happened to the file since `commit`, else `HEAD`:
-/// `A`, `M`, `D` or `T`; `None` where it is as committed or git has no such file.
-/// `git diff` and not `diff-index`, which lists a file only touched.
+/// git's letter for the file since `commit`, else `HEAD`; `None` where it is as committed or git
+/// has none. `git diff`, as `diff-index` lists a file only touched.
 pub(crate) async fn change_letter(
     git: &Path,
     directory: &Path,

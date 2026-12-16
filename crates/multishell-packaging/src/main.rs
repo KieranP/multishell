@@ -1,6 +1,5 @@
-//! Prints the licence texts of the crates compiled into the app and its helper
-//! on this machine's platform, and into the helper for each Rust target named
-//! as an argument; Docs/develop/dependencies.md.
+//! Prints the licence texts of the crates in the app and its helper here, and in the helper for
+//! each Rust target named. See Docs/develop/dependencies.md.
 
 mod linked_crates;
 mod texts;

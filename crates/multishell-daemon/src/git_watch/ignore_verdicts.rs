@@ -1,6 +1,5 @@
-//! What git said about which of a worktree's directories it ignores, so a
-//! change only under ignored ones, `npm install` filling `node_modules`,
-//! reads no status. See Docs/design/worktrees/watching-and-status-reads.md.
+//! Which of a worktree's directories git said it ignores, so a change only under those, as from
+//! `npm install`, reads no status.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -1,6 +1,5 @@
-//! Auto Rename as the app runs it: which agent, the run on the worktree's
-//! host, and what the outcome does to the row's name. The git branch keeps
-//! its name; see Docs/design/agents/auto-rename.md.
+//! Auto Rename as the app runs it: which agent, and what the outcome does to the row's name. The
+//! git branch keeps its own. See Docs/design/agents/auto-rename.md.
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -25,9 +25,8 @@ pub(super) fn mark_used(build_folder: &Path) -> io::Result<()> {
     marker.set_modified(SystemTime::now())
 }
 
-/// The other builds beside `build_folder` last used before `now - unused_for`,
-/// removed. Nothing where `build_folder` is not an installed build, so a
-/// daemon run from elsewhere never touches its neighbours.
+/// Removes the other builds last used before `now - unused_for`. Nothing where `build_folder` is no
+/// installed build, so a daemon run from elsewhere spares its neighbours.
 pub(super) fn remove_unused_builds(
     build_folder: &Path,
     now: SystemTime,

@@ -1,6 +1,5 @@
-//! The agent at a pane's prompt, drawn as its own mark where the app has art
-//! for it and two letters where it does not; with none, an action's play mark
-//! or a shell's terminal glyph.
+//! The agent at a pane's prompt, drawn as its own mark where the app has art for it and two letters
+//! where it does not; with none, an action's play mark or a shell's terminal glyph.
 
 use gpui::{AnyElement, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px, svg};
 use multishell_core::shared::agents::{AgentMark, CUSTOM_ID, agent};

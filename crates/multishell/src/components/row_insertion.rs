@@ -1,6 +1,5 @@
-//! Where a row dragged over a list's row lands, before or after it, and the
-//! line that shows it, shared by the sidebar's projects and Settings' actions.
-//! A strip of tabs draws the same line upright.
+//! Where a dragged row lands, before or after another, and the line that shows it, shared by the
+//! sidebar, Settings' actions and, upright, a strip of tabs.
 
 use gpui::{Hsla, div, prelude::*, px};
 

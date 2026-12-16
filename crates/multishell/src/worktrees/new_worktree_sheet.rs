@@ -1,7 +1,5 @@
-//! The New Worktree sheet: the project, a new branch and its base or an
-//! existing one, the folder, and whether the first tab starts an agent on a
-//! task. Create stays up through the pre-create hook and git's add so its
-//! Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
+//! The New Worktree sheet. Create stays up through the pre-create hook and git's add, so its Cancel
+//! can stop them. See Docs/design/worktrees/creating-and-removing.md.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

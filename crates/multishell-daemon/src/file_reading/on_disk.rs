@@ -67,9 +67,8 @@ fn gone_or_unreadable(error: &io::Error) -> FileOnDisk {
     }
 }
 
-/// Where a path in a worktree leads once its links are followed, relative to
-/// the worktree; `None` where a link along it leads out or to nothing. A path
-/// with no link along it is itself, as git reads no path past a link.
+/// Where a path leads once its links are followed, relative to the worktree; `None` where a link
+/// leads out or to nothing.
 pub(crate) fn link_target(path: &str, worktree: &Path) -> Option<String> {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     if parts.is_empty() || parts.iter().any(|part| matches!(*part, "." | "..")) {

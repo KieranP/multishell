@@ -1,6 +1,5 @@
-//! The machines whose terminals this app shows: this one, whose daemon runs
-//! inside the app, and each host a project names, whose daemon is reached
-//! over ssh. See Docs/design/remote-hosts.md.
+//! The machines whose terminals this app shows: this one, whose daemon runs inside the app, and
+//! each host a project names, whose daemon is reached over ssh. See Docs/design/remote-hosts.md.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -165,9 +164,8 @@ impl Hosts {
         connected_client(hosts.remotes.get(host)?)
     }
 
-    /// `debug services stand-in` and `clear`, for this machine's daemon and every
-    /// remote host's, as each runs its own tools. Ended once each has read what is
-    /// in view again, or gone.
+    /// `debug services stand-in` and `clear`, for this machine's daemon and every remote host's, as
+    /// each runs its own tools. Ended once each has read what is in view again, or gone.
     pub(crate) fn stand_in_services(
         stand_in: Option<ServiceStandIn>,
         cx: &App,

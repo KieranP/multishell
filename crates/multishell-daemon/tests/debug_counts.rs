@@ -1,6 +1,5 @@
-//! What a daemon records for the debug tools, from the first time an app asks
-//! until it says they are off. In a program of its own, as every daemon of a
-//! process records the same runs and reports.
+//! What a daemon records for the debug tools while they are on. A program of its own, as every
+//! daemon of a process records the same runs and reports.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};

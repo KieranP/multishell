@@ -1,6 +1,5 @@
-//! A field's text as laid out: one wrapped line a paragraph, stacked, with
-//! where an offset is drawn and which offset a point is over. Positions are
-//! from the text's top left, before any scroll.
+//! A field's text as laid out: one wrapped line a paragraph, stacked, with where an offset is drawn
+//! and which offset a point is over. Positions are from the text's top left, before any scroll.
 
 use std::ops::Range;
 

@@ -113,9 +113,8 @@ pub(crate) struct Sessions {
 }
 
 impl Sessions {
-    /// `helper` is the `multishell` a shell's integration falls back to
-    /// where it cannot write to the socket itself, and `helper_folder` where
-    /// its panes find it; `integration_folder` as `DaemonSetup` says.
+    /// `helper` is the `multishell` a shell's integration falls back to where it cannot write to
+    /// the socket, and `helper_folder` where its panes find it.
     pub(crate) fn start(
         helper: Option<&Path>,
         helper_folder: Option<PathBuf>,
@@ -155,9 +154,8 @@ impl Sessions {
         })
     }
 
-    /// The pane's session where its program still runs, as after the app
-    /// relaunched; one that has ended is closed, so the pane starts afresh
-    /// and its reports reach the new one.
+    /// The pane's session where its program still runs, as after the app relaunched; one that has
+    /// ended is closed, so the pane starts afresh and its reports reach the new one.
     pub(crate) async fn open(
         &self,
         launch: SessionLaunch,
@@ -188,9 +186,8 @@ impl Sessions {
             .ok_or(RequestFailure::NoSuchSession(session))
     }
 
-    /// To the session of the pane the report names. One naming a pane not
-    /// running here is dropped, never matched by directory: any process may
-    /// write a line. One naming only a directory marks the worktree holding it.
+    /// To the pane the report names, dropped where it runs no such pane, as any process may write a
+    /// line. One naming only a directory marks the worktree holding it.
     pub(crate) fn report(&self, report: &SessionStateReport) {
         let Some(pane) = report.session else {
             if let Some(directory) = &report.working_directory {

@@ -1,6 +1,5 @@
-//! What the New Worktree sheet decides: when Create is allowed, what git is
-//! asked for, and what a project or mode switch or a late answer does to the
-//! fields.
+//! What the New Worktree sheet decides: when Create is allowed, what git is asked for, and what a
+//! project or mode switch or a late answer does to the fields.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;

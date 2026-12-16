@@ -1,6 +1,5 @@
-//! The project column: the band under the traffic lights with New Project,
-//! the Projects header, a row per project with its worktrees under it, and
-//! the counts at its foot.
+//! The project column: the band under the traffic lights with New Project, the Projects header, a
+//! row per project with its worktrees under it, and the counts at its foot.
 
 mod agents_row;
 mod fitted_width;

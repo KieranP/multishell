@@ -1,6 +1,5 @@
-//! The create and remove stages under way or failed, keyed by the worktree's
-//! path, which a pending creation has before git makes it. A failed stage
-//! holds its worktree until Dismiss; see Docs/design/worktrees/creating-and-removing.md.
+//! The create and remove stages under way or failed, keyed by the worktree's path, which a creation
+//! has before git makes it. A failed one holds it until Dismiss.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

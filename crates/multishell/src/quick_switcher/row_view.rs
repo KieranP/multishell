@@ -41,9 +41,8 @@ pub(super) struct RowLook<'a> {
     pub(super) width_of: TextWidth<'a>,
 }
 
-/// What a row's middle has room for once its glyph, badge and trailing part
-/// are drawn: the title's form and width, and the location's width, `None`
-/// where it is too narrow to say anything.
+/// What a row's middle has room for once its glyph, badge and trailing part are drawn: the title's
+/// form and width, and the location's width, `None` where it is too narrow to say anything.
 #[derive(Debug, PartialEq)]
 pub(super) struct MiddleFit {
     pub(super) form: usize,

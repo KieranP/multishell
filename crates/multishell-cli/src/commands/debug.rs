@@ -1,8 +1,5 @@
-//! `debug tools`, the View menu's item; `debug memory`, `git` and `mark`, what
-//! they measured; `debug screenshot`, drawn by the app and written
-//! here, so the app never writes a path a request names; `debug notifications`;
-//! `debug report`, a state as a hook sends it; and `debug services`, answers in
-//! place of `gh` and `circleci`.
+//! What `debug` asks of the app and prints. `debug screenshot` writes its file here, so the app
+//! never writes a path a request names.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};

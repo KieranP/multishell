@@ -1,6 +1,5 @@
-//! A pane's Ghostty keybinds for tabs, splits and the window. Each goes by the
-//! menu item or key that does the same, so it asks what that asks.
-//! See Docs/design/terminals/keybinds.md.
+//! A pane's Ghostty keybinds for tabs, splits and the window. Each goes by the menu item or key
+//! that does the same, so it asks what that asks. See Docs/design/terminals/keybinds.md.
 
 use gpui::{App, Context, Window};
 use multishell_core::model::settings::ShortcutCommand;

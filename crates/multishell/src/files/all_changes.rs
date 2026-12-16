@@ -743,9 +743,8 @@ impl AllChangesTab {
         }
     }
 
-    /// The item at `key` in `path`'s file, and whether it is that key's own: a
-    /// row's key finds the fold hiding the row, a fold's the row a comment or
-    /// the reader opened it at, and gone cards' what follows their row.
+    /// The item at `key` in `path`'s file, and whether it is that key's own: a row hidden in a fold
+    /// gives the fold, an opened fold its row, gone cards what follows.
     fn item_of(&self, path: &str, key: &ItemKey) -> Option<(usize, bool)> {
         let own = file_items(&self.items, self.file_of(path)?);
         let items = self.items.get(own.clone())?;

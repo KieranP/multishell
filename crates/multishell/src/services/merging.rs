@@ -1,6 +1,5 @@
-//! Merge, Merge When Ready and Cancel Auto-Merge: a form asked before the first
-//! two, one write sent for each, and the hold on both until the list shows it.
-//! See Docs/design/services/create-and-merge.md.
+//! Merge, Merge When Ready and Cancel Auto-Merge: one write sent for each, and a hold until the
+//! list shows it. See Docs/design/services/create-and-merge.md.
 
 #[cfg(not(test))]
 mod daemon_calls;

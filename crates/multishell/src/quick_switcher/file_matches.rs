@@ -1,6 +1,5 @@
-//! The selected worktree's files as the switcher lists them: what changed,
-//! or the paths holding every typed word, best first. See
-//! Docs/design/quick-switcher/lists-and-matching.md.
+//! The selected worktree's files as the switcher lists them: what changed, or the paths holding
+//! every typed word, best first. See Docs/design/quick-switcher/lists-and-matching.md.
 
 use std::collections::{BTreeSet, HashSet};
 

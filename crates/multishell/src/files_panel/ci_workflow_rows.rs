@@ -1,6 +1,5 @@
-//! A run's workflows and their jobs on the CI page, each job a button to its
-//! page over what the run's report says of it, under a title that collapses
-//! them. See Docs/design/services/marks-and-pages.md.
+//! A run's workflows and their jobs on the CI page, each job a button to its page. See
+//! Docs/design/services/marks-and-pages.md.
 
 use gpui::{
     Context, Div, FontWeight, Hsla, Role, SharedString, Stateful, Window, div, prelude::*, px,

@@ -82,9 +82,8 @@ impl MemoryTable {
         Some(self.app_memory? + tabs + total_footprint(&self.unattributed))
     }
 
-    /// Each part is capped at what those before it left, so they add up to
-    /// the app's row though read a moment apart. A part not read is left out
-    /// and falls in the last.
+    /// Each part is capped at what those before it left, so they add up to the app's row though
+    /// read a moment apart. A part not read is left out and falls in the last.
     pub(crate) fn app_parts(&self) -> Vec<(AppPart, u64)> {
         let Some(mut left) = self.app_memory_outside_terminals() else {
             return Vec::new();

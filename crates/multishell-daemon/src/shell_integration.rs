@@ -1,6 +1,5 @@
-//! The integration a session's shell starts with: prompt and command marks,
-//! its directory and title, and later its reports. Never written into a user's
-//! own files. See Docs/design/terminals/shell-integration.md.
+//! The integration a session's shell starts with, never written into a user's own files. See
+//! Docs/design/terminals/shell-integration.md.
 
 mod action_tab;
 mod ghostty_files;
@@ -38,9 +37,8 @@ pub(crate) struct IntegrationFiles {
     helper: String,
 }
 
-/// A temporary folder goes with the daemon, which suits a test. A named one
-/// stays: macOS empties temporary folders after three days, under a live shell,
-/// and a tmux server outlives the app that started it.
+/// A temporary folder goes with the daemon, which suits a test. A named one stays, as macOS empties
+/// temporary folders after three days, under a live shell.
 enum IntegrationFolder {
     Temporary(TempDir),
     Named(PathBuf),
@@ -56,9 +54,8 @@ impl IntegrationFolder {
 }
 
 impl IntegrationFiles {
-    /// `helper` is empty where there is none; zsh then reports over the
-    /// socket itself and bash and fish report nothing. `folder` is `None`
-    /// for a temporary one.
+    /// `helper` is empty where there is none; zsh then reports over the socket itself and bash and
+    /// fish report nothing. `folder` is `None` for a temporary one.
     pub(crate) fn write(helper: &str, folder: Option<&Path>) -> io::Result<IntegrationFiles> {
         let root = match folder {
             None => IntegrationFolder::Temporary(

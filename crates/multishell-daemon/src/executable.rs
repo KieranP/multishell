@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::Access;
 
-/// Finds a program on `search_path`. From the Finder the daemon's own PATH
-/// is the system directories only; Swift read the login shell's. Absolute,
-/// as the program is started in another directory.
+/// Finds a program on `search_path`, the login shell's, as the daemon's own from the Finder is
+/// the system's alone. Absolute, as the program is started in another directory.
 pub(crate) fn find_executable(name: &str, search_path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(search_path)
         .filter(|directory| !directory.as_os_str().is_empty())

@@ -1,6 +1,5 @@
-//! A note for an agent: a file on the agent's host, and a mention of it at the
-//! agent's prompt which only the user's Return sends. The Review, pull request
-//! and CI pages all send through it. See Docs/design/services/send-feedback.md.
+//! A note for an agent: a file on its host, and a mention at its prompt which only the user's
+//! Return sends. See Docs/design/services/send-feedback.md.
 
 pub(crate) mod choices;
 pub(crate) mod handoff_state;

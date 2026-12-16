@@ -1,6 +1,5 @@
-//! The projects and rows the sidebar lists, narrowed by the filter's text:
-//! a project whose name matches keeps every row, and matching folds case
-//! and accents. See Docs/design/worktrees/sidebar.md.
+//! The projects and rows the sidebar lists, narrowed by the filter; a project whose name matches
+//! keeps every row. See Docs/design/worktrees/sidebar.md.
 
 use std::collections::BTreeSet;
 

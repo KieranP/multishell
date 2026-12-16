@@ -1,6 +1,5 @@
-//! Each agent's hooks, which run the helper on the host the agent runs on: what
-//! a hook's payload says, and writing the hooks into the agent's file.
-//! See Docs/design/agents/reports-and-hooks.md.
+//! Each agent's hooks, which run the helper on the host the agent runs on: what a hook's payload
+//! says, and writing the hooks into the agent's file. See Docs/design/agents/reports-and-hooks.md.
 
 mod catalogue;
 mod event;

@@ -1,5 +1,4 @@
-//! What git says of each worktree row, as the daemon of its project's host
-//! watches and reports it: status, the default branch, last commits and merges. See
+//! What git says of each worktree row, as its host's daemon watches and reports it. See
 //! Docs/design/worktrees/watching-and-status-reads.md.
 
 mod badge;

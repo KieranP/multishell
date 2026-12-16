@@ -1,6 +1,5 @@
-//! The selected worktree's header: its project's icon, project › name, a
-//! renamed worktree's branch, and its folder, which gives way first. Swift's
-//! WorktreeHeader; its play button lands with step 21.
+//! The selected worktree's header: its project's icon, project › name, a renamed worktree's branch,
+//! and its folder, which gives way first.
 
 use std::path::Path;
 

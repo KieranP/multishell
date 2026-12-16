@@ -33,9 +33,8 @@ impl ReadQueue {
         self.queued.clear();
     }
 
-    /// Up to `room` paths near the screen, taken in queue order. A path away
-    /// from the screen stays queued until the list nears it, and one whose read
-    /// is still out stays queued, the file having changed since that read began.
+    /// Up to `room` paths near the screen, in queue order. One whose read is still out stays
+    /// queued, the file having changed since that read began.
     pub(crate) fn next_reads(
         &mut self,
         is_near: impl Fn(&str) -> bool,

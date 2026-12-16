@@ -46,9 +46,8 @@ pub struct RenamedAction {
 }
 
 impl ProjectSettings {
-    /// `None` for a blank name or one another own action has, which changes
-    /// nothing. The row's keys and tabs go with it, unless a trusted file's
-    /// action of the old name runs by them, or one might.
+    /// `None`, nothing changed, for a blank name or another own action's. The row's keys and tabs
+    /// go with it, unless a trusted file's action runs or might run by them.
     pub fn rename_action(
         &mut self,
         row: Uuid,

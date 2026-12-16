@@ -43,11 +43,8 @@ pub struct DrawnPage {
 }
 
 impl DrawnPage {
-    /// `html` is a page this crate made of the file at `path`, from its worktree's root.
-    ///
-    /// `load` is asked, on the page's thread, for each image the page draws from elsewhere.
-    /// `images_arrived` is called there once images asked for have come, which the next layout
-    /// takes in.
+    /// `html` is this crate's page of the file at `path`, from its worktree's root. `load` is asked
+    /// for its images, and `images_arrived` called as they come, on its thread.
     pub fn open(
         html: String,
         path: &str,
