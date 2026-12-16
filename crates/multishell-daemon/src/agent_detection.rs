@@ -9,12 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::executable::find_executable;
 use crate::login_environment::LoginEnvironment;
+use crate::shell_integration::command_line_invocation;
 
 /// What a host answers once its login shell has.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostAgents {
-    /// The login shell a tab's command runs through, whose name says how a
-    /// custom command's quotes read.
+    /// What a tab's command runs through, the login shell or `/bin/sh` for it,
+    /// whose name says how a custom command's quotes read.
     #[serde(with = "crate::protocol::wire_path")]
     pub shell: PathBuf,
     /// Catalogue ids, in catalogue order.
@@ -31,7 +32,7 @@ impl HostAgents {
 
 pub(crate) fn host_agents(environment: &LoginEnvironment) -> HostAgents {
     HostAgents {
-        shell: environment.shell.clone(),
+        shell: command_line_invocation(&environment.shell).0,
         installed: AGENTS
             .iter()
             .filter(|agent| executable_of(agent.id, environment).is_some())

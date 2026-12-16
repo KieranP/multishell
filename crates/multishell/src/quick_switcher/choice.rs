@@ -9,7 +9,7 @@ use super::recent::recent_worktrees;
 use super::rows::SwitcherTarget;
 use crate::alert_words::AlertWords;
 use crate::files_panel::{FileOpening, PanelPage};
-use crate::menus::{MenuFacts, listed_items, menu_item_at, perform};
+use crate::menus::{MenuCommand, MenuFacts, listed_items, menu_item_at};
 use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::stage_of;
@@ -18,6 +18,8 @@ use crate::worktrees::stage_of;
 #[derive(Debug, PartialEq)]
 pub(crate) enum SwitcherChoice {
     Done,
+    /// To run once the window is let go, which the item may ask for itself.
+    MenuItem(MenuCommand),
     /// A file to open, by the rule of a click or of the helper.
     OpeningFile(FileOpening),
     NoMenuItem(Vec<String>),
@@ -42,6 +44,7 @@ impl SwitcherChoice {
             | SwitcherChoice::ProjectWithNoWorktree(_)
             | SwitcherChoice::RowGone => true,
             SwitcherChoice::Done
+            | SwitcherChoice::MenuItem(_)
             | SwitcherChoice::OpeningFile(_)
             | SwitcherChoice::WorktreeNotReady(_)
             | SwitcherChoice::FolderRefused(_) => false,
@@ -70,7 +73,7 @@ fn go_to(
 ) -> SwitcherChoice {
     let Some(worktree) = worktree_chosen(&target, cx) else {
         return match target {
-            SwitcherTarget::Command(path) => run_menu_item(path, workspace, window, cx),
+            SwitcherTarget::Command(path) => menu_item(path, workspace, window, cx),
             SwitcherTarget::Project(id) if project_exists(&id, cx) => {
                 SwitcherChoice::ProjectWithNoWorktree(id)
             }
@@ -106,7 +109,7 @@ fn go_to(
 }
 
 /// As a click on the item would, on the pane the switcher was over.
-fn run_menu_item(
+fn menu_item(
     path: Vec<String>,
     workspace: &mut Workspace,
     window: &mut Window,
@@ -120,9 +123,7 @@ fn run_menu_item(
         return SwitcherChoice::MenuItemDisabled(path);
     }
     workspace.return_keyboard(window, cx);
-    let command = item.command.clone();
-    cx.defer(move |cx| perform(command, cx));
-    SwitcherChoice::Done
+    SwitcherChoice::MenuItem(item.command.clone())
 }
 
 fn project_exists(id: &ProjectId, cx: &App) -> bool {

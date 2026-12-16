@@ -15,15 +15,19 @@ struct AlertsHeldForRequest(Option<Vec<AlertWords>>);
 
 impl Global for AlertsHeldForRequest {}
 
-/// What `act` says in its newest alert, none of them shown. One it raises later,
-/// once something it started has ended, goes up as a click's would.
-pub(crate) fn newest_alert_held_from(
-    act: impl FnOnce(&mut App),
+/// What `act` returns, or its newest alert, none of them shown. One it raises
+/// later, once something it started has ended, goes up as a click's would.
+pub(crate) fn outcome_or_newest_alert<T>(
+    act: impl FnOnce(&mut App) -> T,
     cx: &mut App,
-) -> Option<AlertWords> {
+) -> Result<T, AlertWords> {
     cx.default_global::<AlertsHeldForRequest>().0 = Some(Vec::new());
-    act(cx);
-    cx.global_mut::<AlertsHeldForRequest>().0.take()?.pop()
+    let outcome = act(cx);
+    let held = cx.global_mut::<AlertsHeldForRequest>().0.take();
+    match held.and_then(|mut alerts| alerts.pop()) {
+        Some(newest) => Err(newest),
+        None => Ok(outcome),
+    }
 }
 
 /// `false` where no request is being answered, so the alert is to be shown.

@@ -11,6 +11,7 @@ mod helper;
 mod json_output;
 mod relay;
 mod reports;
+mod standard_output;
 mod usage;
 mod usage_error;
 mod worktree_option;

@@ -24,9 +24,11 @@
   incomplete, porcelain a stable contract. Cost: git must be installed.
 - **Each daemon looks git up once, on its host's login shell PATH**, and again
   after a Refresh in Settings. Its first git run waits for that capture (8 s at
-  most), and a watch under way keeps the git it began with. The Finder's or
-  ssh's PATH misses Nix and version managers. A daemon under test keeps its own
-  PATH and never starts the account's shell.
+  most). The watch of the app that asked takes the git found then, and where
+  there was none lists and reads every project, so installing git needs no
+  relaunch. One no longer found leaves the one in use. The Finder's or ssh's
+  PATH misses Nix and version managers. A daemon under test keeps its own PATH
+  and never starts the account's shell.
 - **The login shell's environment rides on every git run**, so `git-lfs`,
   credential helpers and diff drivers are found too, and a key agent, global
   config or SSH command set there applies.

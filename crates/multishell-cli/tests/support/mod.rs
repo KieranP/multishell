@@ -113,11 +113,20 @@ pub fn start_printing_to(
     arguments: &[&str],
     environment: &[(&str, &str)],
 ) -> Running {
+    start_with_outputs(output(), output(), arguments, environment)
+}
+
+pub fn start_with_outputs(
+    standard_output: Stdio,
+    standard_error: Stdio,
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+) -> Running {
     let home: TempDir = scratch_dir("helper-home");
     let child = helper_command(arguments, environment, &home)
         .stdin(Stdio::piped())
-        .stdout(output())
-        .stderr(output())
+        .stdout(standard_output)
+        .stderr(standard_error)
         .spawn()
         .expect("the helper starts");
     Running { child, _home: home }

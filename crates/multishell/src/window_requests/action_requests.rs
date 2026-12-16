@@ -4,7 +4,7 @@ use gpui::App;
 use multishell_daemon::control::{ControlRefusal, ControlReply};
 use serde_json::{Value, json};
 
-use super::{alert_answer, json_reply, known_worktree, main_window, no_window};
+use super::{alert_answer, json_reply, known_worktree, main_window, no_window, unless_alerted};
 use crate::project_actions::{
     ActionRunState, RunConsent, RunRefusal, actions_of, run_in_background, run_state,
 };
@@ -58,16 +58,18 @@ pub(super) fn run_action(id: &str, name: &str, consent: RunConsent, cx: &mut App
         return no_window();
     }
     let name = name.to_owned();
-    let refusal = match run_in_background(&name, &worktree, consent, cx) {
-        Ok(()) => return ControlReply::done(),
-        Err(RunRefusal::NotFound) => ControlRefusal::ActionNotFound { name },
-        Err(RunRefusal::NotTrusted) => ControlRefusal::ActionNotTrusted { name },
-        Err(RunRefusal::TabOccupied) => ControlRefusal::ActionTabOccupied { name },
-        Err(RunRefusal::AgentWorking) => ControlRefusal::AgentWorking {},
-        Err(RunRefusal::WorktreeNotReady) => ControlRefusal::WorktreeNotReady { id: id.to_owned() },
-        Err(RunRefusal::FolderRefused(words)) => alert_answer(words),
-    };
-    ControlReply::refused(refusal)
+    let run = |cx: &mut App| run_in_background(&name, &worktree, consent, cx);
+    let ran = unless_alerted(run, cx).and_then(|ran| {
+        ran.map_err(|refusal| match refusal {
+            RunRefusal::NotFound => ControlRefusal::ActionNotFound { name },
+            RunRefusal::NotTrusted => ControlRefusal::ActionNotTrusted { name },
+            RunRefusal::TabOccupied => ControlRefusal::ActionTabOccupied { name },
+            RunRefusal::AgentWorking => ControlRefusal::AgentWorking {},
+            RunRefusal::WorktreeNotReady => ControlRefusal::WorktreeNotReady { id: id.to_owned() },
+            RunRefusal::FolderRefused(words) => alert_answer(words),
+        })
+    });
+    ran.map_or_else(ControlReply::refused, |()| ControlReply::done())
 }
 
 #[cfg(test)]

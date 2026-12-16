@@ -12,6 +12,7 @@ use crate::Environment;
 use crate::command_options::CommandOptions;
 use crate::json_output::print_json;
 use crate::reports::{calling_pane, reporting_pid, send_report, worktree_path};
+use crate::standard_output::print_text;
 use crate::usage_error::{Failure, Outcome, UsageError};
 
 pub(crate) const AGENT_HOOK: &str = SUBCOMMAND;
@@ -67,7 +68,7 @@ pub(crate) fn run_install_agent_hooks(arguments: &[String], environment: &Enviro
     let helper = helper(environment)?;
     if options.has("print") {
         // Raw, not wrapped in JSON, so it redirects into the agent's own file.
-        print!("{}", integration.snippet(&helper));
+        print_text(&integration.snippet(&helper))?;
         return Ok(0);
     }
     let file = integration.file(environment);

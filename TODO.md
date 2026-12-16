@@ -948,7 +948,10 @@ capture.sh does.
   - [ ] What launch selects, when the panel and git are read, ports kept from a
         hook still running, nested projects, and Branch with no base or a
         shallow clone.
-  - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
+  - [x] `ui switcher` on a command row, and it, `ui menu`, `actions run` or a
+        request that selects a worktree or opens or moves a tab or pane finding
+        an agent not installed, answered with the alert's words.
+  - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics

@@ -4,8 +4,7 @@ use gpui::App;
 use multishell_daemon::control::{ControlRefusal, ControlReply};
 use serde_json::json;
 
-use super::{alert_answer, json_reply};
-use crate::alerts::newest_alert_held_from;
+use super::{json_reply, reply_unless_alerted};
 use crate::menus::{ListedMenuItem, menu_item_at, menu_items_now, perform};
 
 pub(super) fn list_menu_items(cx: &mut App) -> ControlReply {
@@ -35,10 +34,13 @@ pub(super) fn perform_menu_item(path: &[String], cx: &mut App) -> ControlReply {
         Some(item) if !item.can_act => {
             ControlReply::refused(ControlRefusal::MenuItemDisabled { path: asked })
         }
-        Some(item) => match newest_alert_held_from(|cx| perform(item.command.clone(), cx), cx) {
-            Some(words) => ControlReply::refused(alert_answer(words)),
-            None => ControlReply::done(),
-        },
+        Some(item) => {
+            let act = |cx: &mut App| {
+                perform(item.command.clone(), cx);
+                ControlReply::done()
+            };
+            reply_unless_alerted(act, cx)
+        }
     }
 }
 
@@ -50,6 +52,7 @@ mod tests {
     use multishell_core::model::settings::ProjectAction;
 
     use super::*;
+    use crate::agent_launch::hear_that_no_agent_is_installed;
     use crate::workspace::tests::{store_with_one_project, window_over};
     use crate::workspace_state::saved_workspace;
     use crate::worktrees::lose_folder_for_test;
@@ -126,6 +129,41 @@ mod tests {
             cx.update(|cx| saved_workspace(cx).unwrap().sessions.len()),
             1
         );
+    }
+
+    #[test]
+    fn an_item_whose_pane_lacks_its_agent_is_answered_with_that_once_and_none_goes_up() {
+        for item in [&["File", "New Agent Tab"][..], &["File", "New Tab"]] {
+            let (_folder, mut store) = store_with_one_project();
+            store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+            store.select_worktree(Some(Path::new(REPOSITORY)));
+            store.set_preferred_agent(Some("claude"));
+            store.set_auto_starts_agent(true);
+            let (cx, _window) = window_over(store);
+            cx.run_until_parked();
+            cx.update(hear_that_no_agent_is_installed);
+            let choose = || {
+                let reply = cx.update(|cx| perform_menu_item(&titles(item), cx));
+                cx.run_until_parked();
+                assert!(!cx.has_pending_prompt(), "{item:?}");
+                reply
+            };
+
+            let first = choose();
+            let second = choose();
+
+            assert!(
+                matches!(&first.refusal, Some(ControlRefusal::Alert { title, .. })
+                    if title == "Claude Code is not installed"),
+                "{item:?}: {first:?}"
+            );
+            assert_eq!(second, ControlReply::done(), "{item:?}");
+            assert_eq!(
+                cx.update(|cx| saved_workspace(cx).unwrap().sessions.len()),
+                3,
+                "{item:?}"
+            );
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::relay::{RELAY, run_relay};
 use crate::reports::{
     COMMAND_FINISHED, COMMAND_STARTED, STATE, run_command_finished, run_command_started, run_state,
 };
+use crate::standard_output::{print_text, print_to_standard_error};
 use crate::usage::{
     CommandHelp, HELP_COMMANDS, TextStyle, VERSION_TOPIC, VERSION_WORD, help_on, overview, usage_of,
 };
@@ -56,7 +57,7 @@ fn run_command(arguments: &[String], environment: &Environment) -> Outcome {
     }
     let Some((command, rest)) = arguments.split_first() else {
         let style = TextStyle::writing_to(std::io::stderr(), environment);
-        eprint!("{}", overview(style));
+        print_to_standard_error(&overview(style));
         return Ok(USAGE_EXIT);
     };
     match command.as_str() {
@@ -130,8 +131,13 @@ fn print_help(topic: Option<&str>, environment: &Environment) -> i32 {
         ));
         return USAGE_EXIT;
     };
-    print!("{text}");
-    0
+    match print_text(&text) {
+        Ok(()) => 0,
+        Err(Failure::Said(message) | Failure::Usage(UsageError { message, .. })) => {
+            print_error(&message);
+            1
+        }
+    }
 }
 
 fn print_version(arguments: &[String]) -> Outcome {
@@ -146,5 +152,5 @@ fn print_version(arguments: &[String]) -> Outcome {
 }
 
 fn print_error(message: &str) {
-    eprintln!("multishell: {message}");
+    print_to_standard_error(&format!("multishell: {message}\n"));
 }
