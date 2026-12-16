@@ -939,8 +939,10 @@ capture.sh does.
   - [x] Where a step, a find match and a comment gone to land, a file's text
         before its colours, find by accent and case as Foundation's, tab stops,
         and what All changes counts.
-  - [ ] The helper's help texts and refusals, and `ui menu` on a missing folder
-        answered with the alert's words, not by raising it.
+  - [x] The helper's overview and help texts, `ui dismiss` refusing options, and
+        `ui hide` with no view worded as Swift's.
+  - [ ] `ui menu` on a missing folder answered with the alert's words, not by
+        raising it.
   - [x] A fourth read of the areas the first three did not reach.
   - [x] When the panel and git are read, and Branch with no base or on a shallow
         clone.

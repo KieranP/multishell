@@ -11,7 +11,7 @@ use crate::Environment;
 use crate::arguments::{direction, no_options, positionals, project_id, worktree_id};
 use crate::command_options::CommandOptions;
 use crate::control::ask;
-use crate::usage_error::{Outcome, UsageError};
+use crate::usage_error::{Failure, Outcome, UsageError};
 use crate::worktree_option::calling_worktree;
 
 pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome {
@@ -22,52 +22,25 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
     if subcommand == "switcher" {
         return ask(&switcher_request(&words, &option_words)?, environment);
     }
+    if subcommand == "show" {
+        return ask(
+            &show_request(&words, &option_words, environment)?,
+            environment,
+        );
+    }
+    no_options(&option_words, UI)?;
     let request = match (subcommand.as_str(), words.as_slice()) {
-        ("filter", [] | [_]) => {
-            no_options(&option_words, UI)?;
-            ControlRequest::FilterSidebar {
-                text: words.first().cloned().unwrap_or_default(),
-            }
-        }
-        ("dismiss", []) => ControlRequest::DismissPresentation {},
-        ("show", [_, _, _, ..]) => {
-            return Err(UsageError::new("ui show takes a VIEW and at most one ID", UI).into());
-        }
-        ("show", [view, id @ ..]) => match ServicePage::from_command_name(view) {
-            Some(page) => {
-                no_options(&option_words, UI)?;
-                ControlRequest::ShowServicePage {
-                    page,
-                    worktree: match id.first() {
-                        Some(id) => Some(worktree_id(id, UI)?),
-                        None => calling_worktree(environment)?,
-                    },
-                }
-            }
-            None => show_request(view, id.first(), &option_words)?,
+        ("hide", [view]) => ControlRequest::HideView {
+            view: control_view(view, &[])?,
         },
-        ("hide", [view]) => {
-            no_options(&option_words, UI)?;
-            ControlRequest::HideView {
-                view: control_view(view, &[])?,
-            }
-        }
-        ("show" | "hide", []) => {
-            return Err(UsageError::new(format!("ui {subcommand} needs a VIEW"), UI).into());
-        }
-        ("hide", _) => {
-            return Err(UsageError::new("ui hide takes one VIEW", UI).into());
-        }
-        ("menu", []) => {
-            no_options(&option_words, UI)?;
-            ControlRequest::ListMenuItems {}
-        }
-        ("menu", titles) => {
-            no_options(&option_words, UI)?;
-            ControlRequest::PerformMenuItem {
-                path: menu_path(titles),
-            }
-        }
+        ("filter", [] | [_]) => ControlRequest::FilterSidebar {
+            text: words.first().cloned().unwrap_or_default(),
+        },
+        ("dismiss", []) => ControlRequest::DismissPresentation {},
+        ("menu", []) => ControlRequest::ListMenuItems {},
+        ("menu", titles) => ControlRequest::PerformMenuItem {
+            path: menu_path(titles),
+        },
         _ => return Err(needs_a_subcommand().into()),
     };
     ask(&request, environment)
@@ -102,9 +75,36 @@ fn switcher_request(
     })
 }
 
+/// `VIEW [ID] [--page PAGE]`, or a service page and its worktree.
+fn show_request(
+    words: &[String],
+    option_words: &[String],
+    environment: &Environment,
+) -> Result<ControlRequest, Failure> {
+    let (view, id) = match words {
+        [] => return Err(UsageError::new("ui show needs a VIEW", UI).into()),
+        [view] => (view, None),
+        [view, id] => (view, Some(id)),
+        _ => {
+            return Err(UsageError::new("ui show takes a VIEW and at most one ID", UI).into());
+        }
+    };
+    let Some(page) = ServicePage::from_command_name(view) else {
+        return Ok(show_view_request(view, id, option_words)?);
+    };
+    no_options(option_words, UI)?;
+    Ok(ControlRequest::ShowServicePage {
+        page,
+        worktree: match id {
+            Some(id) => Some(worktree_id(id, UI)?),
+            None => calling_worktree(environment)?,
+        },
+    })
+}
+
 /// A view, or the Settings window on one of its pages, asked for with its
 /// scope in one request, so a refused page moves nothing.
-fn show_request(
+fn show_view_request(
     word: &str,
     project: Option<&String>,
     option_words: &[String],
@@ -186,7 +186,6 @@ mod tests {
     use multishell_core::shared::cycle_direction::CycleDirection;
 
     use super::*;
-    use crate::usage_error::Failure;
 
     #[test]
     fn a_view_is_read_by_the_word_the_swift_helper_spelled_it_with() {
@@ -216,6 +215,24 @@ mod tests {
             refusal("hide ci"),
             "no view ci; the views are board, all-terminals, project-settings, settings"
         );
+    }
+
+    #[test]
+    fn ui_hide_without_its_one_view_lists_the_subcommands_as_the_swift_helper_did() {
+        for words in ["hide", "hide board settings"] {
+            assert_eq!(
+                refusal(words),
+                "ui needs: show VIEW, hide VIEW, filter [TEXT], dismiss, menu or switcher"
+            );
+        }
+        assert_eq!(refusal("show"), "ui show needs a VIEW");
+    }
+
+    #[test]
+    fn an_option_ui_does_not_take_is_named_before_anything_else_is() {
+        for words in ["hide --foo", "filter a b --foo", "wave --foo"] {
+            assert_eq!(refusal(words), "unexpected argument --foo", "{words}");
+        }
     }
 
     #[test]
@@ -270,7 +287,7 @@ mod tests {
     fn show(words: &str) -> Result<ControlRequest, String> {
         let arguments: Vec<String> = words.split(' ').map(str::to_owned).collect();
         let (words, option_words) = positionals(&arguments);
-        show_request(&words[0], words.get(1), &option_words).map_err(|error| error.message)
+        show_view_request(&words[0], words.get(1), &option_words).map_err(|error| error.message)
     }
 
     #[test]
