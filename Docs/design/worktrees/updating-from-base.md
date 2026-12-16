@@ -77,9 +77,10 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
   (smaller-decisions.md); an update that needs none still runs beside it.
 - **A held index lock fails it and says so, never retried**: the holder may be
   mid-commit. git's words follow the app's, naming the lock file. Matched on
-  `index.lock` rather than git's sentence, which a locale translates. Only
-  before anything began: a lock met partway leaves the rebase stopped, so git's
-  words say so instead, as no retry can start it afresh.
+  `index.lock` rather than git's sentence, which a locale translates, or on the
+  file being there, as git 2.39's merge says only that it cannot write the
+  index. Only before anything began: a lock met partway leaves the rebase
+  stopped, so git's words say so instead, as no retry can start it afresh.
 - **A conflict stops it and leaves it in progress**; the app never resolves one.
   "Rebasing · 2 conflicts" takes the place of the row's line counts until a
   `--continue` or an Abort ends it.

@@ -355,7 +355,11 @@ mod tests {
 
         let refusal = add(&git_for_tests(), &unborn).await.unwrap_err();
 
-        assert!(refusal.0.contains("invalid reference: HEAD"), "{refusal}");
+        let wordings = ["invalid reference: HEAD", "not a valid object name: 'HEAD'"];
+        assert!(
+            wordings.iter().any(|words| refusal.0.contains(words)),
+            "{refusal}"
+        );
     }
 
     #[tokio::test]

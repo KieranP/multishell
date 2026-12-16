@@ -68,7 +68,7 @@ pub use status::{FileLines, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
 pub use stopped_operation::UpdateMethod;
 pub(crate) use stopped_operation::{
-    is_picking_commits, is_stop_from, unfinished_update, update_stop,
+    held_index_lock, is_picking_commits, is_stop_from, unfinished_update, update_stop,
 };
 pub use text_search::{
     MATCH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,

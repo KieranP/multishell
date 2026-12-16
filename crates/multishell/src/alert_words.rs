@@ -10,8 +10,9 @@ use multishell_daemon::{ClientError, RequestFailure};
 
 use crate::words::t;
 
-/// git's own words for a `HEAD` naming a branch with no commit on it yet.
-const NO_COMMITS: &str = "invalid reference: HEAD";
+/// git's own words for a `HEAD` naming a branch with no commit on it yet, the
+/// second git 2.39's.
+const NO_COMMITS: [&str; 2] = ["invalid reference: HEAD", "not a valid object name: 'HEAD'"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AlertWords {
@@ -170,7 +171,9 @@ pub(crate) fn link_not_opened(link: &str) -> AlertWords {
 pub(crate) fn worktree_not_added(error: &ClientError, host: Option<&str>) -> AlertWords {
     match error {
         ClientError::Refused(RequestFailure::NoGit) => git_not_found(host),
-        ClientError::Refused(RequestFailure::Git(said)) if said.contains(NO_COMMITS) => {
+        ClientError::Refused(RequestFailure::Git(said))
+            if NO_COMMITS.iter().any(|words| said.contains(words)) =>
+        {
             AlertWords::new(t!("error-no-commits-title"), t!("error-no-commits-message"))
         }
         error => AlertWords::new(t!("error-worktree-not-created"), error.to_string()),
@@ -291,10 +294,12 @@ mod tests {
             let failure = RequestFailure::Git(said.to_owned());
             worktree_not_added(&ClientError::Refused(failure), None)
         };
-        assert_eq!(
-            refused("fatal: invalid reference: HEAD").title,
-            "This repository has no commits yet"
-        );
+        for said in [
+            "fatal: invalid reference: HEAD",
+            "fatal: not a valid object name: 'HEAD'",
+        ] {
+            assert_eq!(refused(said).title, "This repository has no commits yet");
+        }
         assert_eq!(
             refused("fatal: disk full"),
             AlertWords::new("Worktree not created".into(), "fatal: disk full".into())

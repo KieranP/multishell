@@ -478,6 +478,10 @@ async fn a_file_the_disk_refuses_still_says_it_changed() {
     write(&top, "a.txt", b"one\ntwo\n");
     let closed = std::os::unix::fs::PermissionsExt::from_mode(0o000);
     std::fs::set_permissions(top.join("a.txt"), closed).unwrap();
+    let is_root = std::fs::read(top.join("a.txt")).is_ok();
+    if is_root {
+        return;
+    }
 
     let refused = read(&top, "a.txt", &head()).await;
 

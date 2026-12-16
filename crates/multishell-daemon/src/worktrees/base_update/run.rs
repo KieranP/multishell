@@ -4,8 +4,8 @@ use std::path::Path;
 
 use super::{BaseUpdate, BaseUpdateOutcome};
 use crate::git::{
-    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, UpdateMethod, fetch, is_stop_from, lines, output_of,
-    run_with_variables, unfinished_update,
+    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, UpdateMethod, fetch, held_index_lock, is_stop_from,
+    lines, output_of, run_with_variables, unfinished_update,
 };
 use crate::protocol::RequestFailure;
 
@@ -61,7 +61,7 @@ pub(crate) async fn update_from_base(
     }
     let refusal = GitRefusal::of(&output, &arguments);
     if !is_own_stop(git, update, start).await {
-        return Err(locked_or_refused(refusal));
+        return Err(locked_or_refused(refusal, worktree).await);
     }
     // A hook rejecting the merge commit stops it too, with nothing to resolve.
     match conflicted_paths(git, worktree).await {
@@ -147,12 +147,15 @@ pub(super) async fn conflicted_paths(
     Ok(paths)
 }
 
-/// By the lock file's name, as git's sentence around it may be translated.
-pub(super) fn locked_or_refused(refusal: GitRefusal) -> RequestFailure {
+/// By the lock file's name, as git's sentence around it may be translated, or
+/// by the file itself, which git 2.39's merge does not name.
+pub(super) async fn locked_or_refused(refusal: GitRefusal, worktree: &Path) -> RequestFailure {
     if refusal.0.contains("index.lock") {
-        RequestFailure::IndexLocked(refusal.0)
-    } else {
-        git_failure(refusal)
+        return RequestFailure::IndexLocked(refusal.0);
+    }
+    match held_index_lock(worktree).await {
+        Some(lock) => RequestFailure::IndexLocked(format!("{}\n{}", refusal.0, lock.display())),
+        None => git_failure(refusal),
     }
 }
 
@@ -290,6 +293,32 @@ mod tests {
             assert_eq!(git_in(&behind.feature, &["rev-parse", "HEAD"]), before);
             assert_eq!(unfinished_update(&behind.feature).await, None);
         }
+    }
+
+    #[tokio::test]
+    async fn a_locked_index_git_does_not_name_is_found_by_its_file() {
+        let behind = idle();
+        let scratch = behind.top.with_file_name("older-git");
+        std::fs::create_dir(&scratch).unwrap();
+        let older = logging_git(
+            &scratch,
+            "[ \"$1\" = merge ] && { echo 'error: Unable to write index.' >&2; exit 128; }\n\
+             exec \"$GIT\" \"$@\"",
+        );
+        let update = update(&behind, UpdateMethod::Merge);
+        let unlocked = update_from_base(&older, &update).await;
+        assert!(
+            matches!(&unlocked, Err(RequestFailure::Git(_))),
+            "{unlocked:?}"
+        );
+        let record = record_directory_from_git_file(&behind.feature).unwrap();
+        let lock = record.join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+
+        let locked = update_from_base(&older, &update).await;
+
+        let words = format!("error: Unable to write index.\n{}", lock.display());
+        assert_eq!(locked, Err(RequestFailure::IndexLocked(words)));
     }
 
     #[tokio::test]
