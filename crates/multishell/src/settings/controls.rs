@@ -150,6 +150,18 @@ pub(crate) fn text_button(
         .child(label)
 }
 
+/// A button filled with the accent, the answer a question expects.
+pub(crate) fn prominent_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    text_button(id, label, false, true, colors)
+        .bg(colors.accent)
+        .border_color(colors.accent)
+        .text_color(gpui::white())
+}
+
 /// The small switch alone; a row's own label names it.
 pub(crate) fn switch(
     id: impl Into<ElementId>,

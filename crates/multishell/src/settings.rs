@@ -22,6 +22,8 @@ mod screen_reader_tests;
 #[cfg(test)]
 mod shared_settings_on_pages;
 pub(crate) mod shortcuts;
+#[cfg(test)]
+mod shortcuts_on_page;
 mod sidebar;
 mod trust_card;
 mod window;

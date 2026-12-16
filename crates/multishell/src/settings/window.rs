@@ -9,7 +9,9 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
-use multishell_core::model::settings::{KeyCombination, ShortcutCommand, ShortcutModifiers};
+use multishell_core::model::settings::{
+    KeyCombination, ShortcutCommand, ShortcutModifiers, ShortcutOverrides,
+};
 use multishell_core::store::WorkspaceStore;
 use multishell_daemon::agent_hooks::AgentHookFile;
 use uuid::Uuid;
@@ -32,6 +34,7 @@ use crate::components::context_menu::{
 use crate::components::screen_reader::read_text;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
+use crate::menus::shortcuts_in_force;
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::notifications::permission::read_permission_again;
 use crate::words::t;
@@ -84,6 +87,8 @@ pub(crate) struct SettingsView {
     /// Left behind by a drag let go off the rows; read only while one is under way.
     pub(super) action_drag: Option<ActionDrag>,
     pub(super) is_asking_to_restore: bool,
+    /// As the window was last drawn.
+    shortcuts: ShortcutOverrides,
     /// Each agent's hook file as the host last read it, empty until it answers.
     pub(super) agent_hook_files: Vec<AgentHookFile>,
     /// `None` until read off the main thread as the page opens.
@@ -103,7 +108,7 @@ impl SettingsView {
     ) -> SettingsView {
         let colors = SettingsColors::of(is_dark(window));
         let search = cx.new(|cx| {
-            TextField::new(colors.field_text(), window, cx)
+            TextField::new(colors.search_text(), window, cx)
                 .with_placeholder(t!("settings-search").into())
         });
         let typed = cx.subscribe(&search, |view, _, event: &TextFieldEvent, cx| {
@@ -118,7 +123,9 @@ impl SettingsView {
         });
         let recolored = cx.observe_window_appearance(window, |view, window, cx| {
             let colors = SettingsColors::of(is_dark(window));
-            for field in std::iter::once(&view.search).chain(view.fields.values()) {
+            view.search
+                .update(cx, |field, cx| field.set_colors(colors.search_text(), cx));
+            for field in view.fields.values() {
                 field.update(cx, |field, cx| field.set_colors(colors.field_text(), cx));
             }
             cx.notify();
@@ -132,6 +139,7 @@ impl SettingsView {
         let view = cx.entity().downgrade();
         let recorder = cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
             if window.window_handle().window_id() != this_window {
+                let _ = view.update(cx, SettingsView::end_taking_keys);
                 return;
             }
             let took = view
@@ -162,6 +170,7 @@ impl SettingsView {
             icon_palette: None,
             action_drag: None,
             is_asking_to_restore: false,
+            shortcuts: shortcuts_in_force(cx),
             agent_hook_files: Vec::new(),
             is_command_line_tool_installed: None,
             is_installing_command_line_tool: false,
@@ -210,11 +219,9 @@ impl SettingsView {
             self.location = location;
             self.fields.clear();
             self.field_subscriptions.clear();
-            self.recording = None;
-            self.recorded = None;
+            self.end_shortcuts_edit();
             self.recording_action = None;
             self.icon_palette = None;
-            self.is_asking_to_restore = false;
             self.open_menu = None;
             self.scroll.set_offset(gpui::Point::default());
             section_opened(&self.location, cx);
@@ -272,8 +279,7 @@ impl SettingsView {
         row: Uuid,
         cx: &mut Context<SettingsView>,
     ) {
-        self.recording = None;
-        self.recorded = None;
+        self.end_shortcuts_edit();
         self.recording_action = Some(ActionKeysRecording {
             project,
             row,
@@ -282,8 +288,33 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn is_recording(&self) -> bool {
-        self.recording.is_some() || self.recording_action.is_some()
+    /// A question about taken keys waits for its answer, so a click or a key
+    /// elsewhere passes it by.
+    fn is_taking_keys(&self) -> bool {
+        let is_asking = matches!(self.recorded, Some(RecordedKeys::Taken { .. }));
+        self.recording_action.is_some() || (self.recording.is_some() && !is_asking)
+    }
+
+    fn end_taking_keys(&mut self, cx: &mut Context<SettingsView>) {
+        if self.is_taking_keys() {
+            self.end_recording(cx);
+        }
+    }
+
+    /// A row's recording or question, or Restore Defaults asking.
+    pub(super) fn end_shortcuts_edit(&mut self) {
+        self.recording = None;
+        self.recorded = None;
+        self.is_asking_to_restore = false;
+    }
+
+    /// The command line changes keys too, under whatever the page is asking.
+    fn end_an_edit_of_changed_shortcuts(&mut self, cx: &App) {
+        let in_force = shortcuts_in_force(cx);
+        if self.shortcuts != in_force {
+            self.shortcuts = in_force;
+            self.end_shortcuts_edit();
+        }
     }
 
     /// A project removed here or in the sidebar leaves no page to show.
@@ -297,8 +328,7 @@ impl SettingsView {
     }
 
     pub(super) fn end_recording(&mut self, cx: &mut Context<SettingsView>) {
-        self.recording = None;
-        self.recorded = None;
+        self.end_shortcuts_edit();
         self.recording_action = None;
         cx.notify();
     }
@@ -683,6 +713,7 @@ impl Focusable for SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.leave_a_removed_project(cx);
+        self.end_an_edit_of_changed_shortcuts(cx);
         self.held_modifiers = held_modifiers(window.modifiers());
         let colors = SettingsColors::of(is_dark(window));
         window.set_window_title(&section_title(self.location.section));
@@ -695,13 +726,9 @@ impl Render for SettingsView {
             .track_focus(&self.focus_handle)
             // As the button comes up, not down: the row's hint going away moves
             // the rows below, and the click that ends it would miss its target.
-            .capture_any_mouse_up(cx.listener(|view, _, _, cx| {
-                if view.is_recording() {
-                    view.end_recording(cx);
-                }
-            }))
+            .capture_any_mouse_up(cx.listener(|view, _, _, cx| view.end_taking_keys(cx)))
             .on_modifiers_changed(cx.listener(|view, _, _, cx| {
-                if view.is_recording() {
+                if view.is_taking_keys() {
                     cx.notify();
                 }
             }))

@@ -190,7 +190,7 @@ pub(super) fn intercept(
         return false;
     };
     let Some(input) = recorder_input(keystroke) else {
-        return false;
+        return true;
     };
     let overrides = shortcuts_in_force(cx);
     view.recording_action = match answer(input, &overrides) {
