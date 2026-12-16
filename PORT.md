@@ -39,8 +39,9 @@ done. What is open:
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
-- **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
-  quick stats and the helper's `debug` commands are not.
+- **18. Debug tools**: the switch, the sampler, the log of runs and most of the
+  helper's `debug` commands are in. Debug Info, the quick stats and `debug info`
+  are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.
@@ -54,15 +55,13 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `steps-5-to-11`  | nothing uncommitted                                          |
-| `ci-page`        | nothing uncommitted                                          |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
-| `step-12`        | 18c, being merged; then 18d to 18f                           |
-| `parity`         | 22e's board and notifications, next                          |
+| `step-12`        | 18d, Debug Info, in progress; then 18e and 18f               |
+| `parity`         | 22e's stage pane, header and board, in progress              |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
 | `files-parity`   | paused, nothing uncommitted; next, 22e's file tabs           |
-| `step-2`         | paused with 22e's tabs, panes and header half made           |
+| `step-2`         | 22e's tabs, panes and header, in progress                    |
 | `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 

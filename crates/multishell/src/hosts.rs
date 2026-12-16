@@ -190,6 +190,15 @@ impl Hosts {
         }
     }
 
+    /// Every other machine connected now.
+    pub(crate) fn connected_remotes(cx: &App) -> Vec<(HostName, Client)> {
+        cx.try_global::<Hosts>()
+            .into_iter()
+            .flat_map(|hosts| hosts.remotes.keys())
+            .filter_map(|host| Some((host.clone(), Hosts::client(Some(host), cx)?)))
+            .collect()
+    }
+
     pub(crate) fn are_services_stood_in_for(cx: &App) -> bool {
         cx.try_global::<Hosts>()
             .is_some_and(|hosts| hosts.stand_in.is_set())

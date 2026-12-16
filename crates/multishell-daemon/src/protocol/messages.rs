@@ -462,6 +462,8 @@ pub(crate) enum RequestBody {
     FindShells,
     /// For the app's debug tools, which ask once a second while they are on.
     ReadDebugCounts,
+    /// The tools went off, so what `ReadDebugCounts` started recording stops.
+    EndDebugCounts,
     /// Answers for `gh` and `circleci` on this connection until the next one or
     /// its end, `None` handing back to the tools; answered once the projects in
     /// view are read again and their events sent.

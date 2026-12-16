@@ -16,6 +16,7 @@ use crate::drops_directory::answer_write_note;
 use crate::file_requests;
 use crate::git_watch::GitWatchHandle;
 use crate::helper_socket::SocketFailure;
+use crate::process_log::log_error;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
     RequestId, RequestMessage, read_frame, write_frame,
@@ -23,6 +24,7 @@ use crate::protocol::{
 use crate::services::ServiceStandIn;
 use crate::sessions::SessionCommand;
 use crate::tool_requests;
+use crate::work_recording::Recording;
 use crate::worktree_requests;
 pub(crate) use stall_limit::StallLimited;
 
@@ -71,7 +73,7 @@ pub async fn start_in_process(setup: DaemonSetup) -> Result<InProcessDaemon, Cli
     let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
     tokio::spawn(async move {
         if let Err(error) = serve(daemon_end, daemon).await {
-            eprintln!("multishell: the in-process daemon's connection ended: {error}");
+            log_error("serving the app from this process", &error);
         }
     });
     Ok(InProcessDaemon {
@@ -98,7 +100,7 @@ where
         while let Some(frame) = queued.recv().await {
             match write_frame(&mut writer, &frame).await {
                 Err(FrameError::Unencodable(error)) => {
-                    eprintln!("multishell: a frame for the app would not encode: {error}");
+                    log_error("encoding a frame for the app", &error);
                     if let Some(failure) = failure_in_place_of(&frame, &error) {
                         write_frame(&mut writer, &failure).await?;
                     }
@@ -134,28 +136,26 @@ fn failure_in_place_of(frame: &Frame, error: &serde_json::Error) -> Option<Frame
     }))
 }
 
+/// Dropped as the connection ends, which ends the watch and the recording, and
+/// clears the stand-in as the app is launched again.
+#[derive(Default)]
+struct OwnedByConnection {
+    git_watch: Option<GitWatchHandle>,
+    stand_in: Option<Arc<ServiceStandIn>>,
+    debug_recording: Option<Recording>,
+}
+
 async fn answer_frames(
     reader: &mut (impl AsyncRead + Unpin),
     daemon: &Daemon,
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
 ) -> Result<(), ConnectionError> {
-    // Dropped as the connection ends, which ends the watch.
-    let mut git_watch = None;
-    // Gone with the connection too, so a relaunch of the app clears it.
-    let mut stand_in = None;
+    let mut own = OwnedByConnection::default();
     while let Some(frame) = read_frame(reader).await? {
         match frame {
             Frame::Request(request) => {
-                answer(
-                    request,
-                    daemon,
-                    connection,
-                    outgoing,
-                    &mut git_watch,
-                    &mut stand_in,
-                )
-                .await;
+                answer(request, daemon, connection, outgoing, &mut own).await;
             }
             Frame::Input { session, bytes } => {
                 let _closed_meanwhile = daemon.sessions.send(session, SessionCommand::Input(bytes));
@@ -175,8 +175,7 @@ async fn answer(
     daemon: &Daemon,
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
-    git_watch: &mut Option<GitWatchHandle>,
-    stand_in: &mut Option<Arc<ServiceStandIn>>,
+    own: &mut OwnedByConnection,
 ) {
     let body = request.body;
     let sessions = &daemon.sessions;
@@ -266,18 +265,18 @@ async fn answer(
             sessions
                 .watch_worktrees(connection, outgoing.clone(), &order)
                 .await;
-            git_watch
+            own.git_watch
                 .get_or_insert_with(|| {
                     GitWatchHandle::start(
                         outgoing.clone(),
-                        daemon.service_watch_setup(stand_in.clone()),
+                        daemon.service_watch_setup(own.stand_in.clone()),
                         daemon.debug_counters.clone(),
                     )
                 })
                 .order(order);
             Ok(ReplyBody::Done)
         }
-        RequestBody::ReadStatus { worktree } => match git_watch {
+        RequestBody::ReadStatus { worktree } => match &own.git_watch {
             Some(watch) => {
                 let reading = watch.read_status(worktree);
                 let outgoing = outgoing.clone();
@@ -293,7 +292,7 @@ async fn answer(
             }
             None => Ok(ReplyBody::Status(None)),
         },
-        RequestBody::ReadBranches { project } => match git_watch {
+        RequestBody::ReadBranches { project } => match &own.git_watch {
             Some(watch) => {
                 let reading = watch.read_branches(project);
                 let outgoing = outgoing.clone();
@@ -310,10 +309,11 @@ async fn answer(
             None => Ok(ReplyBody::Done),
         },
         RequestBody::StandInServices(asked) => {
-            *stand_in = asked.map(|it| Arc::new(*it));
-            let reading = git_watch
+            own.stand_in = asked.map(|it| Arc::new(*it));
+            let reading = own
+                .git_watch
                 .as_ref()
-                .map(|it| it.stand_in_services(stand_in.clone()));
+                .map(|it| it.stand_in_services(own.stand_in.clone()));
             let answering = async move {
                 if let Some(reading) = reading {
                     let _watch_ended = reading.await;
@@ -326,10 +326,18 @@ async fn answer(
         RequestBody::ReadDebugCounts => {
             let sessions = sessions.clone();
             let counters = daemon.debug_counters.clone();
+            let work = own
+                .debug_recording
+                .get_or_insert_with(Recording::start)
+                .take();
             let answering =
-                async move { Ok(ReplyBody::DebugCounts(counters.read(&sessions).await)) };
+                async move { Ok(ReplyBody::DebugCounts(counters.read(&sessions, work).await)) };
             reply_once_answered(request.id, answering, outgoing);
             return;
+        }
+        RequestBody::EndDebugCounts => {
+            own.debug_recording = None;
+            Ok(ReplyBody::Done)
         }
         RequestBody::WriteNote { name, text } => {
             let drops = daemon.drops_directory.clone();
@@ -379,7 +387,7 @@ async fn answer(
         | RequestBody::IsFileGone { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
-            let note_fetch = match (&later, git_watch) {
+            let note_fetch = match (&later, &own.git_watch) {
                 (RequestBody::Fetch { project }, Some(watch)) => {
                     Some(watch.fetch_noter(project.clone()))
                 }
@@ -394,7 +402,7 @@ async fn answer(
                 request.id,
                 &later,
                 daemon,
-                stand_in.as_ref(),
+                own.stand_in.as_ref(),
                 outgoing,
                 once_done,
             );

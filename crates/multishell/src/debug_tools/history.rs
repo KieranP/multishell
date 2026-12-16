@@ -1,12 +1,14 @@
 //! One second's figures, and the last quarter of an hour of them.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
+use multishell_daemon::WorkTally;
 use multishell_daemon::resource_usage::MemoryPressure;
 
 use super::activity_meter::ActivityCounts;
 use super::frame_watch::FrameRate;
+use super::run_log::RunTally;
 use super::thread_cpu::ThreadCpu;
 
 /// Fifteen minutes, the longest a load average is taken over.
@@ -40,6 +42,17 @@ pub(crate) struct DebugSample {
     pub(crate) memory_pressure: Option<MemoryPressure>,
     /// Folders the file watcher reported changed.
     pub(crate) file_event_count: Option<u64>,
+    /// git, `gh` and `circleci` runs, on every host.
+    pub(crate) runs_started: u64,
+    /// Still going, which a git hung on a dead mount stays.
+    pub(crate) runs_under_way: u64,
+    /// Those that ended, by command.
+    pub(crate) runs: HashMap<String, RunTally>,
+    /// Each report a shell or a hook sent, as its host's daemon handled it.
+    pub(crate) state_reports: WorkTally,
+    pub(crate) state_saves: WorkTally,
+    /// What `multishell debug mark` named, oldest first.
+    pub(crate) marks: Vec<String>,
 }
 
 /// Oldest first.
@@ -101,6 +114,12 @@ pub(crate) mod tests {
             open_file_count: None,
             memory_pressure: None,
             file_event_count: None,
+            runs_started: 0,
+            runs_under_way: 0,
+            runs: HashMap::new(),
+            state_reports: WorkTally::default(),
+            state_saves: WorkTally::default(),
+            marks: Vec::new(),
         }
     }
 

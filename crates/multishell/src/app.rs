@@ -43,6 +43,8 @@ use crate::workspace::{Workspace, show_alerts_before_window};
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
+pub(crate) use multishell_daemon::log_error;
+
 pub(crate) const APP_NAME: &str = "Multishell";
 /// The window's app id on Linux, which names the desktop entry make-app.sh writes.
 pub(crate) const APP_ID: &str = match option_env!("MULTISHELL_LINUX_APP_ID") {
@@ -331,10 +333,6 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         Err(error) => log_error("opening the window", &error),
     })
     .detach();
-}
-
-pub(crate) fn log_error(doing: &str, error: &dyn std::fmt::Display) {
-    eprintln!("multishell: {doing}: {error}");
 }
 
 #[cfg(test)]

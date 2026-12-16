@@ -20,10 +20,16 @@ where sluggishness comes from, in every build. Newest at the bottom.
 - **A timer the system fires late is not a stall.** macOS holds back the timers
   of an app out of sight, so the wait is counted from when the timer fired on a
   background thread, not from when it was due.
-- **Every git, `gh` and `circleci` run is timed into one log**, named with its
-  program so the CLI Activity table says which tool ran. The log keeps nothing
-  while off, so nothing grows undrained. A run still going is shown: a git hung
+- **Every git, `gh` and `circleci` run is timed on the host that ran it**, by
+  that host's daemon, where every program without a terminal starts. It is named
+  with its program, so the CLI Activity table says which tool ran, and told to
+  the app in the next second's answer. A daemon records from an app's first ask
+  until the tools go off or the app goes. A run still going is shown: a git hung
   on a dead mount stays running.
+- **A run is named without its values**: git by its subcommand and flags, the
+  others by their first two words, so two branches' reads count as one command.
+- **A slow host holds up no sample.** Each is asked again only once it has
+  answered, and what it tells goes in the next sample.
 - **Memory and CPU are `proc_pid_rusage`'s** on macOS: the footprint Activity
   Monitor's Memory column shows, and CPU time in mach ticks, not the nanoseconds
   the header says. A tick on Apple silicon is 125/3 ns, so read as nanoseconds
@@ -60,18 +66,20 @@ where sluggishness comes from, in every build. Newest at the bottom.
   the other two, so a thread that came and went between readings lands there.
   Linux keeps 15 bytes of a thread's name, so the match allows for a cut one.
 - **State Reports, not Worker Reports**: every report on the socket counts,
-  shell prompts and agent hooks as well as workers, each handled on the main
-  thread.
+  shell prompts and agent hooks as well as workers. Each is timed where its
+  host's daemon settles the state, the window hearing only what changed.
 - **The quick stats read the model in their own body**, so the sample landing
   each second redraws three cells, not the sidebar.
 - **Pause holds the panel, not the sampling**, so a slow second can be read
   while the sidebar keeps counting, and resuming shows the seconds paused over.
 - **A git run's memory and CPU are read as it exits**, while it is a zombie and
-  before Subprocess reaps it: most runs finish between two samples, and no scan
-  ever sees them. It is git's own lifetime peak footprint and CPU time, its
-  children left out, and read only while the log records, so no other run pays
-  the syscall. The CPU counts in the sample it ended in, less what a scan
-  already counted.
+  before tokio reaps it: most runs finish between two samples, and no scan ever
+  sees them. It is git's own lifetime peak footprint and CPU time, its children
+  left out, and read only while something records, so no other run pays the
+  syscalls. The CPU counts in the sample it ended in, less what a scan already
+  counted, and only for this machine's runs. Linux drops a program's memory
+  figures as it exits, and telling its parent takes `wait4`, which has no safe
+  binding, so there a run has no peak.
 - **A sample begun before a stop lands nowhere.** Turning the tools off drops
   the task that is taking it, so off, or off and on, never lets the last run's
   numbers into the next.
@@ -117,11 +125,15 @@ where sluggishness comes from, in every build. Newest at the bottom.
   covered**, as a slot weighs its rates, so a held sample counts for the seconds
   it held.
 - **Git runs are also kept one by one, the newest 1,000**, each with the sample
-  it ended in: the tallies add runs up per command and lose which one was slow.
-  A burst of status reads is hundreds.
-- **A mark goes into the next sample and into Instruments' Points of Interest.**
-  The signpost is sent with the tools off too, so a trace taken without the
-  display link's wake-ups still shows where the action fell.
+  it ended in and its host: the tallies add runs up per command and lose which
+  one was slow. A burst of status reads is hundreds.
+- **A mark goes into the next sample alone.** The Swift app sent Instruments a
+  signpost as well, which has no safe binding. With the tools off a mark goes
+  nowhere, and the answer's sample is null.
+- **The app keeps the newest 1,000 lines it logged**, its own daemon's among
+  them, for `debug log`. They go to standard error too, which no one reads of an
+  app opened from the desktop, and neither system's log tool is asked, so both
+  answer alike. Another host's daemon logs on its own host.
 - **The banners posted are logged whether the tools are on or not**, the newest
   50, since the notification centre says nothing of a banner once shown. Only
   the newest about a pane or worktree can still be up, the centre having
@@ -165,8 +177,9 @@ where sluggishness comes from, in every build. Newest at the bottom.
   read from the last ten seconds' stalls in `/proc/pressure/memory`: a warning
   once some task waited 7% of them, critical once every task waited 10%.
 - **A save is timed from the encode to the write**, the hop back to the main
-  actor left out. File events are counted, not timed: what they start awaits
-  git, which CLI Activity times.
+  thread left out. A save a later one overtook wrote nothing and is not counted.
+  File events are counted, not timed: what they start awaits git, which CLI
+  Activity times.
 - **Wakeups are the interrupt count, package idle drawn inside it.** XNU adds a
   package idle wakeup only where it has just added an interrupt one, so the two
   summed counted those twice.

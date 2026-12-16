@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::agent_hooks::process_arguments;
 
 #[cfg(target_os = "linux")]
@@ -96,6 +98,20 @@ pub struct ResourceReading {
     pub trees: Vec<ProcessTree>,
     /// When the CPU times were read, which a slow read after them leaves alone.
     pub cpu_read_at: Instant,
+}
+
+/// What a program used over its whole life, the ones it ran left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitUsage {
+    pub pid: i32,
+    pub cpu_time: Duration,
+    /// `None` on Linux, which drops it as the program exits.
+    pub peak_footprint: Option<u64>,
+}
+
+/// Of a child that has exited and is not reaped yet.
+pub(crate) fn exit_usage(pid: i32) -> Option<ExitUsage> {
+    sys::exit_usage(pid)
 }
 
 /// Takes milliseconds, so off the main thread.

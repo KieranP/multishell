@@ -28,6 +28,8 @@ mod login_environment;
 mod open_file_limit;
 mod printable_text;
 mod process;
+mod process_log;
+mod program_command_name;
 mod program_images;
 mod protocol;
 mod pty;
@@ -42,6 +44,7 @@ mod shell_integration;
 mod state_paths;
 mod tool_requests;
 mod window_requests;
+mod work_recording;
 mod worktree_requests;
 pub mod worktrees;
 
@@ -73,6 +76,7 @@ pub use git_watch::{
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
 pub use printable_text::printable;
+pub use process_log::{LoggedLine, lines_logged_since, log_error};
 pub use program_images::accept_program_pngs;
 pub use protocol::{
     ActionRun, ClipboardRequest, DEFAULT_IMAGE_STORAGE_LIMIT, FrameError, HandshakeError,
@@ -99,3 +103,4 @@ pub use services::{
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;
+pub use work_recording::{ProgramRun, RecordedWork, WorkTally};

@@ -6,6 +6,7 @@ mod board;
 mod ci;
 mod config;
 mod debug;
+mod debug_log;
 mod files;
 mod panes;
 mod pr;

@@ -3,7 +3,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{FootprintParts, MemoryPressure, ProcessActivity, ProcessUsage, ThreadUsage};
+use super::{
+    ExitUsage, FootprintParts, MemoryPressure, ProcessActivity, ProcessUsage, ThreadUsage,
+};
 
 const BYTES_PER_KIBIBYTE: u64 = 1024;
 /// Shares of the last ten seconds lost waiting on memory: by some task, which
@@ -79,6 +81,14 @@ impl ProcessTable {
             cpu_time: stat.cpu_time,
         })
     }
+}
+
+pub(super) fn exit_usage(pid: i32) -> Option<ExitUsage> {
+    Some(ExitUsage {
+        pid,
+        cpu_time: ProcessStat::read(format!("/proc/{pid}/stat"))?.cpu_time,
+        peak_footprint: None,
+    })
 }
 
 fn numbered_entries(folder: &Path) -> Vec<i32> {

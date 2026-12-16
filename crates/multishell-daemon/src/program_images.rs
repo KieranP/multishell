@@ -3,6 +3,8 @@
 use libghostty_vt::alloc::Allocator;
 use libghostty_vt::sys::{DecodePng, DecodedImage, PNG_DECODER, RustPngDecoder};
 
+use crate::process_log::log_error;
+
 /// Kitty's own limit, which libghostty applies only once a PNG is decoded.
 const LONGEST_SIDE: u32 = 10_000;
 
@@ -10,7 +12,7 @@ const LONGEST_SIDE: u32 = 10_000;
 /// without it every terminal refuses PNGs.
 pub fn accept_program_pngs() {
     if let Err(error) = PNG_DECODER.install(&BoundedPngDecoder) {
-        eprintln!("multishell: terminals will show no PNG images: {error}");
+        log_error("setting terminals up to show PNG images", &error);
     }
 }
 

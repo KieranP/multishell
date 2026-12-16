@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
+use crate::process_log::log_error;
 pub(crate) use action_tab::{ActionTab, action_then_shell};
 use ghostty_files::{
     GHOSTTY_TERM, RESOURCE_FILES, RESOURCES_FOLDER, TERMINFO_FILES, TERMINFO_FOLDER,
@@ -84,7 +85,7 @@ impl IntegrationFiles {
             write_where_different(path, text)?;
         }
         if let Err(error) = remove_all_but(&files, root.path()) {
-            eprintln!("multishell: removing an older build's shell integration: {error}");
+            log_error("removing an older build's shell integration", &error);
         }
         Ok(IntegrationFiles {
             root,

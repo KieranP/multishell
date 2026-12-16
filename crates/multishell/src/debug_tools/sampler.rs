@@ -7,16 +7,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{App, AppContext, AsyncApp, Global, Task};
+use multishell_core::model::project::HostName;
 use multishell_core::shared::id::SessionId as PaneId;
 use multishell_daemon::resource_usage::{
     FootprintParts, ProcessTree, ProcessUsage, ResourceReading, read_own_resources,
 };
-use multishell_daemon::{DebugCounts, SessionId, SessionUsage};
+use multishell_daemon::{Client, DebugCounts, SessionId, SessionUsage};
 
 use super::activity_meter::ActivityMeter;
+use super::are_debug_tools_on;
 use super::cpu_meter::CpuMeter;
 use super::frame_watch::{FrameWatch, time_main_thread};
 use super::history::{DebugHistory, DebugSample};
+use super::pending_work::PendingWork;
+use super::run_log::{LoggedRun, RunLog, tallies_by_command};
 use super::thread_cpu::ThreadCpuMeter;
 use crate::hosts::Hosts;
 use crate::window_requests::MainWindow;
@@ -27,6 +31,7 @@ type ReadResources = Arc<dyn Fn() -> ResourceReading + Send + Sync>;
 
 pub(super) struct DebugSampler {
     history: DebugHistory,
+    runs: RunLog,
     last_look: PaneUsage,
     /// Dropping it stops the sampling, a look under way included.
     run: Option<SamplingRun>,
@@ -35,6 +40,9 @@ pub(super) struct DebugSampler {
 
 struct SamplingRun {
     meters: Meters,
+    pending: PendingWork,
+    /// Each away daemon's answer, which a slow link holds up past a sample.
+    remote_reads: HashMap<HostName, Task<()>>,
     _samples: Task<()>,
     _main_thread_times: Task<()>,
 }
@@ -83,6 +91,7 @@ impl Default for DebugSampler {
     fn default() -> DebugSampler {
         DebugSampler {
             history: DebugHistory::default(),
+            runs: RunLog::default(),
             last_look: PaneUsage::default(),
             run: None,
             read_resources: Arc::new(read_own_resources),
@@ -103,13 +112,49 @@ impl DebugSampler {
         &self.last_look
     }
 
-    fn append(&mut self, look: Look) {
+    fn append(&mut self, mut look: Look) {
         let Some(run) = &mut self.run else {
             return;
         };
-        let sample = run.meters.measure(&look, self.history.next_sequence());
-        self.history.append(sample);
+        if let Some(counts) = &mut look.counts {
+            run.pending.add(None, std::mem::take(&mut counts.work));
+        }
+        let work = run.pending.take();
+        let sequence = self.history.next_sequence();
+        self.history
+            .append(run.meters.measure(&look, &work, sequence));
+        for (host, run) in work.finished_runs {
+            self.runs.append(LoggedRun {
+                sample: sequence,
+                host,
+                run,
+            });
+        }
         self.last_look = pane_usage(look);
+    }
+}
+
+/// The newest `count` runs, oldest first.
+pub(crate) fn newest_runs(count: usize, cx: &App) -> impl Iterator<Item = &LoggedRun> {
+    cx.try_global::<DebugSampler>()
+        .into_iter()
+        .flat_map(move |sampler| sampler.runs.newest(count))
+}
+
+/// The number of the sample `name` will be in, `None` while the tools are off.
+pub(crate) fn mark_next_sample(name: String, cx: &mut App) -> Option<usize> {
+    let sampler = cx.default_global::<DebugSampler>();
+    sampler.run.as_mut()?.pending.marks.push(name);
+    Some(sampler.history.next_sequence())
+}
+
+/// A state file written, from its encoding to its last byte.
+pub(crate) fn note_state_save(duration: Duration, bytes_written: usize, cx: &mut App) {
+    if !are_debug_tools_on(cx) {
+        return;
+    }
+    if let Some(run) = &mut cx.default_global::<DebugSampler>().run {
+        run.pending.state_saves.add(duration, bytes_written as u64);
     }
 }
 
@@ -139,20 +184,62 @@ pub(super) fn start(cx: &mut App) {
     });
     cx.default_global::<DebugSampler>().run = Some(SamplingRun {
         meters: Meters::from_now(frames),
+        pending: PendingWork::default(),
+        remote_reads: HashMap::new(),
         _samples: samples,
         _main_thread_times: main_thread_times,
     });
 }
 
 pub(super) fn stop_and_clear(cx: &mut App) {
+    let remotes = Hosts::connected_remotes(cx);
+    for client in remotes
+        .into_iter()
+        .map(|(_, client)| client)
+        .chain(Hosts::client(None, cx))
+    {
+        client.end_debug_counts();
+    }
     let sampler = cx.default_global::<DebugSampler>();
     sampler.run = None;
     sampler.history.clear();
+    sampler.runs = RunLog::default();
     sampler.last_look = PaneUsage::default();
+}
+
+/// One ask at a time of each, what it tells going in whichever sample is next.
+fn ask_remotes(cx: &mut App) {
+    let remotes: HashMap<HostName, Client> = Hosts::connected_remotes(cx).into_iter().collect();
+    let Some(run) = &mut cx.default_global::<DebugSampler>().run else {
+        return;
+    };
+    run.pending.keep_hosts(|host| remotes.contains_key(host));
+    run.remote_reads
+        .retain(|host, read| remotes.contains_key(host) && !read.is_ready());
+    let asked: Vec<(HostName, Client)> = remotes
+        .into_iter()
+        .filter(|(host, _)| !run.remote_reads.contains_key(host))
+        .collect();
+    for (host, client) in asked {
+        let counts = client.read_debug_counts();
+        let hearing = host.clone();
+        let read = cx.spawn(async move |cx| {
+            let Ok(counts) = counts.await else { return };
+            cx.update_global(|sampler: &mut DebugSampler, _| {
+                if let Some(run) = &mut sampler.run {
+                    run.pending.add(Some(&hearing), counts.work);
+                }
+            });
+        });
+        if let Some(run) = &mut cx.default_global::<DebugSampler>().run {
+            run.remote_reads.insert(host, read);
+        }
+    }
 }
 
 async fn look(cx: &mut AsyncApp) -> Look {
     let (panes, client, read_resources) = cx.update(|cx| {
+        ask_remotes(cx);
         let read_resources = cx.default_global::<DebugSampler>().read_resources.clone();
         (live_panes(cx), Hosts::client(None, cx), read_resources)
     });
@@ -187,17 +274,24 @@ impl Meters {
     }
 
     fn start_from(&mut self, look: &Look) {
-        self.measure(look, 0);
+        self.measure(look, &PendingWork::default(), 0);
     }
 
-    fn measure(&mut self, look: &Look, sequence: usize) -> DebugSample {
+    fn measure(&mut self, look: &Look, work: &PendingWork, sequence: usize) -> DebugSample {
         let resources = &look.resources;
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(self.last_sample_at);
         self.last_sample_at = now;
         let children = || resources.trees.iter().flat_map(|tree| &tree.processes);
-        let percents = self.cpu.take_reading(
+        // Another host's runs are no children of this process.
+        let exited = work
+            .finished_runs
+            .iter()
+            .filter(|(host, _)| host.is_none())
+            .filter_map(|(_, run)| run.exit_usage.as_ref());
+        let cpu = self.cpu.take_reading(
             resources.own.iter().chain(children()),
+            exited,
             resources.cpu_read_at,
         );
         let file_events = look.counts.as_ref().map(|counts| counts.file_events);
@@ -213,10 +307,11 @@ impl Meters {
             app_cpu_percent: resources
                 .own
                 .as_ref()
-                .and_then(|own| percents.get(&own.pid).copied()),
-            children_cpu_percent: children()
-                .filter_map(|child| percents.get(&child.pid))
-                .sum(),
+                .and_then(|own| cpu.by_pid.get(&own.pid).copied()),
+            children_cpu_percent: cpu.exited
+                + children()
+                    .filter_map(|child| cpu.by_pid.get(&child.pid))
+                    .sum::<f64>(),
             thread_cpu: self
                 .threads
                 .take_reading(&resources.threads, resources.cpu_read_at),
@@ -232,6 +327,12 @@ impl Meters {
             file_event_count: file_events
                 .zip(events_before)
                 .map(|(now, before)| now.saturating_sub(before)),
+            runs_started: work.runs_started,
+            runs_under_way: work.runs_under_way(),
+            runs: tallies_by_command(work.finished_runs.iter().map(|(_, run)| run)),
+            state_reports: work.state_reports,
+            state_saves: work.state_saves,
+            marks: work.marks.clone(),
         }
     }
 }
@@ -296,10 +397,12 @@ pub(super) mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use gpui::TestAppContext;
+    use multishell_daemon::RecordedWork;
     use multishell_daemon::resource_usage::ProcessActivity;
 
+    use super::super::run_log::tests::run as run_of;
     use super::*;
-    use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
+    use crate::debug_tools::set_debug_tools_on;
 
     const OWN_PID: i32 = 100;
 
@@ -406,6 +509,50 @@ pub(super) mod tests {
         assert!(cx.update(|cx| are_debug_tools_on(cx)));
     }
 
+    #[gpui::test]
+    fn marks_saves_and_runs_go_in_the_next_sample_alone_and_none_while_off(
+        cx: &mut TestAppContext,
+    ) {
+        read_by_a_fake(cx);
+        let save = |cx: &mut App| note_state_save(Duration::from_millis(4), 900, cx);
+        cx.update(|cx| {
+            save(cx);
+            assert_eq!(mark_next_sample("early".to_owned(), cx), None);
+            set_debug_tools_on(true, cx);
+        });
+        cx.run_until_parked();
+
+        cx.update(|cx| {
+            save(cx);
+            assert_eq!(mark_next_sample("click".to_owned(), cx), Some(0));
+            let run = cx.global_mut::<DebugSampler>().run.as_mut().unwrap();
+            let work = RecordedWork {
+                runs_started: 1,
+                finished_runs: vec![run_of("git fetch", 30, Some(70))],
+                ..RecordedWork::default()
+            };
+            run.pending.add(Some(&"build-box".to_owned()), work);
+        });
+        pass_seconds(2, cx);
+
+        cx.update(|cx| {
+            let samples: Vec<&DebugSample> = newest_samples(5, cx).collect();
+            assert_eq!(samples[0].marks, ["click"]);
+            assert_eq!(samples[0].state_saves.count, 1);
+            assert_eq!(samples[0].state_saves.bytes_written, 900);
+            assert_eq!(samples[0].runs["git fetch"].peak_memory, Some(70));
+            assert!(samples[0].children_cpu_percent.abs() < f64::EPSILON);
+            assert!(samples[1].marks.is_empty() && samples[1].runs.is_empty());
+            assert_eq!(samples[1].state_saves.count, 0);
+            let logged: Vec<&LoggedRun> = newest_runs(5, cx).collect();
+            assert_eq!(logged.len(), 1);
+            assert_eq!(logged[0].sample, 0);
+            assert_eq!(logged[0].host.as_deref(), Some("build-box"));
+            set_debug_tools_on(false, cx);
+            assert_eq!(newest_runs(5, cx).count(), 0);
+        });
+    }
+
     #[test]
     fn the_first_sample_after_the_first_look_has_figures_and_a_missing_one_stays_missing() {
         let look = |cpu_time, at, file_events| {
@@ -416,8 +563,8 @@ pub(super) mod tests {
                 resources,
                 panes: Vec::new(),
                 counts: Some(DebugCounts {
-                    sessions: Vec::new(),
                     file_events,
+                    ..DebugCounts::default()
                 }),
             }
         };
@@ -426,7 +573,11 @@ pub(super) mod tests {
         meters.start_from(&look(Duration::from_secs(40), start, 900));
 
         let second = start + Duration::from_secs(1);
-        let sample = meters.measure(&look(Duration::from_millis(40_100), second, 905), 0);
+        let sample = meters.measure(
+            &look(Duration::from_millis(40_100), second, 905),
+            &PendingWork::default(),
+            0,
+        );
 
         assert_eq!(sample.app_cpu_percent, Some(10.0));
         assert_eq!(sample.file_event_count, Some(5));
@@ -460,7 +611,7 @@ pub(super) mod tests {
             ],
             counts: Some(DebugCounts {
                 sessions: vec![usage(ids[0], 1), usage(ids[1], 2)],
-                file_events: 0,
+                ..DebugCounts::default()
             }),
         });
 

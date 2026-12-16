@@ -57,12 +57,12 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui show`
 `pull-request` and `ci`, `ui menu`, `ui switcher`, `ui dismiss`, `files` `list`,
 `filter`, `expand`, `collapse` and `search`, `review` `list`, `add`, `send` and
-`clear`, `pr send`, `ci send`, `debug tools`, `debug samples` with `--last`
-alone, `debug memory`, `debug report`, `debug notifications` and `debug
-services`, and the hooks' `agent-hook`, `install-agent-hooks` and
-`remove-agent-hooks`. `debug git`, `info`, `log` and `mark`, and the other
-options of `debug samples`, exit 2 with "X is not in this build of Multishell
-yet", a usage error, so a script sees the same code as for a typo.
+`clear`, `pr send`, `ci send`, `debug` `tools`, `samples` with `--last` alone,
+`memory`, `git`, `mark`, `log` without `--follow`, `report`, `notifications` and
+`services`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. `debug info`, `debug log --follow` and the other options
+of `debug samples` exit 2 with "X is not in this build of Multishell yet", a
+usage error, so a script sees the same code as for a typo.
 
 ## Differences from Swift, and why
 

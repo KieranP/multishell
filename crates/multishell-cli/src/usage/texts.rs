@@ -59,6 +59,19 @@ usage: multishell debug memory
     Print what holds the app's memory as JSON, in bytes: the app in
     parts, each tab with a live shell, and what else the app started.
     Needs the debug tools on.
+usage: multishell debug git [--last N]
+    Print the newest N git, gh and circleci runs, 20 by default, one by
+    one: command, directory, milliseconds, peak memory, the host where it
+    was not this machine, and the sample each ended in. Needs the debug
+    tools on.
+usage: multishell debug mark NAME
+    Put NAME into the next sample's marks, to line an action up with the
+    readings around it, and print that sample's number. With the debug
+    tools off it goes nowhere, its sample null.
+usage: multishell debug log [--since SPAN] [--plain]
+    Print what the running app logged in the last SPAN, such as 30s, 5m,
+    2h or 1d, 5m by default: one JSON object a line, or with --plain the
+    time and the text. It keeps the newest 1,000 lines.
 usage: multishell debug notifications
     Print the Dock badge and the banners posted this run, oldest first,
     each with the pane it is about and whether it is still up.

@@ -30,6 +30,7 @@ use crate::pty;
 use crate::shell_integration::{
     ActionTab, IntegrationFiles, ShellStart, action_then_shell, command_then_shell, shell_start,
 };
+use crate::work_recording::timing_state_report;
 
 /// One read of the pty; larger than a burst's chunk, small enough to stream.
 const READ_CHUNK: usize = 64 * 1024;
@@ -336,9 +337,9 @@ impl Session {
             // a report for a pane whose shell had gone.
             SessionCommand::Report(report) => {
                 if self.exit.is_none() {
-                    self.change_state(|keeper, now| {
+                    timing_state_report(self.change_state(|keeper, now| {
                         keeper.take_report(&report, now, |pid| !process::is_taken(pid))
-                    })
+                    }))
                     .await;
                 }
             }
