@@ -7,6 +7,7 @@ use gpui::{
     Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, Pixels,
     UTF16Selection, Window, point, px, size,
 };
+use libghostty_vt::key::OptionAsAlt;
 use libghostty_vt::terminal::ScrollViewport;
 
 use super::{TerminalPane, log_failure};
@@ -38,12 +39,9 @@ impl TerminalPane {
         let Some(input) = key_input(&event.keystroke) else {
             return;
         };
-        if let Some(binding) = self.settings.keybinds.binding_for_key(&input).cloned() {
-            let performed = self.run_keybind(binding.action.clone(), cx);
-            if !binding.lets_key_through(performed) {
-                cx.stop_propagation();
-                return;
-            }
+        if self.run_bound_key(&input, cx) {
+            cx.stop_propagation();
+            return;
         }
         let is_alt_meta = is_alt_meta(self.settings.option_as_alt);
         if is_left_to_input_handler(&input, is_alt_meta, event.is_held) {
@@ -51,7 +49,16 @@ impl TerminalPane {
             return;
         }
         cx.stop_propagation();
-        self.type_key(&input, cx);
+        self.type_key(&input, self.settings.option_as_alt, cx);
+    }
+
+    /// Whether a keybind took the key, leaving nothing to type.
+    pub(super) fn run_bound_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) -> bool {
+        let Some(binding) = self.settings.keybinds.binding_for_key(input).cloned() else {
+            return false;
+        };
+        let performed = self.run_keybind(binding.action.clone(), cx);
+        !binding.lets_key_through(performed)
     }
 
     /// A key whose text never came back leaves nothing for a later commit
@@ -60,11 +67,16 @@ impl TerminalPane {
         self.keyboard.let_through = None;
     }
 
-    fn type_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) {
+    pub(super) fn type_key(
+        &mut self,
+        input: &KeyInput,
+        option_as_alt: OptionAsAlt,
+        cx: &mut Context<Self>,
+    ) {
         let Some(screen) = &mut self.screen else {
             return;
         };
-        let bytes = match screen.encode_key(input) {
+        let bytes = match screen.encode_key(input, option_as_alt) {
             Ok(bytes) => bytes,
             Err(error) => return log_error("encoding a key", &error),
         };
@@ -86,7 +98,8 @@ impl TerminalPane {
         if text.is_empty() {
             return;
         }
-        self.type_key(&committed_key(let_through, text), cx);
+        let key = committed_key(let_through, text);
+        self.type_key(&key, self.settings.option_as_alt, cx);
     }
 
     /// Whether the action could act, which decides where a `performable:`

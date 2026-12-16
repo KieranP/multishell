@@ -102,8 +102,8 @@ The command line's requests on the reports' socket. Newest at the bottom.
   renderer lock on the main thread, so a full read each look holds the window
   that long four times a second. Cost: a match that scrolls past a whole screen
   between two looks is missed, as it is for a wait without the flag.
-- **A pane is read as the engine holds it, not as drawn**, through libghostty's
-  own text read, so a pane out of view reads as well as one on screen. The
+- **A pane is read as the engine holds it, not as drawn**, with its soft wraps
+  joined, so a pane out of view reads as well as one on screen. The
   screen read is the live one, not the viewport, so a pane scrolled up still
   shows what comes in.
 - **A screenshot is the app drawing itself, not a screen capture**, so it asks

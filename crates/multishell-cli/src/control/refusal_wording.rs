@@ -139,6 +139,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::WrongShareCount { expected } => {
             format!("that takes {expected} shares, one a side")
         }
+        ControlRefusal::NoKey { name } => {
+            format!("no key {name}; `multishell help panes` names them")
+        }
         ControlRefusal::NoPane { id } => {
             format!("no pane {}; `multishell tabs list` names them", text(*id))
         }

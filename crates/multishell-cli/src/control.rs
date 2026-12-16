@@ -81,11 +81,27 @@ fn output_within(
     environment: &Environment,
     timeout: Option<Duration>,
 ) -> Result<Option<String>, Failure> {
-    let answer = answer_within(request_to_send, environment, timeout)?;
+    output_of(answer_within(request_to_send, environment, timeout)?)
+}
+
+fn output_of(answer: ControlReply) -> Result<Option<String>, Failure> {
     if let Some(refusal) = &answer.refusal {
         return Err(refused(refusal));
     }
     Ok(answer.output)
+}
+
+/// As `output`, with `None` where `remaining` ran out first, so a wait ends
+/// saying how long it waited and not that one look went unanswered.
+pub(crate) fn output_unless_cut_short(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+    remaining: Duration,
+) -> Result<Option<String>, Failure> {
+    match reply_within(request_to_send, environment, Some(remaining))? {
+        Err(SocketError::NoAnswer(_)) => Ok(None),
+        answer => Ok(Some(output_of(answered(answer)?)?.unwrap_or_default())),
+    }
 }
 
 /// The app's reply, a refusal included; no answer at all fails in words.
@@ -94,7 +110,11 @@ fn answer_within(
     environment: &Environment,
     timeout: Option<Duration>,
 ) -> Result<ControlReply, Failure> {
-    let answer = match reply_within(request_to_send, environment, timeout)? {
+    answered(reply_within(request_to_send, environment, timeout)?)
+}
+
+fn answered(answer: Result<Option<ControlReply>, SocketError>) -> Result<ControlReply, Failure> {
+    let answer = match answer {
         Ok(answer) => answer,
         Err(SocketError::Failure(failure)) => {
             return Err(Failure::Said(format!(

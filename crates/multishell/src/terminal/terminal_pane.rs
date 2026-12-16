@@ -2,6 +2,7 @@
 //! keys, mouse and wheel that reach it. `pane_element` paints it.
 
 mod find;
+mod helper_input;
 mod keyboard;
 mod pane_element;
 mod pointer;

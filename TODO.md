@@ -198,9 +198,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's panes commands:
+- [x] 3l. The helper's panes commands:
   - [x] `panes show`.
-  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
+  - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.

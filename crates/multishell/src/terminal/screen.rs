@@ -6,12 +6,13 @@ mod frame_builder;
 mod links;
 mod mouse_reports;
 mod selection;
+mod text;
 
 use std::time::Instant;
 
 use libghostty_vt::Terminal;
 use libghostty_vt::error::Error;
-use libghostty_vt::key;
+use libghostty_vt::key::{self, OptionAsAlt};
 use libghostty_vt::mode::Mode;
 use libghostty_vt::mouse;
 use libghostty_vt::paste;
@@ -143,11 +144,15 @@ impl Screen {
         Ok(())
     }
 
-    pub(crate) fn encode_key(&mut self, input: &KeyInput) -> Result<Vec<u8>, Error> {
+    pub(crate) fn encode_key(
+        &mut self,
+        input: &KeyInput,
+        option_as_alt: OptionAsAlt,
+    ) -> Result<Vec<u8>, Error> {
         // Syncing resets the encoder's Option setting, so it is set after.
         self.keys
             .set_options_from_terminal(&self.terminal)
-            .set_macos_option_as_alt(self.settings.option_as_alt);
+            .set_macos_option_as_alt(option_as_alt);
         let mut event = key::Event::new()?;
         let mods = input.mods();
         let mut consumed = key::Mods::empty();
@@ -155,7 +160,7 @@ impl Screen {
             consumed.set(key::Mods::SHIFT, mods.contains(key::Mods::SHIFT));
             consumed.set(
                 key::Mods::ALT,
-                mods.contains(key::Mods::ALT) && !is_alt_meta(self.settings.option_as_alt),
+                mods.contains(key::Mods::ALT) && !is_alt_meta(option_as_alt),
             );
         }
         event
@@ -250,7 +255,7 @@ mod tests {
     fn typed(screen: &mut Screen, keystroke: &'static str) -> Vec<u8> {
         let keystroke = gpui::Keystroke::parse(keystroke).unwrap();
         let input = key_input(&keystroke).unwrap();
-        screen.encode_key(&input).unwrap()
+        screen.encode_key(&input, OptionAsAlt::False).unwrap()
     }
 
     #[test]
@@ -275,9 +280,15 @@ mod tests {
     fn composed_text_reaches_the_program_as_typed_even_under_kittys_protocol() {
         let mut screen = screen();
         let accent = committed_key(None, "é");
-        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+        assert_eq!(
+            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
+            "é".as_bytes()
+        );
         screen.write(b"\x1b[>31u");
-        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+        assert_eq!(
+            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
+            "é".as_bytes()
+        );
     }
 
     #[test]

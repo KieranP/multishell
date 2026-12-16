@@ -5,16 +5,14 @@ use std::time::Duration;
 
 use gpui::{App, Entity};
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_core::shared::id::SessionId;
 use multishell_daemon::control::{ControlRefusal, ControlReply, FindBarAction};
 use multishell_daemon::{Client, WindowAsk};
 use uuid::Uuid;
 
 use super::file_tab_find_requests::refusal_to_find;
-use super::main_window;
 use super::pane_description::show_pane;
+use super::pane_terminal_requests::in_live_pane;
 use crate::terminal::TerminalPane;
-use crate::workspace_state::saved_workspace;
 
 /// How long a reply waits for the count to be the whole scrollback's, past
 /// which it prints the count so far.
@@ -50,31 +48,19 @@ fn find(
     action: &FindBarAction,
     cx: &mut App,
 ) -> Result<Entity<TerminalPane>, ControlRefusal> {
-    let session = SessionId::from_uuid(id);
-    saved_workspace(cx)
-        .and_then(|workspace| workspace.tab_owning(session))
-        .ok_or(ControlRefusal::NoPane { id })?;
-    let handle = main_window(cx).ok_or(ControlRefusal::NoWindow {})?;
-    handle
-        .update(cx, |workspace, window, cx| {
-            let panes = workspace.panes().read(cx);
-            let pane = panes
-                .pane(session)
-                .filter(|_| panes.has_shell(session, cx))
-                .cloned()
-                .ok_or(ControlRefusal::PaneNotLive { id })?;
-            if let Some(refusal) = refusal_to_find(action, pane.read(cx).find_bar_text(), id) {
-                return Err(refusal);
-            }
-            pane.update(cx, |pane, cx| match action {
-                FindBarAction::Open { text } => pane.show_find_text(text, window, cx),
-                FindBarAction::Next {} => pane.step_find(CycleDirection::Next, cx),
-                FindBarAction::Previous {} => pane.step_find(CycleDirection::Previous, cx),
-                FindBarAction::Close {} => pane.close_find_from_helper(window, cx),
-            });
-            Ok(pane)
-        })
-        .map_err(|_| ControlRefusal::NoWindow {})?
+    in_live_pane(id, cx, |pane, window, cx| {
+        if let Some(refusal) = refusal_to_find(action, pane.find_bar_text(), id) {
+            return Err(refusal);
+        }
+        match action {
+            FindBarAction::Open { text } => pane.show_find_text(text, window, cx),
+            FindBarAction::Next {} => pane.step_find(CycleDirection::Next, cx),
+            FindBarAction::Previous {} => pane.step_find(CycleDirection::Previous, cx),
+            FindBarAction::Close {} => pane.close_find_from_helper(window, cx),
+        }
+        Ok(cx.entity())
+    })
+    .flatten()
 }
 
 #[cfg(test)]

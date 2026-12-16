@@ -2,8 +2,11 @@
 //! is a usage error, so a typo in a hook line is caught rather than ignored.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use crate::usage_error::UsageError;
+
+const SECONDS_IN_A_DAY: f64 = 86_400.0;
 
 pub(crate) struct CommandOptions {
     values: HashMap<String, String>,
@@ -58,6 +61,30 @@ impl CommandOptions {
 
     pub(crate) fn double(&self, name: &str) -> Result<Option<f64>, UsageError> {
         self.number(name)
+    }
+
+    pub(crate) fn count(&self, name: &str) -> Result<Option<usize>, UsageError> {
+        let Some(count) = self.number::<i64>(name)? else {
+            return Ok(None);
+        };
+        let count = usize::try_from(count).ok().filter(|count| *count > 0);
+        count.map(Some).ok_or_else(|| {
+            UsageError::new(format!("--{name} takes a count above zero"), self.topic)
+        })
+    }
+
+    /// Whole or fractional seconds up to a day.
+    pub(crate) fn seconds(&self, name: &str) -> Result<Option<Duration>, UsageError> {
+        let Some(seconds) = self.double(name)? else {
+            return Ok(None);
+        };
+        if seconds > 0.0 && seconds <= SECONDS_IN_A_DAY {
+            return Ok(Some(Duration::from_secs_f64(seconds)));
+        }
+        Err(UsageError::new(
+            format!("--{name} takes seconds above zero, a day at most"),
+            self.topic,
+        ))
     }
 
     /// `true` alone, so a report leaves the field out rather than sending the default.
@@ -120,6 +147,22 @@ mod tests {
             options.int32("pid").err().unwrap().message,
             "--pid takes a number, not x"
         );
+    }
+
+    #[test]
+    fn a_count_is_above_zero_and_seconds_go_up_to_a_day() {
+        let options = |value: &str| parsed(&["--pid", value]).unwrap();
+        assert_eq!(options("20").count("pid"), Ok(Some(20)));
+        assert_eq!(options("20").count("exit"), Ok(None));
+        assert!(options("0").count("pid").is_err());
+        assert!(options("-1").count("pid").is_err());
+        assert_eq!(
+            options("0.5").seconds("pid"),
+            Ok(Some(Duration::from_millis(500)))
+        );
+        for value in ["0", "-1", "86401", "inf", "NaN"] {
+            assert!(options(value).seconds("pid").is_err(), "{value}");
+        }
     }
 
     #[test]
