@@ -179,6 +179,7 @@ mod tests {
                 underline_color: None,
                 strikethrough: false,
                 width: *width,
+                is_selected: false,
             });
         }
         row

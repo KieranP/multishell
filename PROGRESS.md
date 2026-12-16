@@ -1158,3 +1158,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 22, for the two new questions to a host
 
 </details>
+
+<details>
+<summary>804dbf5a Find in a terminal's scrollback (3h, part of 3l)</summary>
+
+- A find bar per pane over the engine's own search: matches lit in view, a count, next and previous, Cmd+F over a selection, and keys of their own off macOS.
+- `panes find` and `panes show`, the first answered once the scrollback has been read.
+- The find bar, its actions and its field are one module for file tabs, All changes and panes.
+
+</details>

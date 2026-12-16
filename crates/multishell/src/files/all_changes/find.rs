@@ -8,11 +8,12 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::super::change_steps::{BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE};
 use super::super::diff_rows::{DiffRow, FileRows};
-use super::super::find_matches::{FindBarReport, FindMatch, FindState, ranges_of, taken_once};
+use super::super::find_matches::{FindMatch, FindState, ranges_of};
 use super::super::text_selection::{SelectedColumn, TextPoint};
 use super::layout_switch::point_across;
 use super::{AllChangesTab, Content, Item};
 use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::find::{FindBarReport, new_find_field, taken_once};
 
 /// A file's matches by its drawn row, kept while its rows and layout stay.
 pub(super) struct FileMatches {
@@ -123,7 +124,7 @@ impl AllChangesTab {
         if let Some(field) = self.find_field.clone() {
             return field;
         }
-        let field = super::super::new_find_field(window, cx);
+        let field = new_find_field("", window, cx);
         self._subscriptions.push(
             cx.subscribe_in(&field, window, |view, _, event, window, cx| match event {
                 TextFieldEvent::Changed(text) if *text != view.find.text => {

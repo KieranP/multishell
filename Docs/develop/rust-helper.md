@@ -44,8 +44,8 @@ The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
 `--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
 `select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
-`find`, `panes` `split`, `select`, `close` and `clear-status`, `config global` `list`,
-`get` and `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
+`find`, `panes` `split`, `select`, `close`, `show`, `find` and
+`clear-status`, `config global` `list`, `get` and `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
 `remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and
 `refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
 `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
@@ -86,6 +86,9 @@ later step.
 - **`tabs find` over an All changes tab counts only the files read**, which the
   tab does as they near the view; Swift had read every file. `--close` needs
   the window open, where Swift's did not.
+- **`panes find` sends one request**, which the app answers once the scrollback
+  has been read, or after two seconds with the count so far. Swift's helper
+  polled, its engine counting on a thread of its own.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.

@@ -40,6 +40,8 @@ mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
 mod main_window_requests;
+mod pane_description;
+mod pane_find_requests;
 mod pane_requests;
 mod project_requests;
 mod project_settings_requests;
@@ -95,6 +97,10 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::DescribeTab { id } => tab_descriptions::show_tab(id, cx),
         ControlRequest::RenameTab { id, title } => {
             pane_requests::rename_tab(id, title.as_deref(), cx)
+        }
+        ControlRequest::DescribePane { id } => pane_description::show_pane(id, cx),
+        ControlRequest::FindInPane { id, action } => {
+            return pane_find_requests::find_in_pane(id, &action, ask, client, cx);
         }
         ControlRequest::ClearPaneState { id } => {
             return state_clearing_requests::clear_pane_state(id, ask, client, cx);

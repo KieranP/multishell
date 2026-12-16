@@ -1,6 +1,7 @@
 //! The pane's own libghostty terminal, fed the daemon's snapshot and stream,
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
+mod find;
 mod frame_builder;
 mod links;
 mod mouse_reports;
@@ -20,6 +21,7 @@ use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::TerminalSize;
 
+pub(crate) use find::show_highlights;
 pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
 
@@ -40,6 +42,8 @@ pub(crate) struct Screen {
     colors: TerminalColors,
     settings: TerminalSettings,
     size: TerminalSize,
+    /// The search under the pane's find bar, while it has a find text.
+    find: Option<find::Find>,
     /// The pane around the grid, as the pane last laid it out.
     surface: SurfaceSize,
     frame: Frame,
@@ -76,6 +80,7 @@ impl Screen {
             colors: colors.clone(),
             settings: settings.clone(),
             size,
+            find: None,
             surface: SurfaceSize {
                 width: u32::from(size.columns) * size.cell_width,
                 height: u32::from(size.rows) * size.cell_height,

@@ -13,8 +13,30 @@ pub(crate) struct TerminalColors {
     pub(crate) cursor_text: Option<Rgb>,
     pub(crate) selection_background: Rgb,
     pub(crate) selection_foreground: Option<Rgb>,
+    pub(crate) search: SearchColors,
     pub(crate) palette: [Rgb; 256],
 }
+
+/// What find lights its matches in, and the one a step selected.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SearchColors {
+    pub(crate) background: Rgb,
+    pub(crate) foreground: Rgb,
+    pub(crate) selected_background: Rgb,
+    pub(crate) selected_foreground: Rgb,
+}
+
+/// Ghostty's `search-background` and `search-selected-background` defaults.
+const SEARCH_BACKGROUND: Rgb = Rgb {
+    r: 0xff,
+    g: 0xe0,
+    b: 0x82,
+};
+const SEARCH_SELECTED_BACKGROUND: Rgb = Rgb {
+    r: 0xf2,
+    g: 0xa5,
+    b: 0x7e,
+};
 
 impl TerminalColors {
     pub(crate) fn new(theme: &Theme, settings: &TerminalSettings) -> Self {
@@ -49,6 +71,14 @@ impl TerminalColors {
                 .unwrap_or(foreground),
             selection_foreground: themed(TerminalColorKey::SelectionForeground)
                 .or(settings.selection_foreground),
+            search: SearchColors {
+                background: themed(TerminalColorKey::SearchBackground).unwrap_or(SEARCH_BACKGROUND),
+                foreground: themed(TerminalColorKey::SearchForeground).unwrap_or_default(),
+                selected_background: themed(TerminalColorKey::SearchSelectedBackground)
+                    .unwrap_or(SEARCH_SELECTED_BACKGROUND),
+                selected_foreground: themed(TerminalColorKey::SearchSelectedForeground)
+                    .unwrap_or_default(),
+            },
             palette,
         }
     }

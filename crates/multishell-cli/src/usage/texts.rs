@@ -221,6 +221,16 @@ usage: multishell panes select PANE_ID
 usage: multishell panes close PANE_ID [--force]
     The tab goes with its last pane. Refused while its agent is working,
     unless --force.
+usage: multishell panes show PANE_ID
+    Print the pane as JSON: its tab, worktree, title, agent, whether it
+    is live and focused, its state, the workers its agent has out, and
+    its find bar where one is up.
+usage: multishell panes find PANE_ID TEXT
+usage: multishell panes find PANE_ID --next | --previous | --close
+    Open the pane's find bar on TEXT, step to the next or previous
+    match, or close it, and print the bar once the scrollback has been
+    read: its text, the matches in all, and which is selected, from 0 at
+    the prompt. TEXT that starts with a dash goes after --.
 usage: multishell panes clear-status PANE_ID
     Clear the pane's dot, as a board card's Clear Status does.
 ";

@@ -12,6 +12,7 @@ mod editor_launch;
 mod file_actions;
 mod files;
 mod files_panel;
+mod find;
 mod git_state;
 mod hosts;
 mod icons;

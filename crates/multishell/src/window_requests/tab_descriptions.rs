@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{json_reply, main_window, no_window};
 use crate::agents::agent_at_prompt;
-use crate::files::FindBarReport;
+use crate::find::FindBarReport;
 use crate::tabs::{OpenPanes, PanePlace, TabArea, raw_pane_title, split_sizes};
 use crate::words::t;
 use crate::workspace::{Workspace, worktree_in_view};
@@ -179,7 +179,7 @@ fn find_bar(tab: TabRef, window: Option<&Workspace>, cx: &App) -> Option<FindBar
     }
 }
 
-fn find_description(find: &FindBarReport) -> Value {
+pub(super) fn find_description(find: &FindBarReport) -> Value {
     let mut description = json!({ "text": find.text });
     if let Some(total) = find.total {
         description["total"] = json!(total);

@@ -14,6 +14,7 @@ use crate::appearance::{Appearance, chosen_ui_font_family};
 use crate::components::text_field;
 use crate::files;
 use crate::files_panel::{self, PanelPage};
+use crate::find;
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
@@ -339,11 +340,13 @@ fn bind_keys(cx: &mut App) {
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(files::KEY_CONTEXT, files::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+    bind_keys_in(terminal::FIND_KEY_CONTEXT, terminal::find_shortcuts(os), cx);
     bind_keys_in(
-        files::FIND_FIELD_KEY_CONTEXT,
-        files::find_field_shortcuts(),
+        terminal::FIND_FIELD_KEY_CONTEXT,
+        find::field_shortcuts(),
         cx,
     );
+    bind_keys_in(files::FIND_FIELD_KEY_CONTEXT, find::field_shortcuts(), cx);
     bind_keys_in(
         files_panel::SEARCH_KEY_CONTEXT,
         files_panel::search_shortcuts(),
@@ -485,7 +488,8 @@ mod tests {
             let shortcuts = tabs::shortcuts(os)
                 .into_iter()
                 .chain(files::shortcuts(os))
-                .chain(files::find_field_shortcuts())
+                .chain(find::field_shortcuts())
+                .chain(terminal::find_shortcuts(os))
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
                 .chain(files_panel::search_shortcuts())
@@ -507,6 +511,7 @@ mod tests {
         for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
             let mut keys: Vec<&str> = tabs::shortcuts(os)
                 .into_iter()
+                .chain(terminal::find_shortcuts(os))
                 .chain(app_shortcuts(os))
                 .map(|(keys, _)| keys)
                 .collect();
@@ -569,7 +574,10 @@ mod tests {
         let linux = OperatingSystem::Linux;
         let tab_keys = tabs::shortcuts(linux).into_iter().map(|(keys, _)| keys);
         let app_keys = app_shortcuts(linux).into_iter().map(|(keys, _)| keys);
-        for keys in tab_keys.chain(app_keys) {
+        let find_keys = terminal::find_shortcuts(linux)
+            .into_iter()
+            .map(|(keys, _)| keys);
+        for keys in tab_keys.chain(app_keys).chain(find_keys) {
             let keystroke = Keystroke::parse_with_os(keys, OperatingSystem::Linux).unwrap();
             let modifiers = keystroke.modifiers;
             let is_bare_control_letter = modifiers.control

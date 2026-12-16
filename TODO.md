@@ -174,7 +174,7 @@ capture.sh does.
         root.
   - [x] The same while a program holds the mouse, bare file names too.
   - [x] A beep for a refused link.
-- [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
+- [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
   - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
@@ -198,7 +198,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait` and `show`.
+- [ ] 3l. The helper's panes commands:
+  - [x] `panes show`.
+  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.

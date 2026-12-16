@@ -5,6 +5,8 @@ use std::ops::Range;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
 
+use crate::find::{FindBarReport, match_count_label};
+
 /// A match in one row, in bytes of the row's drawn text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FindMatch {
@@ -102,23 +104,6 @@ fn starts_of_occurrences<T: PartialEq>(text: &[T], pattern: &[T]) -> Vec<usize> 
         }
     }
     starts
-}
-
-/// The selected text Cmd+F puts in the field, once: it stays selected, so a
-/// second Cmd+F would take it back over what was typed since.
-pub(crate) fn taken_once(selected: Option<String>, taken: &mut Option<String>) -> Option<String> {
-    let is_new = selected != *taken;
-    taken.clone_from(&selected);
-    selected.filter(|_| is_new)
-}
-
-/// A find bar as `tabs find` prints it: `total` and `selected`, from 0, are
-/// `None` until the tab holds rows to count.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FindBarReport {
-    pub(crate) text: String,
-    pub(crate) total: Option<usize>,
-    pub(crate) selected: Option<usize>,
 }
 
 /// The find text, its matches and the one selected.
@@ -225,14 +210,7 @@ impl FindState {
 
     /// `2/7`, or `-/7` with none selected; nothing before a find text.
     pub(crate) fn count_label(&self) -> Option<String> {
-        if self.text.is_empty() {
-            return None;
-        }
-        let total = self.matches.len();
-        Some(match self.selected {
-            Some(index) => format!("{}/{total}", index + 1),
-            None => format!("-/{total}"),
-        })
+        (!self.text.is_empty()).then(|| match_count_label(self.selected, self.matches.len()))
     }
 }
 
