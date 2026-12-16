@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use multishell_daemon::{
-    Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionExit,
-    SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+    Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionColors,
+    SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
 use multishell_test_support::scratch::write_script;
@@ -44,6 +44,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
             ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
         ],
         agent: None,
+        colors: None,
     }
 }
 
@@ -66,7 +67,9 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
             match update {
                 SessionUpdate::Changed(_)
                 | SessionUpdate::News(_)
-                | SessionUpdate::AgentDirectoryMoved(_) => {}
+                | SessionUpdate::AgentDirectoryMoved(_)
+                | SessionUpdate::ClipboardRequested(_)
+                | SessionUpdate::PasswordPrompt(_) => {}
                 SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
                     text.push_str(&String::from_utf8_lossy(&bytes));
                     if text.contains(wanted) {
@@ -414,4 +417,79 @@ read x"#,
     .await;
     assert!(ended.is_ok(), "the background job never ended");
     assert!(!hung_up.exists(), "a reaped program's group was hung up");
+}
+
+async fn next_matching(
+    attachment: &mut Attachment,
+    mut is_wanted: impl FnMut(&SessionUpdate) -> bool,
+) -> SessionUpdate {
+    timeout(PATIENCE, async {
+        loop {
+            let update = attachment.updates.recv().await.unwrap();
+            if is_wanted(&update) {
+                return update;
+            }
+        }
+    })
+    .await
+    .expect("the update never came")
+}
+
+#[tokio::test]
+async fn a_program_reading_the_clipboard_with_no_app_attached_is_refused() {
+    let script = "stty -icanon -echo min 6 time 50; printf '\\033]52;c;?\\007'; \
+        dd bs=64 count=1 2>/dev/null | tr '\\033\\007' 'EB'; read line";
+    let (client, session, _home) = opened(script).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, _) = output_until(&mut attachment, "E]52;c;B").await;
+    assert!(text.contains("E]52;c;B"), "{text}");
+}
+
+#[tokio::test]
+async fn a_password_prompt_is_told_while_the_session_is_seen_and_as_it_goes() {
+    let (client, session, _home) =
+        opened("stty -echo; read secret; stty echo; read line; read line").await;
+    client.set_seen(session, true).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    let is_prompt = |update: &SessionUpdate| matches!(update, SessionUpdate::PasswordPrompt(_));
+
+    let came = next_matching(&mut attachment, is_prompt).await;
+    let mut attached_later = client.attach(session).await.unwrap();
+    let on_attaching = next_matching(&mut attached_later, is_prompt).await;
+    client.send_input(session, b"hunter2\n".to_vec()).unwrap();
+    let went = next_matching(&mut attached_later, is_prompt).await;
+
+    assert_eq!(came, SessionUpdate::PasswordPrompt(true));
+    assert_eq!(on_attaching, SessionUpdate::PasswordPrompt(true));
+    assert_eq!(went, SessionUpdate::PasswordPrompt(false));
+}
+
+#[tokio::test]
+async fn a_program_is_told_the_colours_it_was_launched_in_then_those_set_since() {
+    let colors = |shade: u8| SessionColors {
+        is_dark: shade < 128,
+        foreground: [0; 3],
+        background: [shade; 3],
+        cursor: [0; 3],
+        palette: Vec::new(),
+    };
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let script = "stty -icanon -echo min 1 time 20; \
+        printf '\\033]11;?\\007'; dd bs=64 count=1 2>/dev/null | tr -d '\\033\\007'; \
+        dd bs=1 count=1 2>/dev/null; \
+        printf '\\033]11;?\\007'; dd bs=64 count=1 2>/dev/null | tr -d '\\033\\007'; read line";
+    let mut launch = shell_script(&home, script);
+    launch.colors = Some(colors(0x11));
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    let (launched_in, _) = output_until(&mut attachment, "1111/1111/1111").await;
+
+    client.set_colors(session, colors(0xEE)).await.unwrap();
+    client.send_input(session, b"x".to_vec()).unwrap();
+    let (set_since, _) = output_until(&mut attachment, "eeee/eeee/eeee").await;
+
+    assert!(launched_in.contains("1111/1111/1111"), "{launched_in}");
+    assert!(set_since.contains("eeee/eeee/eeee"), "{set_since}");
 }

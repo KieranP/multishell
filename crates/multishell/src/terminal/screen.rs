@@ -1,6 +1,7 @@
 //! The pane's own libghostty terminal, fed the daemon's snapshot and stream,
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
+mod clipboard;
 mod find;
 mod frame_builder;
 mod links;
@@ -8,6 +9,7 @@ mod mouse_reports;
 mod selection;
 mod text;
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use libghostty_vt::Terminal;
@@ -22,6 +24,7 @@ use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::TerminalSize;
 
+pub(crate) use clipboard::{ClipboardOffer, PasteOrigin, SelectionOffer};
 pub(crate) use find::show_highlights;
 pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
@@ -49,13 +52,15 @@ pub(crate) struct Screen {
     surface: SurfaceSize,
     frame: Frame,
     is_frame_stale: bool,
+    is_at_password_prompt: bool,
+    clipboard: Rc<clipboard::ClipboardExchange>,
     /// What a click's time is measured from, for double and triple clicks.
     clock_origin: Instant,
 }
 
 impl Screen {
-    /// Replies to the program's queries are the daemon's to send, so this
-    /// terminal registers no effects and its own are dropped.
+    /// Replies to the program's queries are the daemon's to send, all but
+    /// the clipboard's, which only the app has.
     pub(crate) fn new(
         size: TerminalSize,
         settings: &TerminalSettings,
@@ -68,6 +73,7 @@ impl Screen {
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
+        let clipboard = clipboard::register(&mut terminal)?;
         let mut mouse = mouse::Encoder::new()?;
         mouse.set_track_last_cell(true);
         let mut screen = Self {
@@ -90,6 +96,8 @@ impl Screen {
             },
             frame: Frame::default(),
             is_frame_stale: true,
+            is_at_password_prompt: false,
+            clipboard,
             clock_origin: Instant::now(),
         };
         screen.set_colors(colors)?;
@@ -126,6 +134,12 @@ impl Screen {
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
+        self.withdraw_offer();
+    }
+
+    /// Ghostty draws its cursor as a lock there.
+    pub(crate) fn set_at_password_prompt(&mut self, is_at_password_prompt: bool) {
+        self.is_at_password_prompt = is_at_password_prompt;
     }
 
     pub(crate) fn size(&self) -> TerminalSize {

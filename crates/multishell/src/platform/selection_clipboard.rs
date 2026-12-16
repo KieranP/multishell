@@ -5,6 +5,8 @@ use gpui::App;
 #[cfg(target_os = "linux")]
 use gpui::ClipboardItem;
 
+pub(crate) const EXISTS: bool = cfg!(target_os = "linux");
+
 #[cfg(target_os = "linux")]
 pub(crate) fn read(cx: &App) -> Option<String> {
     cx.read_from_primary().and_then(|item| item.text())

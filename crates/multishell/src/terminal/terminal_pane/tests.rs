@@ -2,6 +2,7 @@ mod dropped_files;
 mod find;
 mod helper_input;
 mod pasted_images;
+mod program_clipboard;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -194,6 +195,7 @@ impl DaemonSession {
             size,
             environment: vec![("HOME".to_owned(), home.path().display().to_string())],
             agent: None,
+            colors: None,
         };
         let (client, id) = runtime.block_on(async {
             let client = connect_in_process(DaemonSetup::default()).await.unwrap();

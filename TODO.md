@@ -185,8 +185,11 @@ capture.sh does.
   - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
-  - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
-        and light and dark reports.
+  - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
+        and the lock cursor at a password prompt.
+  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
+        `DisableSecureEventInput`, so it waits for the owner to allow one
+        `unsafe` file, or for a crate with a safe API.
   - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [ ] Pointer shapes, hiding while typing, right-click actions, and

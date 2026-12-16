@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) struct FilesOverPane {
     pub(super) pane: DrawnPane,
-    session: Option<DaemonSession>,
+    pub(super) session: Option<DaemonSession>,
 }
 
 impl FilesOverPane {
@@ -31,7 +31,7 @@ impl FilesOverPane {
         files
     }
 
-    fn change(&mut self, change: impl FnOnce(&mut TerminalPane)) {
+    pub(super) fn change(&mut self, change: impl FnOnce(&mut TerminalPane)) {
         self.pane
             .window
             .update(&mut self.pane.cx, |pane, _, _| change(pane))
