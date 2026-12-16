@@ -161,18 +161,12 @@ impl Workspace {
         let files_panel_events = cx.subscribe_in(
             &files_panel,
             window,
-            |workspace, panel, event, window, cx| match event {
+            |workspace, _, event, window, cx| match event {
                 FilesPanelEvent::OpenFile(opening) if opening.page == PanelPage::Changes => {
                     workspace.show_all_changes_at(&opening.worktree, &opening.path, cx);
                 }
                 FilesPanelEvent::OpenFile(opening) => {
-                    let find_text = (opening.page == PanelPage::Search)
-                        .then(|| {
-                            let panel = panel.read(cx);
-                            panel.search_text_of(&opening.worktree).map(str::to_owned)
-                        })
-                        .flatten();
-                    workspace.open_file(opening.clone(), find_text, window, cx);
+                    workspace.open_file(opening.clone(), window, cx);
                 }
             },
         );
@@ -531,7 +525,7 @@ impl Workspace {
                     QuickSwitcherEvent::Chose(target) => {
                         let choice = workspace.choose_switcher_row(target.clone(), window, cx);
                         if let SwitcherChoice::OpeningFile(opening) = choice {
-                            workspace.open_file(opening, None, window, cx);
+                            workspace.open_file(opening, window, cx);
                         }
                     }
                 },

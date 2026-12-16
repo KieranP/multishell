@@ -1122,3 +1122,14 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 19: `HasFolder`
 
 </details>
+
+<details>
+<summary>2d504c0b Open a search line at its match, and keep the stepped change (12n, 12o, 12p, 12q)</summary>
+
+- A search line opens its file with that very match selected, for a regular expression too
+- The stepped change keeps its box across a re-read and a hide, and loses it to a click elsewhere; the arrows count from what is in view
+- All changes offers Show Branch on an empty Modified tab, and Open File beside an image's or a capped file's notice
+- A tab's change dot covers images and binary, too large, unreadable and empty files
+- Daemon protocol 20: `FileRead` carries the file's change
+
+</details>

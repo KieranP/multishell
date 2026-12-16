@@ -26,7 +26,11 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder};
 
-use super::change_steps::{BarRefusal, change_at, is_step_untaken, refusal_past_the_ends, step};
+use super::change_anchor::ChangeAnchor;
+use super::change_steps::{
+    BarRefusal, StepOrigin, change_at, is_step_untaken, refusal_past_the_ends, runs, step,
+    step_origin,
+};
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
@@ -97,6 +101,10 @@ impl ChangedFile {
                 .map(|row| row.kind.is_change())
                 .collect(),
         }
+    }
+
+    fn drawn_changes(&self, shows_split: bool) -> Vec<Range<usize>> {
+        runs(self.drawn_is_change(shows_split).into_iter())
     }
 
     /// A drawn row's line in the file on disk, else in the committed file.
@@ -188,6 +196,8 @@ pub(crate) struct AllChangesTab {
     pub(super) list: ListState,
     /// The stop the arrows last stepped to, by item.
     pub(super) stepped: Option<usize>,
+    /// That change and its file's path while the file's rows are away.
+    unread_change: Option<(String, ChangeAnchor)>,
     reveal: Option<String>,
     /// A Changes click's file, lit until a scroll: one near the end cannot
     /// reach the top.
@@ -247,6 +257,7 @@ impl AllChangesTab {
             stops: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             stepped: None,
+            unread_change: None,
             reveal: None,
             lit_by_click: None,
             lit_file: None,
@@ -283,6 +294,7 @@ impl AllChangesTab {
         self.near.clear();
         self.is_list_owed = true;
         self.listed_with = None;
+        self.keep_stepped_change();
         for file in &mut self.files {
             file.content = Content::Unread;
         }
@@ -423,6 +435,9 @@ impl AllChangesTab {
     ) {
         let held = self.held_places();
         let is_same_read = self.read_with.as_ref() == Some(&read_with);
+        if !is_same_read {
+            self.keep_stepped_change();
+        }
         let mut kept: HashMap<String, ChangedFile> = self
             .files
             .drain(..)
@@ -457,6 +472,8 @@ impl AllChangesTab {
         for path in owed {
             self.read_queue.push(&path);
         }
+        self.unread_change
+            .take_if(|(path, _)| !listed_paths.contains(path.as_str()));
         self.lit_by_click
             .take_if(|path| !listed_paths.contains(path.as_str()));
         self.listed_with = Some(listed_with);
@@ -539,14 +556,21 @@ impl AllChangesTab {
                 Content::Unread | Content::Notice(_) => 0,
             })
             .sum();
-        let Some(file) = self.files.iter_mut().find(|file| file.change.path == path) else {
+        if self.file_of(path).is_none() {
             return;
-        };
+        }
         let landed = match content {
             Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
-                Content::Notice(Notice::without_editor(t!("all-changes-past-row-cap")))
+                Content::Notice(Notice::opening_a_tab(t!("all-changes-past-row-cap")))
             }
             content => content,
+        };
+        let stepped = self.stepped_change_in(path).or_else(|| {
+            let (_, change) = self.unread_change.take_if(|(unread, _)| unread == path)?;
+            Some(change)
+        });
+        let Some(file) = self.files.iter_mut().find(|file| file.change.path == path) else {
+            return;
         };
         let previous = std::mem::replace(&mut file.content, landed);
         let previous_rows = match &previous {
@@ -561,6 +585,9 @@ impl AllChangesTab {
             self.stepped = None;
         }
         self.rebuild(cx);
+        if let Some(change) = stepped {
+            self.stepped = self.item_of_change(path, &change);
+        }
     }
 
     /// The items again, the list kept on the item that was at its top.
@@ -684,6 +711,59 @@ impl AllChangesTab {
     fn stepped_file(&self) -> Option<&ChangedFile> {
         let item = self.items.get(self.stepped?)?;
         self.files.get(item.file())
+    }
+
+    /// The change last stepped to where it lies in `path`'s rows, to find it
+    /// again in the rows its next read brings.
+    fn stepped_change_in(&self, path: &str) -> Option<ChangeAnchor> {
+        let (file, boxed) = self.stepped_box()?;
+        let file = self
+            .files
+            .get(file)
+            .filter(|file| file.change.path == path)?;
+        let Content::Rows(rows) = &file.content else {
+            return None;
+        };
+        let place = file
+            .drawn_changes(self.shows_split)
+            .iter()
+            .position(|change| change.start == boxed.start)?;
+        ChangeAnchor::of(&rows.unified, place)
+    }
+
+    /// Before files lose their rows to a hide or another scope.
+    fn keep_stepped_change(&mut self) {
+        let Some(path) = self.stepped_file().map(|file| file.change.path.clone()) else {
+            return;
+        };
+        if let Some(change) = self.stepped_change_in(&path) {
+            self.unread_change = Some((path, change));
+        }
+    }
+
+    fn item_of_change(&self, path: &str, change: &ChangeAnchor) -> Option<usize> {
+        let file = self.files.get(self.file_of(path)?)?;
+        let Content::Rows(rows) = &file.content else {
+            return None;
+        };
+        let place = change.place_in(&rows.unified)?;
+        let row = file.drawn_changes(self.shows_split).get(place)?.start;
+        let (item, is_own) = self.item_of(path, &ItemKey::Row(row))?;
+        is_own.then_some(item)
+    }
+
+    /// The user's, or find's: one off the stepped change lets go of its box,
+    /// as the next step counts from here.
+    fn select(&mut self, held: FileSelection) {
+        let row = held.selection.range.start.row;
+        let is_in_the_box = self.stepped_box().is_some_and(|(file, rows)| {
+            rows.contains(&row) && self.file_of(&held.path) == Some(file)
+        });
+        if !is_in_the_box {
+            self.stepped = None;
+            self.unread_change = None;
+        }
+        self.selection = Some(held);
     }
 
     /// The file and rows of the change the arrows last stepped to, which the view boxes.
@@ -817,13 +897,39 @@ impl AllChangesTab {
         self.rebuild(cx);
     }
 
-    /// The arrows count from the stop last stepped to while it is laid out,
-    /// else from the item at the top; a stop scrolled away sent steps back to it.
-    fn step_origin(&self) -> Option<usize> {
+    fn is_step_untaken(&self) -> bool {
+        let is_laid_out = self
+            .stepped
+            .is_some_and(|stepped| self.list.bounds_for_item(stepped).is_some());
         let top = self.list.logical_scroll_top().item_ix;
-        self.stepped
-            .filter(|stepped| self.list.bounds_for_item(*stepped).is_some())
-            .or((top > 0).then_some(top))
+        is_step_untaken(self.stepped, is_laid_out, top)
+    }
+
+    fn step_origin(&self) -> StepOrigin {
+        if let Some(stepped) = self.stepped
+            && self.is_step_untaken()
+        {
+            return StepOrigin::At(stepped);
+        }
+        let selected = self.drawn_selection().and_then(|(file, selection)| {
+            let path = &self.files.get(file)?.change.path;
+            let row = selection.row_to_step_from()?;
+            let (item, is_own) = self.item_of(path, &ItemKey::Row(row))?;
+            is_own.then_some(item)
+        });
+        step_origin(self.stepped, selected, &self.items_starting_in_view())
+    }
+
+    /// The items whose tops are in view.
+    fn items_starting_in_view(&self) -> Range<usize> {
+        let top = self.list.logical_scroll_top();
+        let first = top.item_ix + usize::from(top.offset_in_item > px(0.0));
+        let bottom = self.list.viewport_bounds().bottom();
+        let count = (first..self.items.len())
+            .map_while(|item| self.list.bounds_for_item(item))
+            .take_while(|bounds| bounds.top() < bottom)
+            .count();
+        first..first + count
     }
 
     pub(super) fn step_ends(&self) -> (bool, bool) {
@@ -840,11 +946,7 @@ impl AllChangesTab {
         if !self.has_listed {
             return Some(BarRefusal::NotRead);
         }
-        let is_laid_out = self
-            .stepped
-            .is_some_and(|stepped| self.list.bounds_for_item(stepped).is_some());
-        let top = self.list.logical_scroll_top().item_ix;
-        if is_step_untaken(self.stepped, is_laid_out, top) {
+        if self.is_step_untaken() {
             return Some(BarRefusal::NotYetTaken);
         }
         refusal_past_the_ends(self.step_ends(), direction)
@@ -859,6 +961,7 @@ impl AllChangesTab {
             return;
         };
         self.stepped = Some(target);
+        self.unread_change = None;
         self.note_scrolled();
         self.list.scroll_to(ListOffset {
             item_ix: target.saturating_sub(super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE),
@@ -901,7 +1004,7 @@ fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content,
 fn content_of(read: FileRead, path: &str) -> Content {
     match read.content {
         FileContent::Text { lines, .. } if lines.is_empty() => {
-            Content::Notice(Notice::without_editor(t!("all-changes-empty-file")))
+            Content::Notice(Notice::without_action(t!("all-changes-empty-file")))
         }
         FileContent::Text {
             lines,
@@ -914,7 +1017,7 @@ fn content_of(read: FileRead, path: &str) -> Content {
             path,
         ))),
         FileContent::Image { .. } => {
-            Content::Notice(Notice::without_editor(t!("all-changes-image")))
+            Content::Notice(Notice::opening_a_tab(t!("all-changes-image")))
         }
         FileContent::Binary { bytes } => Content::Notice(Notice::binary(bytes)),
         FileContent::Missing => Content::Notice(Notice::missing()),
@@ -1719,15 +1822,116 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_box_goes_once_its_file_is_read_again(cx: &mut gpui::TestAppContext) {
+    fn the_box_stays_on_its_change_when_its_own_file_is_read_again_until_it_has_gone(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["c"])], cx);
         step_down(&view, cx);
+        let land = |content, cx: &mut gpui::VisualTestContext| {
+            view.update(cx, |view, cx| view.land_file(&path(0), content, cx));
+            cx.run_until_parked();
+            stepped_box(&view, cx)
+        };
+
+        assert_eq!(land(added_rows(&["a", "b"]), cx), Some((0, 0..2)));
+        assert_eq!(land(Content::Notice(Notice::binary(3)), cx), None);
+    }
+
+    #[gpui::test]
+    fn a_click_off_the_box_lets_it_go_and_the_next_step_counts_from_the_click(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let contents = [&["a"][..], &["b"], &["c"]].map(added_rows).to_vec();
+        let (view, cx) = tab_of(contents, cx);
+        step_down(&view, cx);
+        let (inside, outside) = (in_gutter(&view, 0, 0, cx), in_gutter(&view, 1, 0, cx));
+
+        cx.simulate_click(inside, gpui::Modifiers::none());
+        assert_eq!(stepped_box(&view, cx), Some((0, 0..1)));
+        drag(outside, in_row_end(&view, 1, 0, cx), cx);
+        assert_eq!(stepped_box(&view, cx), None);
+
+        step_down(&view, cx);
+        assert_eq!(stepped_box(&view, cx), Some((2, 0..1)));
+    }
+
+    fn in_row_end(
+        view: &gpui::Entity<AllChangesTab>,
+        file: usize,
+        row: usize,
+        cx: &mut gpui::VisualTestContext,
+    ) -> WindowPoint {
+        in_gutter(view, file, row, cx) + gpui::point(px(300.0), px(0.0))
+    }
+
+    #[gpui::test]
+    fn a_step_lands_on_a_change_at_the_top_of_the_view_after_a_scroll_by_hand(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let contents = (0..60).map(|_| added_rows(&["a"])).collect();
+        let (view, cx) = tab_of(contents, cx);
+        step_down(&view, cx);
+        view.update(cx, |view, cx| {
+            let item_ix = view.item_of(&path(30), &ItemKey::Row(0)).unwrap().0;
+            view.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.0),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        step_down(&view, cx);
+
+        assert_eq!(stepped_box(&view, cx), Some((30, 0..1)));
+    }
+
+    #[gpui::test]
+    fn two_steps_before_a_draw_go_two_changes_on(cx: &mut gpui::TestAppContext) {
+        let contents = (0..60).map(|_| added_rows(&["a"])).collect();
+        let (view, cx) = tab_of(contents, cx);
 
         view.update(cx, |view, cx| {
-            view.land_file(&path(0), added_rows(&["a", "b"]), cx);
+            let item_ix = view.item_of(&path(30), &ItemKey::Row(0)).unwrap().0;
+            view.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.0),
+            });
+            view.step_change(CycleDirection::Next, cx);
+            view.step_change(CycleDirection::Next, cx);
         });
 
+        assert_eq!(stepped_box(&view, cx), Some((31, 0..1)));
+    }
+
+    #[gpui::test]
+    fn the_box_comes_back_with_its_rows_after_a_hide_or_another_scope(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["c"])], cx);
+        step_down(&view, cx);
+        step_down(&view, cx);
+        assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
+
+        view.update(cx, |view, cx| {
+            view.is_in_front = true;
+            view.set_in_front(false, cx);
+            view.set_in_front(true, cx);
+            view.set_in_front(false, cx);
+            view.set_in_front(true, cx);
+        });
         assert_eq!(stepped_box(&view, cx), None);
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["a"]), cx);
+            view.land_file(&path(1), added_rows(&["c"]), cx);
+        });
+        assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
+
+        land_by(&[path(0), path(1)], since_branch("main"), &view, cx);
+        view.update(cx, |view, cx| {
+            view.land_file(&path(1), added_rows(&["c"]), cx);
+        });
+        assert_eq!(stepped_box(&view, cx), Some((1, 0..1)));
     }
 
     fn refusal_to_step(

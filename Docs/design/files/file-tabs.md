@@ -61,11 +61,12 @@ The Rust build's choices are marked where they part from the Swift build's.
   beside the editor making the change. The status alone missed an edit that left
   the counts as they were. Cost: the watch settles a batch for 250 ms before
   naming it, where Swift heard the file system directly.
-- **The strip's dot comes from the tab's own read**, as Swift's did: gone is
-  deleted, every row added is added, any other difference modified, two image
-  copies modified. A tab never read has none. Cost: Swift asked the git status
-  where its rows could not tell, so a binary file draws no dot and a file
-  committed empty draws added, not modified.
+- **The strip's dot comes from the tab's own read**: gone is deleted, every row
+  added is added, any other difference modified. Where rows cannot tell, for an
+  image, a binary, too large, unreadable or empty file or one committed empty,
+  the read asks `git diff --name-status`, so the dot counts from the same commit
+  as the tab. Swift asked the status, or the Files panel's list under Branch,
+  and had none while that was shut. A tab never read has no dot.
 - **A hidden tab lets go of its rows and is owed its read**, keeping its strike,
   so content nobody sees holds no memory. Shown again it is read at once, not at
   its pace. Cost: its body and bar's counts are blank until that read lands.
@@ -139,15 +140,20 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **Arrows in a file tab's bar step from change to change.** A change is a run
   of rows other than context, a split side's padding included, so a removal is a
   stop in either layout. A step counts from the change it last landed on, else
-  from the first row in view, so a scroll by hand then a step lands below what
-  was read, not back at the top.
+  from the selection, whichever is in view, else from the first row in view, so
+  a scroll by hand then a step lands below what was read, not back at the top.
 - **Steps stop at either end and the arrow with nowhere to go greys out**, the
   user's choice over wrapping as find does. The two arrows sit in one pill.
-- **The change a step lands on is boxed**, so with several in view the box shows
-  which one the next step counts from. The box is the file's text colour
-  softened, not a theme key, every theme's text reading against both tints. The
-  Rust build lets the box go on a re-read, where Swift held it by the `HEAD`
-  lines it replaced.
+- **The change a step lands on is boxed** until a click, key or find selects
+  outside it, so with several in view the box shows which one the next step
+  counts from. The box is the file's text colour softened, not a theme key,
+  every theme's text reading against both tints.
+- **A re-read keeps the box by the committed lines its change replaces**, or for
+  lines only added the gap they fill, as an edit never renumbers those. A commit
+  or checkout does, told by the committed text's digest: only then is it the
+  nearest change under the same line holding the same first line with a letter
+  or digit, `}` repeating across a file. Found by neither, the box goes: a lost
+  box costs one press, and a wrong one the reader's place.
 - **The step buttons are chevrons**, as the All changes mockup drew them, in a
   file tab's bar and the All changes bar alike (owner's pick, 2026-11-17).
 - **The bar reads `src › tabs › name.rs`, the counts, then the arrows, scope and

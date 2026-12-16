@@ -24,11 +24,10 @@ use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
     /// A text or image file opens in a tab, at the Search page's line with
-    /// its find text selected; a PDF opens in its default app on this machine.
+    /// what it matched selected; a PDF opens in its default app on this machine.
     pub(super) fn open_file(
         &mut self,
         opening: FileOpening,
-        find_text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -45,7 +44,7 @@ impl Workspace {
                 Ok(Opening::Text { path } | Opening::Image { path }) => {
                     let go_to = opening.line.map(|line| GoTo {
                         line,
-                        find_text: find_text.clone(),
+                        found: opening.found.clone(),
                     });
                     workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx);
                 }
@@ -152,10 +151,7 @@ fn open_in_worktrees_tab(file: &ClickedFile, cx: &mut App) -> bool {
     let (Some((worktree, path)), Some(window)) = (place, workspace_window(cx)) else {
         return false;
     };
-    let go_to = file.line.map(|line| GoTo {
-        line,
-        find_text: None,
-    });
+    let go_to = file.line.map(|line| GoTo { line, found: None });
     let opened = window.update(cx, |workspace, window, cx| {
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.as_ref());
         if selected != Some(&worktree) {

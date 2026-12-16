@@ -68,6 +68,7 @@ fn go_to(
                 worktree,
                 path,
                 line: None,
+                found: None,
                 page: PanelPage::Files,
             });
         }

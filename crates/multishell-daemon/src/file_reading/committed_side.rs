@@ -200,6 +200,37 @@ pub(crate) async fn patches(
     })
 }
 
+/// git's letter for what happened to the file since `commit`, else `HEAD`:
+/// `A`, `M`, `D` or `T`; `None` where it is as committed or git has no such file.
+/// `git diff` and not `diff-index`, which lists a file only touched.
+pub(crate) async fn change_letter(
+    git: &Path,
+    directory: &Path,
+    path: &str,
+    commit: Option<&str>,
+) -> Result<Option<char>, GitRefusal> {
+    let base = match commit {
+        Some(commit) => commit.to_owned(),
+        None => diff_base(git, directory).await?,
+    };
+    let arguments = [
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "diff",
+        "--name-status",
+        "--no-ext-diff",
+        "--no-renames",
+        base.as_str(),
+        "--",
+        path,
+    ];
+    let output = output_of(git, directory, &arguments).await?;
+    Ok(output
+        .standard_output
+        .first()
+        .map(|letter| char::from(*letter)))
+}
+
 /// `HEAD`, or the empty tree's id where `HEAD` is unborn.
 async fn diff_base(git: &Path, directory: &Path) -> Result<String, GitRefusal> {
     if has_commits(git, directory).await? {

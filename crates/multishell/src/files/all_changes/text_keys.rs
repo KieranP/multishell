@@ -127,7 +127,7 @@ impl AllChangesTab {
             action.direction,
             page,
         );
-        self.selection = Some(FileSelection {
+        self.select(FileSelection {
             path,
             selection: selection.with_caret(caret.point),
         });

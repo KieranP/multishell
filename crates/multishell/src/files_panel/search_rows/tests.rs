@@ -252,3 +252,33 @@ fn rows_differing_throughout_are_replaced_whole() {
     assert_eq!(changed_span::<bool>(&[], &[false, true]), Some((0..0, 2)));
     assert_eq!(changed_span(&[false, true], &[]), Some((0..2, 0)));
 }
+
+#[test]
+fn a_lines_first_match_is_its_text_and_its_place_in_the_whole_line() {
+    let cut = TextSearchHit {
+        text_offset: 100,
+        ..hit(7, "let Total = total", vec![4..9, 12..17])
+    };
+    let empty = hit(9, "x", Vec::new());
+    let found = TextSearchResults {
+        files: vec![TextSearchFileHits {
+            path: "a.rs".to_owned(),
+            hits: vec![cut, empty],
+        }],
+        ..TextSearchResults::default()
+    };
+    let first = |line| {
+        let path = "a.rs".to_owned();
+        first_match(&found, &HitId { path, line })
+    };
+
+    assert_eq!(
+        first(7),
+        Some(LineMatch {
+            text: "Total".to_owned(),
+            column: 104
+        })
+    );
+    assert_eq!(first(9), None);
+    assert_eq!(first(8), None);
+}

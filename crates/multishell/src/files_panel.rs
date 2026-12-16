@@ -36,6 +36,7 @@ use crate::agents::BoardCover;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
 use crate::text_width::line_width_in;
@@ -83,6 +84,8 @@ pub(crate) struct FileOpening {
     pub(crate) worktree: WorktreeId,
     pub(crate) path: String,
     pub(crate) line: Option<usize>,
+    /// What the Search page found first on the line.
+    pub(crate) found: Option<LineMatch>,
     /// The Changes page opens the file's diff.
     pub(crate) page: PanelPage,
 }
@@ -588,6 +591,7 @@ impl FilesPanel {
                 worktree,
                 path: row.path.clone(),
                 line: None,
+                found: None,
                 page,
             }));
         }
@@ -600,13 +604,6 @@ impl FilesPanel {
 
     pub(crate) fn filter(&self) -> &str {
         self.shown_state().map_or("", |state| state.filter.as_str())
-    }
-
-    /// What the worktree's Search page looks for, which a file it opens selects;
-    /// `None` for a pattern, whose text is no literal to find.
-    pub(crate) fn search_text_of(&self, worktree: &WorktreeId) -> Option<&str> {
-        let query = &self.worktrees.get(worktree)?.search.query;
-        (!query.text.is_empty() && !query.is_regular_expression).then_some(query.text.as_str())
     }
 
     fn edit_query(
@@ -852,11 +849,16 @@ impl FilesPanel {
         let Some(state) = self.worktrees.get_mut(&worktree) else {
             return;
         };
+        let found = state
+            .search
+            .results()
+            .and_then(|results| search_rows::first_match(results, &hit));
         state.search.selected = Some(hit.clone());
         cx.emit(FilesPanelEvent::OpenFile(FileOpening {
             worktree,
             path: hit.path,
             line: Some(hit.line),
+            found,
             page: PanelPage::Search,
         }));
         cx.notify();
@@ -1241,7 +1243,7 @@ mod tests {
                     line: *line,
                     text: "foo".to_owned(),
                     text_offset: 0,
-                    matches: Vec::new(),
+                    matches: std::iter::once(0..3).collect(),
                     match_count: 1,
                     is_cut_at_start: false,
                     is_cut_at_end: false,
@@ -1297,9 +1299,7 @@ mod tests {
 
         let opening = panel.opened.borrow()[0].clone();
         assert_eq!(opening.worktree, repository);
-        let text =
-            panel.update(|panel, _| panel.search_text_of(&opening.worktree).map(str::to_owned));
-        assert_eq!(text.as_deref(), Some("foo"));
+        assert_eq!(opening.found.unwrap().text, "foo");
     }
 
     #[test]

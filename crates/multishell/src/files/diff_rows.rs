@@ -61,6 +61,14 @@ impl DiffRow {
         }
     }
 
+    /// Where byte `offset` of the line as the file holds it is drawn.
+    pub(crate) fn drawn_offset(&self, offset: usize) -> usize {
+        match &self.source {
+            Some(source) => CutLine::new(source).drawn_offset(offset),
+            None => offset,
+        }
+    }
+
     /// A stretch of the drawn text as the file holds it, so a copy takes its
     /// tabs and the whole of a cut line where it reaches the mark.
     pub(crate) fn source_text(&self, drawn: Range<usize>) -> &str {
@@ -171,6 +179,11 @@ impl CutLine {
         }
         drawn
     }
+}
+
+/// A piece of a line as its row draws it, for find, which reads the rows.
+pub(crate) fn as_drawn(text: &str) -> String {
+    CutLine::new(text).drawn_text()
 }
 
 fn row_kind(kind: LineKind) -> RowKind {

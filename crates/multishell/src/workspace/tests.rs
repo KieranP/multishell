@@ -954,7 +954,10 @@ fn a_searched_files_find_bar_takes_the_keyboard_only_in_the_worktree_in_view() {
         let worktree = PathBuf::from(worktree);
         let go_to = crate::files::GoTo {
             line: 3,
-            find_text: Some("foo".to_owned()),
+            found: Some(crate::files::LineMatch {
+                text: "foo".to_owned(),
+                column: 0,
+            }),
         };
         window
             .update(cx, |workspace, window, cx| {

@@ -60,11 +60,11 @@ where it falls short of the Swift build, Costs says so.
 - **The bar's step buttons go across files**: every change of every file is a
   stop, ordered by where it starts in the list, and a file still to be read is a
   stop at its header (owner's pick): it is then read, and the next step goes
-  into its changes. A step counts from the last stepped change while it is still
-  laid out, else from the list's top.
+  into its changes. A step counts from where a file tab's does.
 - **The stepped change is boxed, as in a file tab**, and the box stays on its
-  change as files above it are read; it goes once its own file is read again,
-  as a file tab's does, or on a collapse, a fold opened or a layout switch.
+  change as files above it are read and as its own is read again. It goes as a
+  file tab's does, and on a collapse, a fold opened or a layout switch. A hide or
+  another scope drops every file's rows, so there it returns with its file's.
 - **The bar carries the title, the file count, the totals, the step buttons and
   the Modified | Branch and Unified | Split switches**, the switches shared with
   file tabs, and ends in a menu as a file tab's bar does (owner's choice in
@@ -103,13 +103,15 @@ where it falls short of the Swift build, Costs says so.
   Swift it took the file whose text view had the keyboard.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
-  the base under Branch, and only nested repositories changed.
+  the base under Branch, and only nested repositories changed. Under Modified a
+  Show Branch button makes the switch where the project has a base.
 - **A failed Branch read says so in place of Reading**, in the Changes footer's
   words, while that base is still the one asked for. Files another scope or
   base listed go, not being the changes since it; a failed read again of the
   same base keeps the files it listed.
 - **An image, an empty, binary, too large, missing or unreadable file shows its
-  notice** in its box, as its file tab would.
+  notice** in its box, as its file tab would. An image's and one past the row
+  cap carry Open File, as the file's own tab shows them.
 - **Fold rows wear the Projects panel's selection colours**, the theme having no
   fold key of its own.
 

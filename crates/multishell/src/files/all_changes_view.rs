@@ -21,7 +21,7 @@ use super::file_tab_view::{
     find_overlay, layout_switch, line_counts, measured_width, offers_change_scope, scope_switch,
     step_button,
 };
-use super::notice::open_in_editor_button;
+use super::notice::page_button;
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
@@ -36,8 +36,9 @@ use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace::open_file_in_tab;
-use crate::workspace_state::saved_workspace;
+use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::display_name;
+use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
 /// Each file's box stands this far in from the tab's sides.
@@ -59,6 +60,7 @@ pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
     let left = f32::from(list.left()) + inset;
     (left, (f32::from(list.size.width) - 2.0 * inset).max(0.0))
 }
+pub(super) const SHOW_BRANCH_SELECTOR: &str = "all-changes-show-branch";
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
 /// How tall an item is drawn, a notice about two rows: its text's font is not
@@ -312,6 +314,9 @@ impl AllChangesTab {
         let base = saved_workspace(cx)
             .and_then(|workspace| workspace.worktree(&self.worktree))
             .and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
+        let offers_branch = self.has_listed
+            && base.is_some()
+            && saved_workspace(cx).is_some_and(|it| it.change_scope == ChangeScope::Modified);
         let current = changes_listing_order(&self.worktree, cx);
         let failed_base = base.filter(|_| self.has_failed_read(current.as_ref()));
         let (title, detail) = if let Some(base) = failed_base {
@@ -351,6 +356,19 @@ impl AllChangesTab {
                     .text_color(color(InterfaceColorKey::TextTertiary))
                     .child(detail)
             }))
+            .when(offers_branch, |page| {
+                page.child(
+                    page_button(
+                        "all-changes-show-branch",
+                        t!("all-changes-show-branch"),
+                        theme,
+                    )
+                    .debug_selector(|| SHOW_BRANCH_SELECTOR.to_owned())
+                    .on_click(|_, _, cx| {
+                        change(cx, |store| store.set_change_scope(ChangeScope::Branch));
+                    }),
+                )
+            })
             .into_any_element()
     }
 }
@@ -361,9 +379,8 @@ fn empty_text(worktree: &WorktreeId, cx: &App) -> (String, Option<String>) {
     let workspace = saved_workspace(cx);
     let entry = workspace.and_then(|workspace| workspace.worktree(worktree));
     let base = entry.and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
-    let is_branch = workspace.is_some_and(|workspace| {
-        workspace.change_scope == multishell_core::model::settings::ChangeScope::Branch
-    });
+    let is_branch =
+        workspace.is_some_and(|workspace| workspace.change_scope == ChangeScope::Branch);
     if let (true, Some(base)) = (is_branch, base) {
         return (
             t!(
@@ -629,14 +646,16 @@ fn item_element(
             fold(*index, rows.clone(), file, shows_split, look, entity)
         }
         Item::Notice { file: index } => {
-            let (text, offers_editor) = match &file.content {
-                Content::Notice(notice) => (notice.text.clone(), notice.offers_editor),
-                Content::Unread | Content::Rows(_) => (t!("all-changes-reading"), false),
+            let (text, action) = match &file.content {
+                Content::Notice(notice) => (notice.text.clone(), notice.action),
+                Content::Unread | Content::Rows(_) => (t!("all-changes-reading"), None),
             };
-            let button = (offers_editor && look.is_on_this_machine).then(|| {
-                let id = format!("all-changes-editor-{index}");
-                open_in_editor_button(id, &look.worktree, &file.change.path, look.theme)
-            });
+            let button = action
+                .filter(|action| action.is_offered(look.is_on_this_machine))
+                .map(|action| {
+                    let id = format!("all-changes-notice-{index}");
+                    action.button(id, &look.worktree, &file.change.path, look.theme)
+                });
             boxed(
                 colors,
                 div()

@@ -4,6 +4,7 @@
 mod all_changes;
 mod all_changes_view;
 mod bar_menu;
+mod change_anchor;
 mod change_steps;
 mod diff_rows;
 mod diff_view;
@@ -34,6 +35,7 @@ pub(crate) use file_tab::{FileTab, GoTo};
 pub(crate) use file_tab_scroll::file_tab_scrolls;
 pub(crate) use file_tab_view::change_scope_segments;
 pub(crate) use find_matches::FindBarReport;
+pub(crate) use find_matches::LineMatch;
 
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;

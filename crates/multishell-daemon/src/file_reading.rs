@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use multishell_core::model::settings::DiffAlgorithm;
 use serde::{Deserialize, Serialize};
 
-use crate::git::{ChangesSince, GitRefusal};
+use crate::git::{ChangeKind, ChangesSince, GitRefusal};
 use committed_side::{
-    CommittedSide, committed_bytes, committed_size, is_ignored, patches, resolved_side,
+    CommittedSide, change_letter, committed_bytes, committed_size, is_ignored, patches,
+    resolved_side,
 };
 use on_disk::{FileOnDisk, RepositoryLocation, is_spelled_as_given};
 use patch::{ParsedPatch, marking_staged, plain_lines};
@@ -68,6 +69,10 @@ pub struct FileReadOrder {
 pub struct FileRead {
     pub content: FileContent,
     pub is_file_gone: bool,
+    /// Against what the read counts from; `None` where nothing changed or git
+    /// could not say.
+    #[serde(default)]
+    pub change: Option<ChangeKind>,
 }
 
 /// What a file tab shows: rows, an image, or a notice in their place.
@@ -122,6 +127,7 @@ impl FileRead {
         FileRead {
             content,
             is_file_gone,
+            change: None,
         }
     }
 }
@@ -202,31 +208,6 @@ pub(crate) async fn read_file(
     let Ok((on_disk, repository, is_spelled_as_given)) = blocking else {
         return FileRead::of(FileContent::Unreadable, false);
     };
-    let data = match on_disk {
-        FileOnDisk::Bytes(bytes) => Some(bytes),
-        FileOnDisk::Gone => None,
-        FileOnDisk::Unreadable => return FileRead::of(FileContent::Unreadable, false),
-        FileOnDisk::TooLarge(bytes) => return FileRead::of(FileContent::TooLarge { bytes }, false),
-    };
-    // Text wins where an image's name holds bytes reading as text.
-    let reads_as_image = is_image
-        && data.as_ref().is_none_or(|bytes| {
-            let start = &bytes[..bytes.len().min(TEXT_START_LENGTH)];
-            !reads_as_text(start, start.len() < bytes.len())
-        });
-    if let Some(bytes) = &data
-        && !reads_as_image
-        && bytes.len() as u64 > TEXT_SIZE_LIMIT
-    {
-        return FileRead::of(
-            FileContent::TooLarge {
-                bytes: bytes.len() as u64,
-            },
-            false,
-        );
-    }
-    let is_gone = data.is_none();
-    let is_own_repository = repository.directory == worktree;
     let reader = Reader {
         git,
         directory: &repository.directory,
@@ -238,20 +219,54 @@ pub(crate) async fn read_file(
         &repository.directory,
         &repository.path,
         &order.since,
-        is_own_repository,
-        is_gone,
+        repository.directory == worktree,
+        matches!(on_disk, FileOnDisk::Gone),
     )
     .await;
-    let Ok(side) = side else {
-        return FileRead::of(FileContent::Unreadable, is_gone);
+    let mut read = reader
+        .content(on_disk, is_image, is_spelled_as_given, side.as_ref().ok())
+        .await;
+    if let Ok(side) = &side {
+        read.change = match change_by_rows(&read, side) {
+            RowsTell::Change(change) => change,
+            RowsTell::Nothing => reader.change_by_git(side).await.unwrap_or(None),
+        };
+    }
+    read
+}
+
+/// What a read's rows say of its file's change, `Nothing` where only git can.
+enum RowsTell {
+    Change(Option<ChangeKind>),
+    Nothing,
+}
+
+fn change_by_rows(read: &FileRead, side: &CommittedSide) -> RowsTell {
+    if read.is_file_gone {
+        return RowsTell::Change(Some(ChangeKind::Deleted));
+    }
+    let FileContent::Text {
+        lines,
+        has_mode_change,
+        ..
+    } = &read.content
+    else {
+        return RowsTell::Nothing;
     };
-    if reads_as_image {
-        return reader.image(data, &side).await;
+    let is_every_line = |kind| lines.iter().all(|line| line.kind == kind);
+    // No rows, or every row alike, may be a file committed empty or one taken
+    // out of the index.
+    if lines.is_empty() || is_every_line(LineKind::Removed) {
+        return RowsTell::Nothing;
     }
-    match reader.text(data, is_spelled_as_given, &side).await {
-        Ok(read) => read,
-        Err(_) => FileRead::of(FileContent::Unreadable, is_gone),
+    if is_every_line(LineKind::Added) {
+        return match side.size {
+            None => RowsTell::Change(Some(ChangeKind::Added)),
+            Some(_) => RowsTell::Nothing,
+        };
     }
+    let is_modified = *has_mode_change || !is_every_line(LineKind::Context);
+    RowsTell::Change(is_modified.then_some(ChangeKind::Modified))
 }
 
 /// One read's git and file, in the repository the file belongs to.
@@ -263,6 +278,69 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// `side` is `None` where git could not say what the file counts from.
+    async fn content(
+        &self,
+        on_disk: FileOnDisk,
+        is_image: bool,
+        is_spelled_as_given: bool,
+        side: Option<&CommittedSide>,
+    ) -> FileRead {
+        let data = match on_disk {
+            FileOnDisk::Bytes(bytes) => Some(bytes),
+            FileOnDisk::Gone => None,
+            FileOnDisk::Unreadable => return FileRead::of(FileContent::Unreadable, false),
+            FileOnDisk::TooLarge(bytes) => {
+                return FileRead::of(FileContent::TooLarge { bytes }, false);
+            }
+        };
+        // Text wins where an image's name holds bytes reading as text.
+        let reads_as_image = is_image
+            && data.as_ref().is_none_or(|bytes| {
+                let start = &bytes[..bytes.len().min(TEXT_START_LENGTH)];
+                !reads_as_text(start, start.len() < bytes.len())
+            });
+        if let Some(bytes) = &data
+            && !reads_as_image
+            && bytes.len() as u64 > TEXT_SIZE_LIMIT
+        {
+            return FileRead::of(
+                FileContent::TooLarge {
+                    bytes: bytes.len() as u64,
+                },
+                false,
+            );
+        }
+        let is_gone = data.is_none();
+        let Some(side) = side else {
+            return FileRead::of(FileContent::Unreadable, is_gone);
+        };
+        if reads_as_image {
+            return self.image(data, side).await;
+        }
+        match self.text(data, is_spelled_as_given, side).await {
+            Ok(read) => read,
+            Err(_) => FileRead::of(FileContent::Unreadable, is_gone),
+        }
+    }
+
+    /// For a file still on disk whose rows cannot tell.
+    async fn change_by_git(&self, side: &CommittedSide) -> Result<Option<ChangeKind>, GitRefusal> {
+        let commit = side.commit.as_deref();
+        let said = change_letter(self.git, self.directory, self.path, commit).await?;
+        // Out of the index but on disk, it is the new file it is, as in the list.
+        let is_new = match said {
+            Some('D') => true,
+            None => side.size.is_none(),
+            Some('A') => return Ok(Some(ChangeKind::Added)),
+            Some(_) => return Ok(Some(ChangeKind::Modified)),
+        };
+        if is_new && !is_ignored(self.git, self.directory, self.path).await? {
+            return Ok(Some(ChangeKind::Added));
+        }
+        Ok(said.map(|_| ChangeKind::Deleted))
+    }
+
     /// The copy on disk, and the committed one where it differs and is in reach.
     async fn image(&self, on_disk: Option<Vec<u8>>, side: &CommittedSide) -> FileRead {
         let is_gone = on_disk.is_none();

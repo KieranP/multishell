@@ -153,7 +153,8 @@ Version 9 added these, each run off the read loop.
 - **`ReadFile`** answers the file on disk against its committed side, the order
   carrying the base (`HEAD` or a branch) and the diff algorithm: rows with their
   numbers and staged marks, both image copies' bytes, or a notice (`Binary`,
-  `Missing`, `TooLarge`, `Unreadable`), and whether the file is gone.
+  `Missing`, `TooLarge`, `Unreadable`), whether the file is gone, and
+  what the change did to it: added, deleted, modified or nothing.
   Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
 ## Agent hooks
