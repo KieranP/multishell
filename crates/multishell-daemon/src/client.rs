@@ -30,7 +30,8 @@ use crate::protocol::{
 use crate::service_tools::ServiceToolStatus;
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BranchOutcome, BranchRemoval, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
     WorktreeRemoval,
 };
 
@@ -312,6 +313,15 @@ impl Client {
         }
     }
 
+    /// The project's default remote fetched, `RequestFailure::FetchTimedOut`
+    /// where it never answered.
+    pub async fn fetch(&self, project: PathBuf) -> Result<(), ClientError> {
+        match self.request(RequestBody::Fetch { project }).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     pub async fn new_worktree_branches(
         &self,
         project: PathBuf,
@@ -337,6 +347,37 @@ impl Client {
             .await?
         {
             ReplyBody::BlockingBranch(existing) => Ok(existing),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// Asked before an update's question and again after its fetch.
+    pub async fn check_base_update(
+        &self,
+        asked: BaseUpdateCheck,
+    ) -> Result<Result<CheckedBaseUpdate, BaseUpdateRefusal>, ClientError> {
+        match self.request(RequestBody::CheckBaseUpdate(asked)).await? {
+            ReplyBody::BaseUpdateChecked(checked) => Ok(checked),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::BaseRemoteMissing` where no remote holds it any more.
+    pub async fn fetch_base(&self, worktree: PathBuf, base_ref: String) -> Result<(), ClientError> {
+        let body = RequestBody::FetchBase { worktree, base_ref };
+        match self.request(body).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::IndexLocked` where another git held the index.
+    pub async fn update_from_base(
+        &self,
+        update: BaseUpdate,
+    ) -> Result<BaseUpdateOutcome, ClientError> {
+        match self.request(RequestBody::UpdateFromBase(update)).await? {
+            ReplyBody::BaseUpdateRan(outcome) => Ok(outcome),
             _ => Err(ClientError::UnexpectedReply),
         }
     }
@@ -558,6 +599,15 @@ impl Client {
     ) -> Result<Option<WorktreeStatus>, ClientError> {
         match self.request(RequestBody::ReadStatus { worktree }).await? {
             ReplyBody::Status(status) => Ok(status),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// A watched project's branches and merges read again, their events sent
+    /// before this answers; nothing where it is not watched.
+    pub async fn read_branches(&self, project: PathBuf) -> Result<(), ClientError> {
+        match self.request(RequestBody::ReadBranches { project }).await? {
+            ReplyBody::Done => Ok(()),
             _ => Err(ClientError::UnexpectedReply),
         }
     }

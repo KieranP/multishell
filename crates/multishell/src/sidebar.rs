@@ -72,7 +72,7 @@ use pane_row::pane_row;
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{
     ClickHandler, HostLabel, ToggleFacts, collapsed_state, host_label, project_row,
-    project_row_look, toggle_area,
+    project_row_look, project_row_slot, toggle_area,
 };
 use worktree_menu::WorktreeNaming;
 use worktree_row::{
@@ -583,10 +583,12 @@ impl Sidebar {
                 .filter_map(|worktree| self.worktree_tabs.get(*worktree)?.state),
         );
         let shown_state = collapsed_state(is_expanded, state);
+        let is_fetching = projects::is_fetching(&id, cx);
         let spoken = spoken::project(SpokenProject {
             name: &project.name(),
             is_expanded,
             is_missing,
+            is_fetching,
             state: shown_state,
             worktree_count: worktrees_here.len(),
         });
@@ -599,7 +601,7 @@ impl Sidebar {
                 is_missing,
                 glyph: project_glyph(settings.icon_glyph.as_deref()),
                 tint: icon_tint_slot(settings.icon_tint()),
-                collapsed_state: shown_state,
+                slot: project_row_slot(is_fetching, shown_state),
             };
             toggle_area(
                 ("toggle-project", index),
@@ -707,6 +709,16 @@ impl Sidebar {
                 cx.notify();
             }),
         );
+        let fetched = id.clone();
+        let fetch = ContextMenuItem::new(
+            t!("action-fetch"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                projects::fetch_from_menu(fetched.clone(), cx);
+                cx.notify();
+            }),
+        )
+        .disabled(projects::is_fetching(id, cx));
         let settings_of = id.clone();
         let project_settings = ContextMenuItem::new(
             t!("action-project-settings"),
@@ -726,6 +738,7 @@ impl Sidebar {
         );
         Some(vec![
             new_worktree,
+            fetch,
             ContextMenuItem::Separator,
             project_settings,
             ContextMenuItem::Separator,

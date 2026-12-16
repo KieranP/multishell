@@ -46,8 +46,8 @@ The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
 `find`, `panes` `split`, `select`, `close`, `show`, `find` and
 `clear-status`, `config global` `list`, `get` and `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
-`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and
-`refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
+`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
+`refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
 `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,

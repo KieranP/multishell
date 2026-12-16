@@ -144,6 +144,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::ListSidebar {} => project_requests::list_sidebar(cx),
         ControlRequest::FilterSidebar { text } => project_requests::filter_sidebar(&text, cx),
+        ControlRequest::FetchProject { id } => {
+            return project_requests::fetch_project(&id, ask, client, cx);
+        }
         ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
         ControlRequest::NewWorktree { order } => {
             return new_worktree(order, asked_withdrawn, ask, client, cx);
@@ -542,13 +545,9 @@ fn project_holding(workspace: &SavedWorkspace, directory: &Path) -> Option<PathB
 }
 
 fn new_worktree_project(reference: &ProjectReference, cx: &App) -> Result<PathBuf, ControlRefusal> {
-    let workspace = saved_workspace(cx);
     match reference {
-        ProjectReference::Id { id } => workspace
-            .and_then(|workspace| project_with_control_id(workspace, id))
-            .cloned()
-            .ok_or_else(|| ControlRefusal::NoProject { id: id.clone() }),
-        ProjectReference::Holding { directory } => workspace
+        ProjectReference::Id { id } => project_requests::named_project(id, cx),
+        ProjectReference::Holding { directory } => saved_workspace(cx)
             .and_then(|workspace| project_holding(workspace, Path::new(directory)))
             .ok_or_else(|| ControlRefusal::NoProjectHolding {
                 path: directory.clone(),
@@ -892,6 +891,24 @@ mod tests {
             assert_eq!(select_worktree(&id, cx).refusal, refusal);
             assert_eq!(new_tab(&order, cx).refusal, refusal);
             assert!(saved_workspace(cx).unwrap().sessions.is_empty());
+        });
+    }
+
+    #[test]
+    fn the_helper_is_refused_a_project_not_in_the_sidebar_and_given_one_that_is() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+
+        cx.update(|cx| {
+            let listed = saved_workspace(cx).unwrap().projects[0].id().clone();
+            let id = control_id::project(&listed.display().to_string());
+            assert_eq!(project_requests::named_project(&id, cx), Ok(listed));
+            assert_eq!(
+                project_requests::named_project("p-00000000", cx),
+                Err(ControlRefusal::NoProject {
+                    id: "p-00000000".to_owned()
+                })
+            );
         });
     }
 

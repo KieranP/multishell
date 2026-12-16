@@ -61,6 +61,7 @@ pub(crate) struct SpokenProject<'a> {
     pub(crate) name: &'a str,
     pub(crate) is_expanded: bool,
     pub(crate) is_missing: bool,
+    pub(crate) is_fetching: bool,
     pub(crate) state: Option<SessionState>,
     pub(crate) worktree_count: usize,
 }
@@ -73,6 +74,9 @@ pub(crate) fn project(project: SpokenProject<'_>) -> String {
     ];
     if project.is_missing {
         parts.push(t!("spoken-not-reachable"));
+    }
+    if project.is_fetching {
+        parts.push(t!("spoken-fetching"));
     }
     if project.state.is_some() {
         parts.push(state_name(project.state));
@@ -259,17 +263,18 @@ mod tests {
     }
 
     #[test]
-    fn a_collapsed_missing_project_says_its_worktrees_and_its_dot() {
+    fn a_collapsed_missing_project_being_fetched_says_each_before_its_dot() {
         let said = project(SpokenProject {
             name: "widgets",
             is_expanded: false,
             is_missing: true,
+            is_fetching: true,
             state: Some(SessionState::Done),
             worktree_count: 1,
         });
         assert_eq!(
             said,
-            "widgets, project, collapsed, 1 worktree, not reachable, Done"
+            "widgets, project, collapsed, 1 worktree, not reachable, fetching, Done"
         );
     }
 

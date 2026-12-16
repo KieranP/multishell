@@ -143,6 +143,10 @@ usage: multishell projects move PROJECT_ID --after PROJECT_ID
 usage: multishell projects refresh PROJECT_ID
     Ask git for its worktrees again, as its Refresh does, and return once
     it has answered.
+usage: multishell projects fetch PROJECT_ID
+    Fetch from its default remote, as its Fetch does, and return once the
+    worktrees and merge badges are read again. One under way already
+    answers at once.
 ";
 
 pub(crate) const TABS: &str = "\

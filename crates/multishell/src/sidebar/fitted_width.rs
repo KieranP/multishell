@@ -168,6 +168,7 @@ mod tests {
     use super::super::agents_row::agents_row;
     use super::super::hidden_section_row::hidden_section_row;
     use super::super::pane_row::pane_row;
+    use super::super::project_row::ProjectRowSlot;
     use super::super::project_row::{
         HostLabel, ToggleFacts, project_glyph, project_row, project_row_look, toggle_area,
     };
@@ -339,7 +340,7 @@ mod tests {
                         is_missing: false,
                         glyph: project_glyph(None),
                         tint: None,
-                        collapsed_state: None,
+                        slot: ProjectRowSlot::Icon,
                     };
                     let host = host.map(|text| HostLabel {
                         text: text.to_owned(),

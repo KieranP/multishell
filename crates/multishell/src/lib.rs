@@ -23,6 +23,8 @@ mod path_fit;
 mod platform;
 mod projects;
 mod quick_switcher;
+#[cfg(test)]
+mod scratch_project;
 mod screenshot;
 mod settings;
 mod shared_settings;

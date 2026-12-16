@@ -1,6 +1,7 @@
 //! The projects in the sidebar: added from a folder git names a repository,
 //! removed, reordered and collapsed, and which of them are missing from disk.
 
+mod fetch;
 mod remote_project_sheet;
 
 use std::collections::BTreeSet;
@@ -20,6 +21,7 @@ use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
+pub(crate) use fetch::{FetchFailure, fetch, fetch_from_menu, is_fetching};
 pub(crate) use remote_project_sheet::{RemoteProjectSheet, RemoteProjectSheetEvent};
 
 /// Projects drawn dimmed: those whose folder is not there, as the daemon's

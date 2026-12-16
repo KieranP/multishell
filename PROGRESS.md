@@ -1167,3 +1167,13 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The find bar, its actions and its field are one module for file tabs, All changes and panes.
 
 </details>
+
+<details>
+<summary>9b8fa5b5 Fetch, and updating from the base on the host (6h, 20a, part of 20b)</summary>
+
+- A hook starts through the project's Shell setting, or the login shell once that shell is gone.
+- A project's Fetch in its menu and `projects fetch`, with a spinner on its row; it ends once worktrees and merges are read again.
+- The daemon's half of Merge from Base and Rebase onto Base: every refusal checked against git, the base's remote fetched, and a conflict left in progress for someone to resolve. No menu asks for it yet.
+- The tests of an agent's first command run in each shell again. They had all run in `/bin/sh` since a shell could be chosen.
+
+</details>

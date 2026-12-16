@@ -9,13 +9,13 @@ use multishell_daemon::{Client, ClientError, WindowAsk};
 
 use super::{json_reply, main_window, no_window, project_with_control_id};
 use crate::agent_launch;
-use crate::projects::{self, unreachable_reason};
+use crate::projects::{self, FetchFailure, unreachable_reason};
 use crate::sidebar::Sidebar;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{Refreshed, list_again_on_request, unreadable_title};
 
-fn named_project(id: &str, cx: &App) -> Result<ProjectId, ControlRefusal> {
+pub(super) fn named_project(id: &str, cx: &App) -> Result<ProjectId, ControlRefusal> {
     saved_workspace(cx)
         .and_then(|workspace| project_with_control_id(workspace, id))
         .cloned()
@@ -105,6 +105,26 @@ pub(super) fn set_hidden_section_expanded(
     in_sidebar(cx, |sidebar, _, cx| {
         sidebar.set_hidden_section_expanded(&project, is_expanded, cx);
     })
+}
+
+/// Replied once the worktrees and merges are read again; a second one meanwhile at once.
+pub(super) fn fetch_project(id: &str, ask: WindowAsk, client: Client, cx: &mut App) {
+    let project = match named_project(id, cx) {
+        Ok(project) => project,
+        Err(refusal) => return client.answer_window_request(ask, ControlReply::refused(refusal)),
+    };
+    let fetching = projects::fetch(project, cx);
+    cx.spawn(async move |_| {
+        let reply = match fetching.await {
+            Ok(()) => ControlReply::done(),
+            Err(FetchFailure::NoGit) => ControlReply::refused(ControlRefusal::GitNotFound {}),
+            Err(FetchFailure::Failed { title, message }) => {
+                ControlReply::refused(ControlRefusal::Alert { title, message })
+            }
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
 }
 
 pub(super) fn filter_sidebar(text: &str, cx: &mut App) -> ControlReply {
