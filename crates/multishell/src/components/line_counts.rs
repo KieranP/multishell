@@ -1,6 +1,6 @@
 //! A change's `+N −N`, as a file's row, a bar and a header draw it.
 
-use gpui::{Div, SharedString, div, prelude::*, px};
+use gpui::{Div, Hsla, SharedString, div, prelude::*, px};
 
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::git_state::line_count_words;
@@ -18,6 +18,18 @@ pub(crate) fn line_counts(
     size: f32,
 ) -> Div {
     let git = |key| theme.interface_color(key, InterfaceSection::Git);
+    let colors = [InterfaceColorKey::Added, InterfaceColorKey::Removed].map(git);
+    line_counts_in(colors, insertions, deletions, shows_zero_sides, size)
+}
+
+/// `line_counts` in the colours given for its insertions and its deletions.
+pub(crate) fn line_counts_in(
+    [inserted_color, deleted_color]: [Hsla; 2],
+    insertions: usize,
+    deletions: usize,
+    shows_zero_sides: bool,
+    size: f32,
+) -> Div {
     let (inserted, deleted) = line_count_words(insertions, deletions);
     div()
         .flex_none()
@@ -30,14 +42,14 @@ pub(crate) fn line_counts(
         .when(shows_zero_sides || insertions > 0, |counts| {
             counts.child(
                 div()
-                    .text_color(git(InterfaceColorKey::Added))
+                    .text_color(inserted_color)
                     .child(SharedString::from(inserted)),
             )
         })
         .when(shows_zero_sides || deletions > 0, |counts| {
             counts.child(
                 div()
-                    .text_color(git(InterfaceColorKey::Removed))
+                    .text_color(deleted_color)
                     .child(SharedString::from(deleted)),
             )
         })

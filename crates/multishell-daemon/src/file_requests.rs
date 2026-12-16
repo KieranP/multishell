@@ -1,7 +1,9 @@
 //! The answers to the Files panel's and file tabs' requests, each run off the connection's read
 //! loop.
 
-use crate::file_reading::{LinkOpening, file_opening, is_file_gone, link_opening, read_file};
+use crate::file_reading::{
+    LinkOpening, file_opening, is_file_gone, link_opening, page_image, read_file,
+};
 use crate::git::{SearchOutcome, folder_entries, list_files, search_text};
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktree_requests::{Answering, RunningOperations, git, refused};
@@ -90,6 +92,15 @@ pub(crate) fn answer_later(
                 tokio::task::spawn_blocking(move || is_file_gone(&path, &worktree))
                     .await
                     .map(ReplyBody::IsFileGone)
+                    .map_err(|error| RequestFailure::Git(error.to_string()))
+            })
+        }
+        RequestBody::ReadPageImage { worktree, path } => {
+            let (worktree, path) = (worktree.clone(), path.clone());
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || page_image(&path, &worktree))
+                    .await
+                    .map(ReplyBody::PageImage)
                     .map_err(|error| RequestFailure::Git(error.to_string()))
             })
         }

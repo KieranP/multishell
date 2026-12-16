@@ -192,7 +192,7 @@ pub(crate) struct FileTab {
     pub(super) text_menu: Option<TextMenu>,
     /// The selection Cmd+F last put in the field.
     taken_find_text: Option<String>,
-    go_to: Option<GoTo>,
+    pub(super) go_to: Option<GoTo>,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -374,6 +374,9 @@ impl FileTab {
 
     /// A Search page's hit: its line brought into view and its match selected.
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
+        if self.shows_page(cx) {
+            return;
+        }
         self.forget_place();
         if let Some(found) = &go_to.found {
             self.show_find_text(&found.text, window, cx);
@@ -684,6 +687,9 @@ impl FileTab {
     }
 
     pub(super) fn step_ends(&self, cx: &App) -> (bool, bool) {
+        if self.shows_page(cx) {
+            return (false, false);
+        }
         let found = self.shown_changes(cx);
         let origin = self.step_origin(&found, cx);
         (
@@ -756,7 +762,7 @@ impl FileTab {
         direction: CycleDirection,
         cx: &App,
     ) -> Option<BarRefusal> {
-        if let Some(refusal) = self.refusal_to_act_on_rows() {
+        if let Some(refusal) = self.refusal_to_find(cx) {
             return Some(refusal);
         }
         if let Shown::Text(rows) = &self.shown
@@ -780,9 +786,15 @@ impl FileTab {
         }
     }
 
-    /// Not over an image, nor before the file is read.
-    pub(crate) fn takes_find(&self) -> bool {
-        matches!(self.shown, Shown::Text(_) | Shown::Notice(_))
+    /// A page draws no rows to find in or step through, though it is drawn from them.
+    pub(crate) fn refusal_to_find(&self, cx: &App) -> Option<BarRefusal> {
+        let on_a_page = || self.shows_page(cx).then_some(BarRefusal::ShowsRenderedPage);
+        self.refusal_to_act_on_rows().or_else(on_a_page)
+    }
+
+    /// Not over an image or a page, nor before the file is read.
+    pub(crate) fn takes_find(&self, cx: &App) -> bool {
+        matches!(self.shown, Shown::Text(_) | Shown::Notice(_)) && !self.shows_page(cx)
     }
 
     /// The find text while the bar is up.
@@ -790,12 +802,13 @@ impl FileTab {
         self.find_field.as_ref().map(|_| self.find.text.as_str())
     }
 
-    /// No bar is drawn over an image or a notice, though a find kept there
+    /// No bar is drawn over an image, a notice or a page, though a find kept there
     /// comes back with the rows.
-    pub(crate) fn find_bar_report(&self) -> Option<FindBarReport> {
+    pub(crate) fn find_bar_report(&self, cx: &App) -> Option<FindBarReport> {
         self.find_field.as_ref()?;
         match &self.shown {
             Shown::Image(_) | Shown::Notice(_) => None,
+            Shown::Text(_) if self.shows_page(cx) => None,
             Shown::Text(_) => Some(self.find.report(true)),
             Shown::Nothing => Some(self.find.report(false)),
         }
@@ -1303,7 +1316,7 @@ pub(super) mod tests {
             crate::app::bind_keys(&ShortcutOverrides::on(ShortcutPlatform::Linux), &[], cx);
         });
         let selected = |cx: &mut gpui::VisualTestContext| {
-            let report = view.read_with(cx, |view, _| view.find_bar_report());
+            let report = view.read_with(cx, |view, cx| view.find_bar_report(cx));
             report.unwrap().selected
         };
         cx.simulate_keystrokes("ctrl-f");
@@ -1321,8 +1334,9 @@ pub(super) mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         let (view, cx) = shown_tab(cx);
-        let report =
-            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |view, _| view.find_bar_report());
+        let report = |cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |view, cx| view.find_bar_report(cx))
+        };
 
         view.update_in(cx, |view, window, cx| {
             view.show_find_text("points", window, cx);
@@ -1361,9 +1375,9 @@ pub(super) mod tests {
             view.shown = Shown::Notice(Notice::binary(3));
         });
 
-        let (report, text, refusal) = view.read_with(cx, |view, _| {
+        let (report, text, refusal) = view.read_with(cx, |view, cx| {
             (
-                view.find_bar_report(),
+                view.find_bar_report(cx),
                 view.find_bar_text().map(str::to_owned),
                 view.refusal_to_act_on_rows(),
             )

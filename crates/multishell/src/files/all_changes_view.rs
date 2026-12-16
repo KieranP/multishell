@@ -281,7 +281,7 @@ impl AllChangesTab {
                 )
             })
             .when(!counts.is_empty(), |bar| {
-                bar.child(bar_line_counts(counts, theme, metrics))
+                bar.child(bar_line_counts(counts, false, theme, metrics))
             })
             .child(div().flex_1().min_w(px(8.0)))
             .when(self.has_change_to_step_to(), |bar| {

@@ -220,6 +220,9 @@ impl FileTab {
         if !self.focus_handle.is_focused(window) {
             return cx.propagate();
         }
+        if self.shows_page(cx) {
+            return;
+        }
         let height = row_height(file_font(cx).1);
         let distance = match action.stride {
             Stride::Character | Stride::Row => height,
@@ -246,6 +249,9 @@ impl FileTab {
         let Shown::Text(rows) = &self.shown else {
             return;
         };
+        if self.shows_page(cx) {
+            return;
+        }
         let selection = self.shown_selection(cx).cloned().unwrap_or_else(|| {
             let top = TextPoint {
                 row: self.rows_in_view(cx).start,

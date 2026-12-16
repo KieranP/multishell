@@ -1,7 +1,5 @@
 use multishell_highlight::Role;
 
-use crate::drawn_page::SYSTEM_CODE_FAMILY;
-
 /// Prose a little larger than code, as GitHub sets its 16 pt text over 13.6 pt code.
 const PROSE_OVER_CODE: f32 = 2.0;
 
@@ -21,7 +19,9 @@ pub struct PageColors {
     pub code_background: PageColor,
     pub divider: PageColor,
     pub faint_text: PageColor,
+    pub find_match: PageColor,
     pub link: PageColor,
+    pub selection_background: PageColor,
     pub text: PageColor,
 }
 
@@ -30,13 +30,11 @@ pub struct PageColors {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageStyle {
     css: String,
-    is_dark: bool,
 }
 
 impl PageStyle {
     /// `code_family` is `None` for the system's own code font.
     pub fn new(
-        is_dark: bool,
         colors: PageColors,
         role_color: impl Fn(Role) -> PageColor,
         code_family: Option<&str>,
@@ -44,16 +42,11 @@ impl PageStyle {
     ) -> Self {
         Self {
             css: css(&colors, role_color, code_family, code_size),
-            is_dark,
         }
     }
 
     pub(crate) fn css(&self) -> &str {
         &self.css
-    }
-
-    pub(crate) fn is_dark(&self) -> bool {
-        self.is_dark
     }
 }
 
@@ -90,26 +83,6 @@ pub(crate) fn role_class(role: Role) -> Option<&'static str> {
     })
 }
 
-/// Blitz finds a font for a letter the page's own lacks by its script, and an arrow or a symbol
-/// has none.
-const SYMBOL_FAMILIES: &str =
-    "\"Apple Symbols\", \"Noto Sans Symbols\", \"Noto Sans Symbols 2\", \"DejaVu Sans\"";
-
-/// What browsers do with an `align` attribute and Blitz does not: it ignores an image's, matches
-/// the rest in lower case alone and centres a centred table's text in place of the table.
-const ALIGN_RULES: &str = "\
-:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=center i] { text-align: -moz-center; }
-:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=justify i] { text-align: justify; }
-:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=left i] { text-align: -moz-left; }
-:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=right i] { text-align: -moz-right; }
-:is(img, table)[align=left i] { float: left; }
-:is(img, table)[align=right i] { float: right; }
-img:is([align=center i], [align=middle i]) { vertical-align: middle; }
-img[align=top i] { vertical-align: top; }
-table[align] { text-align: inherit; }
-table[align=center i] { margin-left: auto; margin-right: auto; }
-";
-
 fn css(
     colors: &PageColors,
     role_color: impl Fn(Role) -> PageColor,
@@ -120,7 +93,9 @@ fn css(
     let code_background = hex(colors.code_background);
     let divider = hex(colors.divider);
     let faint_text = hex(colors.faint_text);
+    let find_match = hex(colors.find_match);
     let link = hex(colors.link);
+    let selection_background = hex(colors.selection_background);
     let text = hex(colors.text);
     let code_family =
         code_family.map_or_else(String::new, |family| format!("{}, ", quoted(family)));
@@ -135,7 +110,7 @@ fn css(
 html {{ background: {background}; }}
 body {{
   margin: 0; color: {text};
-  font: {prose_size}px/1.6 system-ui, {SYMBOL_FAMILIES}, sans-serif;
+  font: {prose_size}px/1.6 -apple-system, system-ui, sans-serif;
 }}
 article {{ max-width: 980px; margin: 0 auto; padding: 24px 32px 48px; box-sizing: border-box; }}
 article > :first-child {{ margin-top: 0; }}
@@ -152,31 +127,33 @@ h6 {{ font-size: 0.85em; color: {faint_text}; }}
 p, ul, ol, blockquote, table, pre, details {{ margin: 0 0 16px; }}
 ul, ol {{ padding-left: 2em; }}
 li + li {{ margin-top: 0.25em; }}
-li.task-list-item {{ list-style: none; }}
-li > input[type=checkbox] {{ margin: 0 0.3em 0.25em -1.4em; vertical-align: middle; box-sizing: border-box; }}
-code, pre {{ font-family: {code_family}\"{SYSTEM_CODE_FAMILY}\", monospace, {SYMBOL_FAMILIES}; font-size: {code_size}px; }}
-kbd, samp, tt {{ font-family: {code_family}\"{SYSTEM_CODE_FAMILY}\", monospace; }}
-code {{ background: {code_background}; }}
-:not(pre) > code::before, :not(pre) > code::after {{
-  content: \"\\a0\"; letter-spacing: -0.2em; background: {code_background};
-}}
+li:has(> input[type=checkbox]) {{ list-style: none; }}
+li > input[type=checkbox] {{ margin: 0 0.3em 0.25em -1.4em; vertical-align: middle; }}
+code, pre {{ font-family: {code_family}ui-monospace, monospace; font-size: {code_size}px; }}
+code {{ padding: 0.2em 0.4em; border-radius: 6px; background: {code_background}; }}
 pre.code {{
   padding: 16px; border-radius: 6px; overflow: auto; line-height: 1.45;
   background: {code_background};
 }}
-pre code {{ background: none; }}
+pre code {{ padding: 0; background: none; }}
 blockquote {{
   margin-left: 0; padding: 0 1em; color: {faint_text};
   border-left: 0.25em solid {divider};
 }}
-table {{ max-width: 100%; border-collapse: collapse; }}
+table {{
+  display: block; width: max-content; max-width: 100%; overflow: auto;
+  border-collapse: collapse;
+}}
 th, td {{ padding: 6px 13px; border: 1px solid {divider}; }}
 th {{ font-weight: 600; background: {code_background}; }}
 img {{ max-width: 100%; }}
 hr {{ height: 0.25em; margin: 24px 0; border: 0; background: {divider}; }}
 body.svg article {{ max-width: none; height: 100vh; text-align: center; }}
 body.svg img {{ max-height: 100%; vertical-align: top; }}
-{ALIGN_RULES}{role_rules}"
+::selection {{ background: {selection_background}; }}
+::highlight(multishell-find) {{ background-color: {find_match}; }}
+::highlight(multishell-find-selected) {{ background-color: {selection_background}; }}
+{role_rules}"
     )
 }
 
@@ -204,8 +181,8 @@ fn quoted(family: &str) -> String {
 }
 
 #[cfg(test)]
-pub(crate) fn plain_style(is_dark: bool) -> PageStyle {
-    tests::style(is_dark, None)
+pub(crate) fn plain_style() -> PageStyle {
+    tests::style(None)
 }
 
 #[cfg(test)]
@@ -221,7 +198,7 @@ mod tests {
         }
     }
 
-    pub(super) fn style(is_dark: bool, code_family: Option<&str>) -> PageStyle {
+    pub(super) fn style(code_family: Option<&str>) -> PageStyle {
         let colors = PageColors {
             background: gray(1),
             code_background: PageColor {
@@ -230,19 +207,21 @@ mod tests {
             },
             divider: gray(3),
             faint_text: gray(4),
+            find_match: gray(8),
             link: gray(5),
+            selection_background: gray(9),
             text: gray(6),
         };
         let role_color = |role| match role {
             Role::Keyword => gray(0xaa),
             _ => gray(7),
         };
-        PageStyle::new(is_dark, colors, role_color, code_family, 12.5)
+        PageStyle::new(colors, role_color, code_family, 12.5)
     }
 
     #[test]
     fn the_page_is_drawn_in_the_themes_colours_alpha_kept() {
-        let style = style(true, None);
+        let style = style(None);
 
         for expected in [
             "html { background: #010101ff; }",
@@ -252,6 +231,8 @@ mod tests {
             "margin: 0; color: #060606ff;",
             ".hl-keyword { color: #aaaaaaff; }",
             ".hl-type { color: #070707ff; }",
+            "::selection { background: #090909ff; }",
+            "::highlight(multishell-find) { background-color: #080808ff; }",
         ] {
             assert!(style.css().contains(expected), "{expected}");
         }
@@ -260,20 +241,14 @@ mod tests {
 
     #[test]
     fn code_takes_the_file_font_and_prose_is_a_little_larger() {
-        let own = style(true, Some("JetBrains Mono"));
-        let system = style(true, None);
+        let own = style(Some("JetBrains Mono"));
+        let system = style(None);
 
-        assert!(
-            own.css().contains(
-                "font-family: \"JetBrains Mono\", \"Multishell System Code\", monospace, "
-            )
-        );
+        let own_family = "font-family: \"JetBrains Mono\", ui-monospace, monospace; ";
+        assert!(own.css().contains(own_family));
         assert!(own.css().contains("font: 14.5px/1.6 "));
-        assert!(
-            system
-                .css()
-                .contains("font-family: \"Multishell System Code\", monospace, ")
-        );
+        let system_family = "font-family: ui-monospace, monospace; ";
+        assert!(system.css().contains(system_family));
     }
 
     #[test]
@@ -288,7 +263,7 @@ mod tests {
     fn every_role_a_code_block_is_coloured_by_has_a_rule() {
         for role in COLOURED_ROLES {
             let class = role_class(role).unwrap();
-            assert!(plain_style(true).css().contains(&format!(".{class} {{")));
+            assert!(plain_style().css().contains(&format!(".{class} {{")));
         }
         assert_eq!(role_class(Role::Plain), None);
     }

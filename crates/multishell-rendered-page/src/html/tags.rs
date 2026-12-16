@@ -1,43 +1,23 @@
 use std::ops::Range;
 
 pub(super) enum Markup<'html> {
-    ClosingTag {
-        text: &'html str,
-        name: &'html str,
-    },
     OpeningTag(Tag<'html>),
-    /// Anything else as written, comments included.
-    Text(&'html str),
+    /// Text, closing tags and comments, as written.
+    Other(&'html str),
 }
 
 pub(super) struct Tag<'html> {
-    pub(super) text: &'html str,
-    name: &'html str,
-    pub(super) attributes: Vec<Attribute<'html>>,
+    text: &'html str,
+    attributes: Vec<Attribute<'html>>,
 }
 
-/// Its ranges are in its tag's text.
-pub(super) struct Attribute<'html> {
-    pub(super) name: &'html str,
-    /// The value without its quotes.
+struct Attribute<'html> {
+    name: &'html str,
+    /// Where its value is in the tag's text, without the quotes.
     value: Option<Range<usize>>,
-    /// From the name to the value's end.
-    pub(super) written: Range<usize>,
 }
 
 impl<'html> Tag<'html> {
-    pub(super) fn is_named(&self, name: &str) -> bool {
-        self.name.eq_ignore_ascii_case(name)
-    }
-
-    /// The first attribute so named, as a browser takes a repeated one.
-    pub(super) fn value(&self, name: &str) -> Option<&'html str> {
-        self.attributes
-            .iter()
-            .find(|attribute| attribute.name.eq_ignore_ascii_case(name))
-            .and_then(|attribute| Some(&self.text[attribute.value.clone()?]))
-    }
-
     /// The tag as written, but for each value that `rewrite` answers with a new one.
     pub(super) fn with_values(
         &self,
@@ -75,19 +55,15 @@ pub(super) fn split(html: &str) -> Vec<Markup<'_>> {
                 let Some((tag, end)) = tag(html, start, name_start) else {
                     break;
                 };
-                if text_start < start {
-                    pieces.push(Markup::Text(&html[text_start..start]));
-                }
-                pieces.push(if closing {
-                    Markup::ClosingTag {
-                        text: tag.text,
-                        name: tag.name,
-                    }
-                } else {
-                    Markup::OpeningTag(tag)
-                });
-                text_start = end;
                 position = end;
+                if closing {
+                    continue;
+                }
+                if text_start < start {
+                    pieces.push(Markup::Other(&html[text_start..start]));
+                }
+                pieces.push(Markup::OpeningTag(tag));
+                text_start = end;
             }
             _ => match comment_end(html, start) {
                 Some(end) => position = end,
@@ -96,7 +72,7 @@ pub(super) fn split(html: &str) -> Vec<Markup<'_>> {
         }
     }
     if text_start < html.len() {
-        pieces.push(Markup::Text(&html[text_start..]));
+        pieces.push(Markup::Other(&html[text_start..]));
     }
     pieces
 }
@@ -162,13 +138,11 @@ fn tag(html: &str, start: usize, name_start: usize) -> Option<(Tag<'_>, usize)> 
         attributes.push(Attribute {
             name: &html[name_start..name_end],
             value,
-            written: name_start - start..position - start,
         });
     }
     let end = position + 1;
     let tag = Tag {
         text: &html[start..end],
-        name: &html[name_start..name_end],
         attributes,
     };
     Some((tag, end))
@@ -186,9 +160,8 @@ mod tests {
         split(html)
             .iter()
             .map(|piece| match piece {
-                Markup::ClosingTag { text, name } => format!("closing {name} {text}"),
-                Markup::OpeningTag(tag) => format!("opening {} {}", tag.name, tag.text),
-                Markup::Text(text) => format!("text {text}"),
+                Markup::OpeningTag(tag) => format!("opening {}", tag.text),
+                Markup::Other(text) => format!("other {text}"),
             })
             .collect()
     }
@@ -202,24 +175,22 @@ mod tests {
                         .contains(&name)
                         .then(|| value.to_uppercase())
                 }),
-                Markup::ClosingTag { text, .. } | Markup::Text(text) => (*text).to_owned(),
+                Markup::Other(text) => (*text).to_owned(),
             })
             .collect()
     }
 
     #[test]
-    fn html_is_cut_at_its_tags_and_put_back_whole() {
+    fn html_is_cut_at_its_opening_tags_and_kept_whole() {
         let html = "a <b class='x'>c</b > 1 < 2 <br/>";
 
         assert_eq!(
             written(html),
             [
-                "text a ",
-                "opening b <b class='x'>",
-                "text c",
-                "closing b </b >",
-                "text  1 < 2 ",
-                "opening br <br/>",
+                "other a ",
+                "opening <b class='x'>",
+                "other c</b > 1 < 2 ",
+                "opening <br/>",
             ]
         );
     }
@@ -228,7 +199,7 @@ mod tests {
     fn a_bracket_in_a_quoted_value_ends_no_tag() {
         assert_eq!(
             written("<a title=\"x>y\">z"),
-            ["opening a <a title=\"x>y\">", "text z"]
+            ["opening <a title=\"x>y\">", "other z"]
         );
     }
 
@@ -238,7 +209,7 @@ mod tests {
             let html = format!("{comment}<b>");
             let pieces = written(&html);
             assert_eq!(pieces.len(), 2, "{pieces:?}");
-            assert_eq!(pieces[1], "opening b <b>");
+            assert_eq!(pieces[1], "opening <b>");
         }
     }
 
@@ -251,7 +222,7 @@ mod tests {
             "<a href=",
             "<",
         ] {
-            assert_eq!(written(html), [format!("text {html}")]);
+            assert_eq!(written(html), [format!("other {html}")]);
         }
     }
 

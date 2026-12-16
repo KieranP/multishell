@@ -2,13 +2,13 @@
 //! in for the switches where the bar has no room for them.
 
 use gpui::{AnyElement, Context, Hsla, prelude::*};
-use multishell_core::model::settings::{ChangeScope, FileTabLayout};
+use multishell_core::model::settings::{ChangeScope, FileTabLayout, FileTabRendering};
 
 use super::bar_menu::open_menu;
 use super::file_tab::FileTab;
 use super::file_tab_view::{
-    CHANGE_SCOPES, FILE_TAB_LAYOUTS, change_scope_name, chosen_change_scope, chosen_layout,
-    layout_name,
+    CHANGE_SCOPES, FILE_TAB_LAYOUTS, FILE_TAB_RENDERINGS, change_scope_name, chosen_change_scope,
+    chosen_layout, chosen_rendering, layout_name, rendering_name,
 };
 use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, dismissing};
 use crate::file_actions::file_menu_items;
@@ -28,6 +28,9 @@ pub(super) enum FileTabMenu {
 pub(super) struct OfferedSwitches {
     pub(super) change_scope: bool,
     pub(super) layout: bool,
+    /// Shown greyed, as over a page.
+    pub(super) is_layout_disabled: bool,
+    pub(super) rendering: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +45,11 @@ enum ViewMenuEntry {
         layout: FileTabLayout,
         is_chosen: bool,
     },
+    RenderingHeading,
+    Rendering {
+        rendering: FileTabRendering,
+        is_chosen: bool,
+    },
     Separator,
 }
 
@@ -49,6 +57,7 @@ enum ViewMenuEntry {
 fn view_menu_entries(
     chosen_scope: Option<ChangeScope>,
     chosen_layout: Option<FileTabLayout>,
+    chosen_rendering: Option<FileTabRendering>,
 ) -> Vec<ViewMenuEntry> {
     let scopes = chosen_scope.map(|chosen| {
         let options = CHANGE_SCOPES.map(|scope| ViewMenuEntry::ChangeScope {
@@ -64,7 +73,18 @@ fn view_menu_entries(
         });
         [&[ViewMenuEntry::LayoutHeading][..], &options].concat()
     });
-    let sections: Vec<Vec<ViewMenuEntry>> = scopes.into_iter().chain(layouts).collect();
+    let renderings = chosen_rendering.map(|chosen| {
+        let options = FILE_TAB_RENDERINGS.map(|rendering| ViewMenuEntry::Rendering {
+            rendering,
+            is_chosen: rendering == chosen,
+        });
+        [&[ViewMenuEntry::RenderingHeading][..], &options].concat()
+    });
+    let sections: Vec<Vec<ViewMenuEntry>> = scopes
+        .into_iter()
+        .chain(layouts)
+        .chain(renderings)
+        .collect();
     sections.join(&ViewMenuEntry::Separator)
 }
 
@@ -107,6 +127,7 @@ fn view_menu_items(
     view_menu_entries(
         offered.change_scope.then(|| chosen_change_scope(cx)),
         offered.layout.then(|| chosen_layout(cx)),
+        offered.rendering.then(|| chosen_rendering(cx)),
     )
     .into_iter()
     .map(|entry| match entry {
@@ -115,6 +136,7 @@ fn view_menu_items(
             ContextMenuItem::Heading(t!("files-panel-change-scope").into())
         }
         ViewMenuEntry::LayoutHeading => ContextMenuItem::Heading(t!("file-layout").into()),
+        ViewMenuEntry::RenderingHeading => ContextMenuItem::Heading(t!("file-rendering").into()),
         ViewMenuEntry::ChangeScope { scope, is_chosen } => ContextMenuItem::new(
             change_scope_name(scope),
             cx.listener(move |view, _, _, cx| {
@@ -129,6 +151,19 @@ fn view_menu_items(
             cx.listener(move |view, _, _, cx| {
                 view.bar_menu = None;
                 change(cx, |store| store.set_file_tab_layout(layout));
+                cx.notify();
+            }),
+        )
+        .with_check(is_chosen, mark_size, mark_color)
+        .disabled(offered.is_layout_disabled),
+        ViewMenuEntry::Rendering {
+            rendering,
+            is_chosen,
+        } => ContextMenuItem::new(
+            rendering_name(rendering),
+            cx.listener(move |view, _, _, cx| {
+                view.bar_menu = None;
+                change(cx, |store| store.set_file_tab_rendering(rendering));
                 cx.notify();
             }),
         )
@@ -184,23 +219,41 @@ mod tests {
         },
     ];
 
+    const RENDERING_SECTION: [ViewMenuEntry; 3] = [
+        ViewMenuEntry::RenderingHeading,
+        ViewMenuEntry::Rendering {
+            rendering: FileTabRendering::Source,
+            is_chosen: false,
+        },
+        ViewMenuEntry::Rendering {
+            rendering: FileTabRendering::Rendered,
+            is_chosen: true,
+        },
+    ];
+
     #[test]
-    fn the_view_menu_checks_the_chosen_scope_then_the_chosen_layout_in_sections_of_their_own() {
-        let entries = view_menu_entries(Some(ChangeScope::Branch), Some(FileTabLayout::Unified));
+    fn the_view_menu_checks_what_each_switch_has_chosen_in_a_section_of_its_own() {
+        let entries = view_menu_entries(
+            Some(ChangeScope::Branch),
+            Some(FileTabLayout::Unified),
+            Some(FileTabRendering::Rendered),
+        );
 
         assert_eq!(entries[..3], SCOPE_SECTION);
         assert_eq!(entries[3], ViewMenuEntry::Separator);
-        assert_eq!(entries[4..], LAYOUT_SECTION);
+        assert_eq!(entries[4..7], LAYOUT_SECTION);
+        assert_eq!(entries[7], ViewMenuEntry::Separator);
+        assert_eq!(entries[8..], RENDERING_SECTION);
     }
 
     #[test]
     fn a_switch_the_bar_does_not_offer_has_no_section_in_the_view_menu() {
         assert_eq!(
-            view_menu_entries(Some(ChangeScope::Branch), None),
+            view_menu_entries(Some(ChangeScope::Branch), None, None),
             SCOPE_SECTION
         );
         assert_eq!(
-            view_menu_entries(None, Some(FileTabLayout::Unified)),
+            view_menu_entries(None, Some(FileTabLayout::Unified), None),
             LAYOUT_SECTION
         );
     }
@@ -297,8 +350,10 @@ mod tests {
         let offered = OfferedSwitches {
             change_scope: true,
             layout: true,
+            is_layout_disabled: false,
+            rendering: true,
         };
-        for label in ["Branch", "Split"] {
+        for label in ["Branch", "Split", "Rendered"] {
             press_button(1, cx);
             let items = view.update(cx, |_, cx| {
                 view_menu_items(offered, Hsla::default(), 10.0, cx)
@@ -311,8 +366,21 @@ mod tests {
             assert_eq!(open_menu_of(&view, cx), None);
         }
 
-        let chosen = cx.update(|_, cx| (chosen_change_scope(cx), chosen_layout(cx)));
-        assert_eq!(chosen, (ChangeScope::Branch, FileTabLayout::Split));
+        let chosen = cx.update(|_, cx| {
+            (
+                chosen_change_scope(cx),
+                chosen_layout(cx),
+                chosen_rendering(cx),
+            )
+        });
+        assert_eq!(
+            chosen,
+            (
+                ChangeScope::Branch,
+                FileTabLayout::Split,
+                FileTabRendering::Rendered
+            )
+        );
     }
 
     #[gpui::test]

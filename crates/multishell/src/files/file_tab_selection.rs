@@ -404,6 +404,9 @@ impl FileTab {
         let Shown::Text(rows) = &self.shown else {
             return;
         };
+        if self.shows_page(cx) {
+            return;
+        }
         let column = self
             .shown_selection(cx)
             .map_or_else(|| searched_column(rows, cx), |selection| selection.column);

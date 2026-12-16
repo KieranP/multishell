@@ -77,7 +77,7 @@ impl FileTabView {
 
     fn refusal_to_find(&self, cx: &App) -> Option<BarRefusal> {
         match self {
-            FileTabView::File(view) => view.read(cx).refusal_to_act_on_rows(),
+            FileTabView::File(view) => view.read(cx).refusal_to_find(cx),
             FileTabView::AllChanges(view) => view.read(cx).refusal_to_find(),
         }
     }

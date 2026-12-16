@@ -11,7 +11,7 @@ use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
 use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
-use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder, ImageBytes, LinkOpening};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -580,6 +580,12 @@ pub(crate) enum RequestBody {
         worktree: PathBuf,
         path: String,
     },
+    /// An image a file's rendered page draws, `path` relative to `worktree`.
+    ReadPageImage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+    },
     /// Each agent's hook file on the host and whether ours are in it.
     ReadAgentHooks,
     /// Answered with every agent's file as the change left it.
@@ -656,6 +662,8 @@ pub(crate) enum ReplyBody {
     LinkOpening(LinkOpening),
     FileRead(Box<FileRead>),
     IsFileGone(bool),
+    /// `None` for one the page may not draw, or none there.
+    PageImage(Option<ImageBytes>),
     AgentHooks(Vec<AgentHookFile>),
     Done,
 }

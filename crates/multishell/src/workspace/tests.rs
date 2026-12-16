@@ -1144,7 +1144,7 @@ fn a_searched_files_find_bar_takes_the_keyboard_only_in_the_worktree_in_view() {
                 let tab = file_tabs.iter().find(is_searched).unwrap().id;
                 let area = workspace.tab_areas.get(&worktree).unwrap().read(cx);
                 let view = area.file_tab(tab).unwrap().read(cx);
-                view.find_bar_report().unwrap().text
+                view.find_bar_report(cx).unwrap().text
             })
             .unwrap();
         (had_keyboard, find_text)

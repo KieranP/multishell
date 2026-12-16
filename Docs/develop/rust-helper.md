@@ -70,9 +70,9 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
   its shell runs on the host it started on.
 - **`actions run` counts a tab on a host whose shell is not attached yet as in
   use**, since that shell outlived the app and may be busy.
-- **`config global` keeps `fileTabRendering` before anything draws it** (12h),
-  so a script's value holds for when rendered tabs land. Until then `tabs step`
-  never refuses `fileTabShowsRenderedPage`.
+- **`tabs find` is refused with `fileTabShowsRenderedPage`** until a page can be
+  searched (12h), as `tabs step` is for good. Closing a find left from the rows
+  still works.
 - **Alerts and questions are listed in the order they come up**, the one on
   screen first. `branch-publish` is named and never up until that question
   lands.

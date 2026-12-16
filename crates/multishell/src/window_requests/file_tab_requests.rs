@@ -199,6 +199,7 @@ pub(super) fn bar_refusal(refusal: BarRefusal, id: Uuid) -> ControlRefusal {
         BarRefusal::NotRead => ControlRefusal::FileTabNotRead { id },
         BarRefusal::ShowsImage => ControlRefusal::FileTabShowsImage { id },
         BarRefusal::ShowsNotice => ControlRefusal::FileTabShowsNotice { id },
+        BarRefusal::ShowsRenderedPage => ControlRefusal::FileTabShowsRenderedPage { id },
         BarRefusal::NoChangeThatWay => ControlRefusal::NoChangeThatWay { id },
         BarRefusal::NotYetTaken => ControlRefusal::StepNotYetTaken { id },
     }

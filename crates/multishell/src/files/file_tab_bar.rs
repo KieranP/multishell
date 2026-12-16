@@ -11,8 +11,9 @@ use super::file_tab::{FileTab, Shown};
 use super::file_tab_menus::{FileTabMenu, OfferedSwitches};
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_line_counts, change_scope_segments,
-    file_name, folder_crumb, layout_segments, layout_switch, offers_change_scope, scope_switch,
-    step_buttons, step_buttons_width, switch_text_size,
+    disabled_layout_switch, file_name, folder_crumb, layout_segments, layout_switch,
+    offers_change_scope, rendering_segments, rendering_switch, scope_switch, step_buttons,
+    step_buttons_width, switch_text_size,
 };
 use crate::appearance::Appearance;
 use crate::components::line_counts::line_counts_width;
@@ -37,6 +38,9 @@ pub(super) struct BarContent {
     /// Each switch's segments where the tab offers it.
     change_scope: Option<Vec<Segment>>,
     layout: Option<Vec<Segment>>,
+    rendering: Option<Vec<Segment>>,
+    /// A page is drawn in place of the rows, so what shows or counts changes is greyed.
+    is_page: bool,
 }
 
 impl BarContent {
@@ -48,6 +52,8 @@ impl BarContent {
         OfferedSwitches {
             change_scope: self.change_scope.is_some(),
             layout: self.layout.is_some(),
+            is_layout_disabled: self.is_page,
+            rendering: self.rendering.is_some(),
         }
     }
 
@@ -69,7 +75,9 @@ impl BarContent {
             ));
         }
         kept.extend([SPACER_WIDTH, MENU_BUTTON_SIDE]);
-        let switches = [&self.change_scope, &self.layout].into_iter().flatten();
+        let switches = [&self.change_scope, &self.layout, &self.rendering]
+            .into_iter()
+            .flatten();
         BarWidths {
             kept,
             switches: switches
@@ -153,6 +161,8 @@ impl FileTab {
             layout: rows
                 .is_some_and(|rows| rows.offers_split())
                 .then(|| layout_segments(cx)),
+            rendering: self.offers_rendering().then(|| rendering_segments(cx)),
+            is_page: self.shows_page(cx),
         }
     }
 
@@ -221,7 +231,12 @@ impl FileTab {
             .border_color(color(InterfaceColorKey::Border))
             .child(location)
             .when(has_counts, |bar| {
-                bar.child(bar_line_counts(content.counts, theme, metrics))
+                bar.child(bar_line_counts(
+                    content.counts,
+                    content.is_page,
+                    theme,
+                    metrics,
+                ))
             })
             .when(content.has_mode_change, |bar| {
                 bar.child(
@@ -248,10 +263,14 @@ impl FileTab {
                             .change_scope
                             .map(|segments| scope_switch(segments, theme, metrics)),
                     )
+                    .children(content.layout.map(|segments| match content.is_page {
+                        true => disabled_layout_switch(segments, theme, metrics),
+                        false => layout_switch(segments, theme, metrics),
+                    }))
                     .children(
                         content
-                            .layout
-                            .map(|segments| layout_switch(segments, theme, metrics)),
+                            .rendering
+                            .map(|segments| rendering_switch(segments, theme, metrics)),
                     ),
             })
             .child(self.menu_button(FileTabMenu::Actions, theme, cx))

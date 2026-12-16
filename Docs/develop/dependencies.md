@@ -53,8 +53,5 @@
   predates the `LICENSE` file, though its manifests at the tag already say MIT.
 - **INI's and HCL's licences are Apache-2.0 with no holder named in the text**,
   and neither ships a `NOTICE`.
-- **Blitz and stylo lay out a rendered page**, pinned exactly as a beta's API
-  moves between releases. stylo and its sibling crates are MPL-2.0, which asks
-  for their source to be reachable: `crates.txt` gives each one's address.
 - **The project icons are Phosphor's SVG files, copied in**, so they are in
   `THIRD-PARTY-NOTICES.md` and not in `crates.txt`.

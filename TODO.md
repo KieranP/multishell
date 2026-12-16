@@ -393,13 +393,15 @@ capture.sh does.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
       WKWebView on macOS, the default browser on Linux. Blitz was built as far
-      as a drawn page and is being taken out; Docs/develop/rust-port.md says
-      why. Swift's covers:
+      as a drawn page and taken out; Docs/develop/rust-port.md says why. No page
+      is drawn yet. Swift's covers:
   - [x] The page's HTML, built and tested: GitHub-flavoured Markdown with
         highlighted code, heading ids, footnotes, task lists and the tag filter.
-  - [ ] Blitz, its crates and their licence texts taken out, and Swift's page
-        style put back.
-  - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
+  - [x] Blitz, its crates and their licence texts taken out, and Swift's page
+        style and content policy put back.
+  - [x] The link rule and the public-address-only HTTPS client, built and tested
+        with no view to use them yet.
+  - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] macOS: the page in a web view that follows its pane, with menus,
         popovers and dialogs still above it, and no page scripts.
@@ -408,7 +410,7 @@ capture.sh does.
   - [ ] macOS: the theme's colours and the file font, and pinch zoom.
   - [ ] macOS: links by the pane's rule, with a beep for a refused one.
   - [ ] macOS: find, and the scroll kept until quit and across a re-read.
-  - [ ] The arrows, counts and Unified and Split switch off on a page, and
+  - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
   - [ ] Linux: the page opened in the default browser, with its images, for a
         file on this machine or on a remote host.
@@ -980,15 +982,15 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 23. Docs</summary>
+<details>
+<summary>[x] 23. Docs</summary>
 
 - [x] 23a. README.md and COMPAT.md for the Rust app.
 - [x] 23b. REVIEW.md's Swift names replaced by the Rust ones.
-- [ ] 23c. THIRD-PARTY-NOTICES.md listing what ships, the crates and grammars
+- [x] 23c. THIRD-PARTY-NOTICES.md listing what ships, the crates and grammars
       through `crates.txt`.
   - [x] Phosphor Icons.
-  - [ ] The texts kept for Blitz's crates taken out with them (12h).
+  - [x] The texts kept for Blitz's crates taken out with them (12h).
 - [x] 23d. Docs/design and Docs/develop with no Swift left.
   - [x] dependencies.md.
   - [x] The rest of Docs/develop, and the Docs/DEVELOP.md table.
