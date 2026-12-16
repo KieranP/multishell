@@ -1,5 +1,5 @@
-//! The CI page: the newest run's card over its workflows and jobs, or why there
-//! is none. See Docs/design/services/marks-and-pages.md.
+//! The CI page: the newest run's card over its workflows and jobs, then the runs
+//! before it, or why there is none. See Docs/design/services/marks-and-pages.md.
 
 use std::time::{Duration, SystemTime};
 
@@ -31,6 +31,7 @@ use crate::workspace_state::saved_workspace;
 const SCROLL_BAR: &str = "ci-scroll-bar";
 const LATEST_RUN: &str = "ci-latest-run";
 const RUN_LINK: &str = "ci-run-link";
+const HISTORY_NOTE: &str = "ci-history-note";
 const COMMIT_GAP: f32 = 6.0;
 /// Often enough that a run's "Started 4 minutes ago" is never a minute out.
 const AGE_TICK_INTERVAL: Duration = Duration::from_secs(30);
@@ -40,6 +41,7 @@ const AGE_TICK_INTERVAL: Duration = Duration::from_secs(30);
 pub(super) struct CiPageState {
     scroll: ScrollHandle,
     is_latest_run_collapsed: bool,
+    pub(super) shows_earlier_runs: bool,
     age_ticks: Option<Task<()>>,
 }
 
@@ -47,13 +49,15 @@ impl CiPageState {
     pub(super) fn follow(&mut self, is_shown: bool, cx: &mut Context<FilesPanel>) {
         if !is_shown {
             *self = CiPageState::default();
+            services::close_ci_runs(cx);
         } else if self.age_ticks.is_none() {
             self.age_ticks = Some(redraw_every(AGE_TICK_INTERVAL, cx));
         }
     }
 
-    pub(super) fn scroll_to_top(&self) {
+    pub(super) fn begin_another_worktree(&self, cx: &mut Context<FilesPanel>) {
         self.scroll.set_offset(Point::default());
+        services::close_ci_runs(cx);
     }
 }
 
@@ -86,28 +90,23 @@ pub(super) fn ci_page(
         theme,
         metrics,
     };
+    let run = run.clone();
     let is_expanded = !panel.ci_page.is_latest_run_collapsed;
     let header = drawing.section_header(
         LATEST_RUN,
         t!("panel-latest-run"),
         is_expanded,
-        |panel| {
+        |panel, _| {
             let is_collapsed = &mut panel.ci_page.is_latest_run_collapsed;
             *is_collapsed = !*is_collapsed;
         },
         cx,
     );
-    let workflows = services::workflows_of(run, &worktree, cx).to_vec();
-    let report = services::failure_report_of(run, &worktree, cx).cloned();
-    let is_report_cut_short = report.as_ref().is_some_and(|it| it.is_cut_short);
-    let notes = [
-        (is_expanded && is_report_cut_short).then(|| t!("panel-ci-report-cut")),
-        services::run_details_problem(run, &worktree, cx).filter(|_| is_expanded),
-        services::run_list_problem(&worktree, cx),
-    ];
-    let notes = notes.into_iter().flatten().enumerate();
-    let card = page_card(summary(run, &worktree, theme, metrics, cx), theme);
-    let rows = is_expanded.then(|| drawing.rows(&workflows, report.as_ref(), window, cx));
+    let card = page_card(summary(&run, &worktree, theme, metrics, cx), theme);
+    let rows = is_expanded.then(|| drawing.run_rows(&run, window, cx));
+    let earlier = drawing.earlier_runs(panel.ci_page.shows_earlier_runs, window, cx);
+    let problem = services::run_history_problem(&worktree, cx);
+    let note = problem.map(|it| page_note(HISTORY_NOTE.to_owned(), it, theme, metrics));
     let list = div()
         .id("ci-page")
         .flex_1()
@@ -121,7 +120,8 @@ pub(super) fn ci_page(
         .child(card)
         .child(header)
         .children(rows)
-        .children(notes.map(|(index, note)| page_note(index, note, theme, metrics)));
+        .children(earlier)
+        .children(note);
     let scrolled = panel.ci_page.scroll.clone();
     with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
 }
@@ -218,7 +218,8 @@ mod tests {
     use multishell_core::shared::files_panel::FilesPanelMode;
     use multishell_daemon::{
         BranchServices, BranchUpstream, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading,
-        CiRunDetails, CiRunStatus, ProjectServices, ServiceReadFailure, ServiceWebPage,
+        CiRunDetails, CiRunHistory, CiRunStatus, ProjectServices, ServiceReadFailure,
+        ServiceWebPage,
     };
 
     use super::super::tests::{FEATURE, PanelWindow, REPOSITORY, panel_window};
@@ -269,8 +270,13 @@ mod tests {
 
     fn hear_details(details: CiRunDetails, panel: &PanelWindow, visual: &VisualTestContext) {
         let reading = CiPageReading {
-            newest_run: Some(details),
+            details: vec![details],
+            ..CiPageReading::default()
         };
+        hear_reading(reading, panel, visual);
+    }
+
+    fn hear_reading(reading: CiPageReading, panel: &PanelWindow, visual: &VisualTestContext) {
         panel.cx.update(|cx| {
             hear_ci_page(PathBuf::from(FEATURE), reading, cx);
             cx.refresh_windows();
@@ -355,8 +361,8 @@ mod tests {
             buttons.iter().any(|it| it.starts_with("approve, ")),
             "{buttons:?}"
         );
-        click("ci-job 0 0", &mut visual);
-        click("ci-job 0 1", &mut visual);
+        click("ci-job r1 0 0", &mut visual);
+        click("ci-job r1 0 1", &mut visual);
 
         let page = ServiceWebPage::CiJob {
             id: "test-id".to_owned(),
@@ -376,7 +382,8 @@ mod tests {
         };
         hear_details(details, &panel, &visual);
         let shown = |cx: &mut VisualTestContext| {
-            ["ci-workflow 0", "ci-job 0 0", "page-note 0"].map(|it| cx.debug_bounds(it).is_some())
+            ["ci-workflow r1 0", "ci-job r1 0 0", "ci-run-note r1 0"]
+                .map(|it| cx.debug_bounds(it).is_some())
         };
         assert_eq!(shown(&mut visual), [true; 3]);
 
@@ -433,11 +440,11 @@ mod tests {
         let (_panel, mut visual) = page_reporting(excerpts, false);
         let tops = |cx: &mut VisualTestContext| {
             [
-                "ci-job 0 0",
-                "ci-job-text 0 0",
-                "ci-job 0 1",
-                "ci-run-output",
-                "ci-run-output-text 0",
+                "ci-job r1 0 0",
+                "ci-job-text r1 0 0",
+                "ci-job r1 0 1",
+                "ci-run-output r1",
+                "ci-run-output-text r1 0",
             ]
             .map(|it| cx.debug_bounds(it).map(|bounds| bounds.top()))
         };
@@ -445,7 +452,7 @@ mod tests {
         let drawn = tops(&mut visual);
         assert!(drawn.iter().all(Option::is_some), "{drawn:?}");
         assert!(drawn.is_sorted(), "{drawn:?}");
-        assert!(visual.debug_bounds("ci-job-text 0 1").is_none());
+        assert!(visual.debug_bounds("ci-job-text r1 0 1").is_none());
         let spoken = SpokenNodes::of(&mut visual);
         for text in ["unused import", "Run output", "config error"] {
             assert!(spoken.values("Label").contains(&text), "{text}");
@@ -467,7 +474,7 @@ mod tests {
             visual.simulate_keystrokes("secondary-c");
             visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
         };
-        let text = visual.debug_bounds("ci-job-text 0 0").unwrap();
+        let text = visual.debug_bounds("ci-job-text r1 0 0").unwrap();
         let (left, none) = (gpui::MouseButton::Left, Modifiers::none());
         let inset = gpui::point(px(1.0), px(1.0));
 
@@ -497,6 +504,153 @@ mod tests {
         ] {
             assert!(spoken.values("Label").contains(&text), "{text}");
         }
+    }
+
+    /// `r1` on the card over `r0` and `r-1`, each run's details read.
+    fn page_listing_earlier_runs() -> (PanelWindow, VisualTestContext) {
+        let (panel, visual) = page_of(Some(failed_run()));
+        hear_reading(reading_listing(&["r1", "r0", "r-1"]), &panel, &visual);
+        (panel, visual)
+    }
+
+    fn reading_listing(runs: &[&str]) -> CiPageReading {
+        let run = |id: &&str| CiRun {
+            id: (*id).to_owned(),
+            is_finished: true,
+            subject: Some(format!("Change {id}")),
+            ..failed_run()
+        };
+        let details = |id: &&str| CiRunDetails {
+            run: (*id).to_owned(),
+            report: Some(CiFailureReport {
+                excerpts: vec![excerpt(Some("lint"), &format!("broke {id}"), 0)],
+                is_cut_short: false,
+            }),
+            ..samples::ci_run_details(vec![samples::ci_job("lint", CiRunStatus::Failed)])
+        };
+        CiPageReading {
+            history: Some(CiRunHistory {
+                branch: "feat-pushed".to_owned(),
+                runs: runs.iter().map(run).collect(),
+                failure: None,
+                asked_for_run: Some("r1".to_owned()),
+            }),
+            details: runs.iter().map(details).collect(),
+        }
+    }
+
+    fn is_drawn(selector: &'static str, cx: &mut VisualTestContext) -> bool {
+        cx.debug_bounds(selector).is_some()
+    }
+
+    #[test]
+    fn earlier_runs_are_counted_under_a_title_closed_at_first_and_open_to_their_workflows() {
+        let (panel, mut visual) = page_listing_earlier_runs();
+        assert!(!is_drawn("ci-earlier-run r0", &mut visual));
+        let spoken = SpokenNodes::of(&mut visual);
+        assert!(spoken.labels("Button").contains(&"Earlier runs \u{b7} 2"));
+
+        click("ci-earlier-runs", &mut visual);
+        let tops = ["ci-earlier-run r0", "ci-earlier-run r-1"]
+            .map(|it| visual.debug_bounds(it).unwrap().top());
+        assert!(tops.is_sorted());
+        assert!(!is_drawn("ci-earlier-run r1", &mut visual));
+        assert!(!is_drawn("ci-workflow r0 0", &mut visual));
+
+        click("ci-earlier-run r0", &mut visual);
+        assert!(is_drawn("ci-workflow r0 0", &mut visual));
+        assert!(is_drawn("ci-job-text r0 0 0", &mut visual));
+        assert!(!is_drawn("ci-workflow r-1 0", &mut visual));
+        let opened = panel.cx.update(|cx| services::opened_ci_runs(cx));
+        assert_eq!(opened, ["r0"]);
+    }
+
+    #[test]
+    fn an_earlier_runs_row_is_read_out_by_its_subject_whether_it_ran_the_tip_and_its_status() {
+        let (_panel, mut visual) = page_listing_earlier_runs();
+        click("ci-earlier-runs", &mut visual);
+
+        let spoken = SpokenNodes::of(&mut visual);
+        let row = spoken.labelled("Change r0, the local tip")[0];
+        assert_eq!(
+            (row.role.as_str(), row.value.as_str()),
+            ("Button", "failed")
+        );
+    }
+
+    #[test]
+    fn a_run_stays_open_as_a_newer_one_comes_and_goes_with_the_list_or_the_page() {
+        let (panel, mut visual) = page_listing_earlier_runs();
+        let opens_r0 = |visual: &mut VisualTestContext| {
+            click("ci-earlier-runs", visual);
+            click("ci-earlier-run r0", visual);
+            assert!(is_drawn("ci-workflow r0 0", visual));
+        };
+        opens_r0(&mut visual);
+
+        hear_reading(reading_listing(&["r2", "r1", "r0"]), &panel, &visual);
+        assert!(is_drawn("ci-workflow r0 0", &mut visual));
+        assert!(!is_drawn("ci-workflow r1 0", &mut visual));
+
+        click("ci-earlier-runs", &mut visual);
+        click("ci-earlier-runs", &mut visual);
+        assert!(!is_drawn("ci-workflow r0 0", &mut visual));
+
+        click("ci-earlier-run r0", &mut visual);
+        for page in [PanelPage::Files, PanelPage::CiRuns] {
+            panel.cx.update(|cx| set_page(page, cx));
+            visual.run_until_parked();
+        }
+        assert!(!is_drawn("ci-earlier-run r0", &mut visual));
+        opens_r0(&mut visual);
+    }
+
+    #[test]
+    fn a_run_opened_is_closed_once_another_worktree_is_in_view() {
+        let (panel, mut visual) = page_listing_earlier_runs();
+        click("ci-earlier-runs", &mut visual);
+        click("ci-earlier-run r0", &mut visual);
+
+        for worktree in [REPOSITORY, FEATURE] {
+            panel.cx.update(|cx| {
+                change(cx, |store| store.select_worktree(Some(Path::new(worktree))));
+            });
+            visual.run_until_parked();
+        }
+
+        assert!(is_drawn("ci-earlier-run r0", &mut visual));
+        assert!(!is_drawn("ci-workflow r0 0", &mut visual));
+    }
+
+    #[test]
+    fn a_failed_list_says_why_under_the_runs_and_a_failed_run_under_its_own() {
+        let (panel, mut visual) = page_listing_earlier_runs();
+        let mut reading = reading_listing(&["r1", "r0"]);
+        reading.details[1].failure = Some(ServiceReadFailure::TimedOut);
+        if let Some(history) = &mut reading.history {
+            history.failure = Some(ServiceReadFailure::LoggedOut);
+        }
+        hear_reading(reading, &panel, &visual);
+        click("ci-earlier-runs", &mut visual);
+        click("ci-earlier-run r0", &mut visual);
+
+        let tops = ["ci-workflow r0 0", "ci-run-note r0 0", HISTORY_NOTE]
+            .map(|it| visual.debug_bounds(it).unwrap().top());
+        assert!(tops.is_sorted());
+        assert!(!is_drawn("ci-run-note r1 0", &mut visual));
+        let spoken = SpokenNodes::of(&mut visual);
+        for text in ["It did not answer in time.", "CircleCI is not logged in"] {
+            assert!(spoken.values("Label").contains(&text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_branch_whose_only_run_is_on_the_card_has_no_earlier_runs() {
+        let (panel, mut visual) = page_of(Some(failed_run()));
+        hear_reading(reading_listing(&["r1"]), &panel, &visual);
+
+        assert!(is_drawn(LATEST_RUN, &mut visual));
+        assert!(!is_drawn("ci-earlier-runs", &mut visual));
     }
 
     #[test]

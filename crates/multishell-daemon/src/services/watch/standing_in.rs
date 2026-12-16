@@ -8,6 +8,7 @@ use std::sync::Arc;
 use multishell_core::shared::files_panel::ServicePage;
 use tokio::sync::oneshot;
 
+use super::ci_page_reads::services_with_runs;
 use super::{ReadPlace, ServiceWatch};
 use crate::services::stand_in::ServiceStandIn;
 
@@ -121,7 +122,9 @@ impl ServiceWatch {
         let tools = self.tools.for_project(&watch.order.integrations);
         let has_page = match page {
             ServicePage::PullRequest => tools.gh.is_some() && services.pull_request.is_some(),
-            ServicePage::CiRuns => tools.circleci.is_some() && services.ci_run.is_some(),
+            ServicePage::CiRuns => {
+                tools.circleci.is_some() && services_with_runs(watch, worktree).is_some()
+            }
         };
         has_page.then(|| (panel.worktree.clone(), page))
     }

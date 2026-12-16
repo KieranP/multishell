@@ -147,22 +147,30 @@ fn pull_request_of<'a>(
         .max_by_key(|it| (!it.state.is_settled(), it.updated_at))
 }
 
+fn run_of<'a>(upstream: &BranchUpstream, answers: &'a ServiceAnswers) -> Option<&'a CiRun> {
+    let runs = &answers.ci_runs.as_ref()?.runs_by_branch;
+    runs.get(&upstream.branch)
+        .filter(|run| ran_where_pushed(run, upstream, answers))
+}
+
 /// A fork's branch of the same name ran somewhere else. Where either side is
 /// unsaid, the name alone decides.
-fn run_of<'a>(upstream: &BranchUpstream, answers: &'a ServiceAnswers) -> Option<&'a CiRun> {
-    let reading = answers.ci_runs.as_ref()?;
-    let run = reading.runs_by_branch.get(&upstream.branch)?;
-    let unnamed = HashMap::new();
+pub(super) fn ran_where_pushed(
+    run: &CiRun,
+    upstream: &BranchUpstream,
+    answers: &ServiceAnswers,
+) -> bool {
+    let (unlisted, unnamed) = (Vec::new(), HashMap::new());
+    let remotes = answers.ci_runs.as_ref().map_or(&unlisted, |it| &it.remotes);
     let current_repositories = answers
         .pull_requests
         .as_ref()
         .map_or(&unnamed, |it| &it.current_repositories);
-    let pushed_to = pushed_repositories(&upstream.remote, &reading.remotes, current_repositories);
-    let is_its_own = match &run.repository {
+    let pushed_to = pushed_repositories(&upstream.remote, remotes, current_repositories);
+    match &run.repository {
         Some(ran_in) if !pushed_to.is_empty() => ran_in.is_among(&pushed_to),
         _ => true,
-    };
-    is_its_own.then_some(run)
+    }
 }
 
 /// The pull requests' first; a repository not on the service is no problem.

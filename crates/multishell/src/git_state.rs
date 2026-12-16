@@ -29,7 +29,7 @@ use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects::{self, MissingProjects};
-use crate::services;
+use crate::services::{self, OpenedCiRuns};
 use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
 use crate::workspace::worktree_in_view;
@@ -76,6 +76,7 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     cx.observe_global::<BoardCover>(send_order).detach();
     cx.observe_global::<SharedSettings>(send_order).detach();
     cx.observe_global::<WorktreeStages>(send_order).detach();
+    cx.observe_global::<OpenedCiRuns>(send_order).detach();
     cx.observe_global::<MissingProjects>(relist_while_unsettled)
         .detach();
     follow_workspace(cx);
@@ -278,7 +279,8 @@ fn send_order(cx: &mut App) {
                     },
                 );
                 hold_back_written(&mut order, |folder| is_being_written(folder, cx));
-                order.panel = watched_panel(workspace, &order, worktree_in_view(cx));
+                let opened_runs = services::opened_ci_runs(cx);
+                order.panel = watched_panel(workspace, &order, worktree_in_view(cx), opened_runs);
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
@@ -301,6 +303,7 @@ fn watched_panel(
     workspace: &SavedWorkspace,
     order: &GitWatchOrder,
     in_view: Option<&WorktreeId>,
+    opened_runs: Vec<String>,
 ) -> Option<WatchedPanel> {
     let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
     let worktree = in_view.filter(|id| watched.any(|it| it.folder == **id))?;
@@ -308,6 +311,7 @@ fn watched_panel(
     Some(WatchedPanel {
         worktree: worktree.clone(),
         page: page.filter(|_| workspace.shows_files_panel),
+        opened_runs,
     })
 }
 
@@ -695,6 +699,41 @@ mod tests {
     }
 
     #[test]
+    fn the_panels_daemon_is_told_of_each_earlier_run_as_it_is_opened_and_closed() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = folder.path().join("widgets");
+        store.add_project(&project, None);
+        let worktree = Worktree::new(&project, project.clone(), "abc".to_owned());
+        store.replace_worktrees(vec![worktree], &project, &Default::default());
+        store.select_worktree(Some(&project));
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            Hosts::start_for_test(cx);
+            start(false, cx);
+        });
+        let told_after = |change: &dyn Fn(&mut App)| {
+            cx.update(|cx| change(cx));
+            cx.update(|cx| {
+                let panel = cx.global::<GitState>().sent[&None].panel.clone();
+                panel.unwrap().opened_runs
+            })
+        };
+        let toggle =
+            |run: &'static str| move |cx: &mut App| services::toggle_opened_ci_run(run, cx);
+
+        assert_eq!(told_after(&|_| {}), Vec::<String>::new());
+        assert_eq!(told_after(&toggle("r2")), ["r2"]);
+        assert_eq!(told_after(&toggle("r1")), ["r1", "r2"]);
+        assert_eq!(told_after(&toggle("r2")), ["r1"]);
+        assert_eq!(told_after(&services::close_ci_runs), Vec::<String>::new());
+    }
+
+    #[test]
     fn the_panels_daemon_is_told_which_services_page_shows_and_of_none_while_it_is_shut() {
         use multishell_core::shared::files_panel::{FilesPanelMode, ServicePage};
         let folder = PathBuf::from("/code/widgets");
@@ -714,7 +753,7 @@ mod tests {
                 files_panel_mode,
                 ..SavedWorkspace::default()
             };
-            watched_panel(&workspace, &order, Some(&folder))
+            watched_panel(&workspace, &order, Some(&folder), Vec::new())
                 .unwrap()
                 .page
         };

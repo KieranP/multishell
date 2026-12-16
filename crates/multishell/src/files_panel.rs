@@ -2,6 +2,7 @@
 //! and a search of its text. See Docs/design/files/panel.md.
 
 mod ci_failure_text;
+mod ci_history_rows;
 mod ci_page;
 mod ci_workflow_rows;
 mod file_rows;
@@ -323,7 +324,7 @@ impl FilesPanel {
             self.search_list.reset(0);
             self.search_row_kinds.clear();
             self.pull_request_scroll.set_offset(Point::default());
-            self.ci_page.scroll_to_top();
+            self.ci_page.begin_another_worktree(cx);
             self.review_scroll.set_offset(Point::default());
             self.fill_fields(cx);
         }

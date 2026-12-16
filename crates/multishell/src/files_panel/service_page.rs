@@ -87,13 +87,13 @@ pub(super) fn corner_link(
 
 /// Why what is above it may be out of date.
 pub(super) fn page_note(
-    index: usize,
+    id: String,
     text: String,
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
-    read_text(("page-note", index), text)
-        .debug_selector(move || format!("page-note {index}"))
+    read_text(SharedString::from(id.clone()), text)
+        .debug_selector(move || id)
         .flex_none()
         .px(px(PAGE_SIDE_INSET))
         .pt(px(NOTE_TOP_GAP))

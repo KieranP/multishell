@@ -30,6 +30,8 @@ pub struct WatchedPanel {
     pub worktree: PathBuf,
     /// The services' page the panel is open on, whose reads are its own.
     pub page: Option<ServicePage>,
+    /// The ids of the CI page's earlier runs open on their workflows.
+    pub opened_runs: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

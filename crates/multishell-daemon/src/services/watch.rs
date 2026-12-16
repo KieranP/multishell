@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::branch_matching::{ServiceAnswers, match_branches, merged_head_questions};
-use super::ci_run::{CiRun, CiRunDetails};
+use super::ci_run::CiRun;
 use super::circleci;
 use super::has_not_passed;
 use super::installed_tools::InstalledTools;
@@ -31,7 +31,7 @@ use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes
 use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{Event, Frame};
-use ci_page_reads::CiPageRead;
+use ci_page_reads::{CiPagePart, CiPageRead};
 use page_reads::{PagePart, PageRead};
 use standing_in::ToolChange;
 
@@ -287,7 +287,7 @@ enum Finished {
         project: PathBuf,
         worktree: PathBuf,
         generation: u64,
-        newest_run: CiRunDetails,
+        part: CiPagePart,
     },
 }
 
@@ -517,10 +517,12 @@ impl ServiceWatch {
                 project,
                 worktree,
                 generation,
-                newest_run,
+                part,
             } => {
-                self.note_page_read(&project, &worktree, ServicePage::CiRuns, generation);
-                self.take_ci_page(&project, &worktree, generation, newest_run);
+                self.take_ci_page_part(&project, &worktree, generation, part);
+                if self.has_read_ci_page(&worktree) {
+                    self.note_page_read(&project, &worktree, ServicePage::CiRuns, generation);
+                }
             }
         }
     }

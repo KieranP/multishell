@@ -6,11 +6,11 @@ use gpui::{
     Context, Div, FontWeight, Hsla, Role, SharedString, Stateful, Window, div, prelude::*, px,
 };
 use multishell_core::model::worktree::Worktree;
-use multishell_daemon::{CiFailureReport, CiJob, CiRunStatus, CiWorkflow};
+use multishell_daemon::{CiJob, CiRun, CiRunStatus, CiWorkflow};
 
 use super::FilesPanel;
 use super::ci_failure_text::failure_text;
-use super::service_page::PAGE_SIDE_INSET;
+use super::service_page::{PAGE_SIDE_INSET, page_note};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::screen_reader::{DisabledControl, ScreenReaderText, read_text};
 use crate::components::tooltip::WithTooltip;
@@ -23,7 +23,6 @@ use crate::words::t;
 const ROW_GLYPH_GAP: f32 = 7.0;
 const CHEVRON_GAP: f32 = 6.0;
 const DISABLED_OPACITY: f32 = 0.5;
-const RUN_OUTPUT: &str = "ci-run-output";
 
 /// What every row under the card is drawn from.
 pub(super) struct WorkflowDrawing<'a> {
@@ -33,7 +32,7 @@ pub(super) struct WorkflowDrawing<'a> {
 }
 
 impl WorkflowDrawing<'_> {
-    fn color(&self, key: InterfaceColorKey) -> Hsla {
+    pub(super) fn color(&self, key: InterfaceColorKey) -> Hsla {
         self.theme
             .interface_color(key, InterfaceSection::FilesPanel)
     }
@@ -44,7 +43,7 @@ impl WorkflowDrawing<'_> {
         id: &'static str,
         title: String,
         is_expanded: bool,
-        toggle: impl Fn(&mut FilesPanel) + 'static,
+        toggle: impl Fn(&mut FilesPanel, &mut Context<FilesPanel>) + 'static,
         cx: &Context<FilesPanel>,
     ) -> Stateful<Div> {
         let faint = self.color(InterfaceColorKey::TextTertiary);
@@ -69,48 +68,67 @@ impl WorkflowDrawing<'_> {
             .child(chevron.flex_none())
             .child(title.to_uppercase())
             .on_click(cx.listener(move |panel, _, _, cx| {
-                toggle(panel);
+                toggle(panel, cx);
                 cx.notify();
             }))
     }
 
-    pub(super) fn rows(
+    /// What was read of one run, each row's id naming it as several can be open.
+    pub(super) fn run_rows(
         &self,
-        workflows: &[CiWorkflow],
-        report: Option<&CiFailureReport>,
+        run: &CiRun,
         window: &mut Window,
         cx: &mut Context<FilesPanel>,
     ) -> Div {
         let (theme, metrics) = (self.theme, self.metrics);
+        let workflows = services::workflows_of(run, self.worktree, cx).to_vec();
+        let report = services::failure_report_of(run, self.worktree, cx).cloned();
+        let run_id = &run.id;
         let mut rows = div().flex_none().flex().flex_col();
         for (index, workflow) in workflows.iter().enumerate() {
-            rows = rows.child(self.workflow_row(index, workflow));
+            rows = rows.child(self.workflow_row(format!("ci-workflow {run_id} {index}"), workflow));
             for (job_index, job) in workflow.jobs.iter().enumerate() {
+                let place = format!("{run_id} {index} {job_index}");
+                let report = report.as_ref();
                 let excerpt = report.and_then(|it| it.excerpt_of(&workflow.name, &job.name));
                 let text = excerpt.map(|excerpt| {
-                    let id = format!("ci-job-text {index} {job_index}");
+                    let id = format!("ci-job-text {place}");
                     let indent = metrics.service_page_job_indent();
                     failure_text(id, &excerpt, indent, theme, metrics, window, cx)
                 });
                 rows = rows
-                    .child(self.job_row(index, job_index, job))
+                    .child(self.job_row(format!("ci-job {place}"), job))
                     .children(text);
             }
         }
-        let unplaced = report.map(|it| it.unplaced_among(workflows));
+        let unplaced = report.as_ref().map(|it| it.unplaced_among(&workflows));
         let unplaced = unplaced.unwrap_or_default();
-        rows = rows.children((!unplaced.is_empty()).then(|| self.run_output_row()));
+        let run_output = format!("ci-run-output {run_id}");
+        rows = rows.children((!unplaced.is_empty()).then(|| self.run_output_row(run_output)));
         for (index, excerpt) in unplaced.into_iter().enumerate() {
-            let id = format!("ci-run-output-text {index}");
+            let id = format!("ci-run-output-text {run_id} {index}");
             rows = rows.child(failure_text(id, excerpt, 0.0, theme, metrics, window, cx));
         }
-        rows
+        let is_cut_short = report.as_ref().is_some_and(|it| it.is_cut_short);
+        let notes = [
+            is_cut_short.then(|| t!("panel-ci-report-cut")),
+            services::run_details_problem(run, self.worktree, cx),
+        ];
+        let notes = notes.into_iter().flatten().enumerate();
+        rows.children(notes.map(|(index, note)| {
+            page_note(
+                format!("ci-run-note {run_id} {index}"),
+                note,
+                theme,
+                metrics,
+            )
+        }))
     }
 
     /// Over the report's text that names no job listed.
-    fn run_output_row(&self) -> Stateful<Div> {
-        read_text(RUN_OUTPUT, t!("handoff-run-output"))
-            .debug_selector(|| RUN_OUTPUT.to_owned())
+    fn run_output_row(&self, id: String) -> Stateful<Div> {
+        read_text(SharedString::from(id.clone()), t!("handoff-run-output"))
+            .debug_selector(move || id)
             .flex_none()
             .flex()
             .items_center()
@@ -122,8 +140,8 @@ impl WorkflowDrawing<'_> {
             .text_color(self.color(InterfaceColorKey::Text))
     }
 
-    fn workflow_row(&self, index: usize, workflow: &CiWorkflow) -> Stateful<Div> {
-        self.row(format!("ci-workflow {index}"), workflow.status)
+    fn workflow_row(&self, id: String, workflow: &CiWorkflow) -> Stateful<Div> {
+        self.row(id, workflow.status)
             .reads_as(spoken(&workflow.name, workflow.status))
             .pl(px(PAGE_SIDE_INSET))
             .child(
@@ -136,14 +154,14 @@ impl WorkflowDrawing<'_> {
     }
 
     /// A button to its page, dimmed where the service gave nothing to find it by.
-    fn job_row(&self, workflow_index: usize, index: usize, job: &CiJob) -> Stateful<Div> {
+    fn job_row(&self, row_id: String, job: &CiJob) -> Stateful<Div> {
         let color = match job.status {
             CiRunStatus::Failed => InterfaceColorKey::Text,
             _ => InterfaceColorKey::TextSecondary,
         };
         let indent = PAGE_SIDE_INSET + self.metrics.service_page_job_indent();
         let row = self
-            .row(format!("ci-job {workflow_index} {index}"), job.status)
+            .row(row_id, job.status)
             .role(Role::Button)
             .aria_label(spoken(&job.name, job.status))
             .pl(px(indent))

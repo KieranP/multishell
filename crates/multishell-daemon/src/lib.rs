@@ -88,13 +88,13 @@ pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
     BranchServices, CheckLog, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun,
-    CiRunDetails, CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
-    ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
-    PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
-    PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,
-    ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStandIn,
-    ServiceStandInUnreadable, ServiceStanding, ServiceWebPage, ThreadComment, WriteNumber,
-    merge_blockers,
+    CiRunDetails, CiRunHistory, CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod,
+    MergeOptions, ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck,
+    PullRequestChecks, PullRequestMerge, PullRequestPageReading, PullRequestReview,
+    PullRequestState, PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread,
+    ReviewThreads, ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading,
+    ServiceStandIn, ServiceStandInUnreadable, ServiceStanding, ServiceWebPage, ThreadComment,
+    WriteNumber, merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

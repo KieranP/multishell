@@ -40,6 +40,12 @@ panel's pages.
   however often its list appears: the row's and the page's copies, read at other
   times, can disagree. A settled run's are read once, and once more as it ends,
   a run reading failed while jobs still went.
+- **The CI card shows the newest of the branch's list, unless the row found
+  another run since that list was read**: the two are read apart, so either can be
+  behind. A list that failed to read has not answered for the row's run, which
+  stays.
+- **An earlier run's workflows are read as it is opened**, never with the list:
+  ten runs would be ten calls for a page opened to see one.
 - **A failed run's report is held to bounds**, its text being whatever the build
   printed and the page drawing it whole: the first 1 MB `circleci` prints, 40
   parts of it, and of each its last 200 lines or 16 KB, where the failure is. The

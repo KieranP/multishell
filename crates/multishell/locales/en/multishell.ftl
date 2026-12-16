@@ -593,6 +593,7 @@ panel-ci-not-applicable = A worktree with no branch has no runs
 panel-ci-not-configured = This repository does not use a supported CI.
 panel-ci-off = CI is turned off for this project
 panel-ci-report-cut = The report is long, so some of it is not shown.
+panel-earlier-runs = Earlier runs · { $count }
 panel-latest-run = Latest run
 panel-no-pull-request = No pull request for this branch
 panel-no-pull-request-pushed = This branch is pushed and has no pull request yet.
