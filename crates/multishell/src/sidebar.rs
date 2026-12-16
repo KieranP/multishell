@@ -31,7 +31,7 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
-use crate::alerts::{confirm, show_alert};
+use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -56,11 +56,12 @@ use crate::metrics::{
 };
 use crate::platform;
 use crate::projects;
+use crate::questions::{Subject, confirm};
 use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
 use crate::tabs::{DraggedTab, PaneRow};
-use crate::text_width::{TextFace, TextWidth, line_width_in};
+use crate::text_width::{TextWidth, line_width_in};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -80,7 +81,8 @@ use project_row::{
 };
 use worktree_menu::WorktreeNaming;
 use worktree_row::{
-    RowGitState, WorktreeRowLook, badge_room, badges_width, name_room, row_activities, worktree_row,
+    RowGitState, WorktreeRowLook, badge_room, badges_width, name_room, row_activities,
+    row_branch_form, worktree_row,
 };
 
 pub(crate) use project_row::{
@@ -91,7 +93,8 @@ pub(crate) use sort_menu::order_name;
 #[cfg(test)]
 pub(crate) use worktree_row::NAME_FIELD_SELECTOR;
 pub(crate) use worktree_row::{
-    BranchNameForm, branch_name_form, git_counts, git_counts_width, split_branch_name,
+    BranchNameForm, branch_name_form, branch_name_text, git_counts, git_counts_width,
+    split_branch_name,
 };
 
 /// Below the Projects label, before the first row.
@@ -413,6 +416,7 @@ impl Sidebar {
             })
             .unwrap_or(0);
         let answer = confirm(
+            Subject::Project(id.clone()),
             &t!("project-removal-title", name = project.name()),
             &projects::removal_message(live_terminals),
             &t!("project-removal-remove"),
@@ -676,7 +680,7 @@ impl Sidebar {
         let menu = self.menu.as_ref()?;
         let items = match &menu.row {
             MenuRow::Project(id) => self.project_menu_items(id, cx)?,
-            MenuRow::Worktree(id) => self.worktree_menu_items(id, cx)?,
+            MenuRow::Worktree(id) => self.worktree_menu_items(&cx.entity(), id, cx)?,
         };
         let dismiss = dismissing(menu.clone(), |sidebar: &mut Sidebar| &mut sidebar.menu, cx);
         Some(context_menu(
@@ -932,9 +936,9 @@ impl Sidebar {
         };
         let row_width = self.width - 2.0 * SIDEBAR_LIST_SIDE_INSET;
         let room = badge_room(row_width, metrics, width_of);
-        let name_width = |text: &str| width_of(text, TextFace::Monospaced, metrics.branch_name());
-        let name_form = |name: &str, badges: f32| {
-            branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
+        let branch_form = |branch: &str, is_under_name: bool, badges: f32| {
+            let room = name_room(row_width, metrics, badges);
+            row_branch_form(branch, is_under_name, room, metrics, width_of)
         };
         let lit = lit_worktree(cx);
         let drop_fill = theme.interface_color(
@@ -969,7 +973,6 @@ impl Sidebar {
             let activities = activities(git.crowded_stop(fit));
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
-            let name = name_form(&branch, badges_width);
             let merged_tooltip = merged_summary(git_state::merge_state_of(worktree, cx))
                 .filter(|_| git.shows_merged);
             let spoken = spoken::worktree(SpokenWorktree {
@@ -998,6 +1001,8 @@ impl Sidebar {
                 .as_ref()
                 .filter(|naming| naming.worktree == id)
                 .map(|naming| naming.field.clone());
+            let is_under_name = custom_name.is_some() || name_field.is_some();
+            let name = branch_form(&branch, is_under_name, badges_width);
             let look = WorktreeRowLook {
                 name,
                 custom_name,
@@ -1115,7 +1120,7 @@ impl Sidebar {
                 terminal_count: 0,
             });
             let look = WorktreeRowLook {
-                name: name_form(&stage.branch, activity_width),
+                name: branch_form(&stage.branch, false, activity_width),
                 custom_name: None,
                 name_field: None,
                 branch: stage.branch.clone(),

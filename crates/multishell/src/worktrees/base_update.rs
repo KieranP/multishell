@@ -21,12 +21,11 @@ use multishell_daemon::{Client, ClientError, DefaultBranchName};
 use super::refresh_project;
 use super::stages::stage_of;
 use crate::agent_launch::working_agent_in;
-use crate::alerts::confirm;
 use crate::git_state::{default_branch_of, read_status_now, status_of};
 use crate::hosts::Hosts;
-use crate::platform::beep;
+use crate::questions::{Subject, confirm};
 use crate::shared_settings::project_in_force;
-use crate::workspace::{alert_in_main_window, is_trust_question_up};
+use crate::workspace::alert_in_main_window;
 use crate::workspace_state::saved_workspace;
 use wording::Alert;
 
@@ -55,7 +54,6 @@ pub(crate) struct UpdateStop {
 #[derive(Default)]
 struct BaseUpdates {
     steps: HashMap<WorktreeId, BaseUpdateStep>,
-    is_question_up: bool,
 }
 
 impl Global for BaseUpdates {}
@@ -152,7 +150,7 @@ enum NotUpdated {
     },
     /// Another step runs there, or a create or removal.
     Busy,
-    /// Cancelled, or beeped at while another question stood.
+    /// Cancelled, taken down with its worktree, or beeped at under another question.
     Declined,
     /// The helper that asked hung up before git wrote.
     Withdrawn,
@@ -218,34 +216,21 @@ impl Target {
     }
 }
 
-/// Whether it was confirmed. It beeps instead where another question stands.
-async fn raise_question(
+async fn is_confirmed(
+    worktree: &WorktreeId,
     (title, message): Alert,
     action: &str,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> bool {
-    let is_free = cx.update(|cx| {
-        let is_question_up = cx.default_global::<BaseUpdates>().is_question_up;
-        if is_question_up || is_trust_question_up(cx) {
-            beep(cx);
-            return false;
-        }
-        cx.global_mut::<BaseUpdates>().is_question_up = true;
-        true
-    });
-    if !is_free {
-        return false;
-    }
+    let subject = Subject::Worktree(worktree.clone());
     let answer = window.update(cx, |_, window, cx| {
-        confirm(&title, &message, action, window, cx)
+        confirm(subject, &title, &message, action, window, cx)
     });
-    let is_confirmed = match answer {
+    match answer {
         Ok(answer) => answer.await,
         Err(_) => false,
-    };
-    cx.update(|cx| cx.global_mut::<BaseUpdates>().is_question_up = false);
-    is_confirmed
+    }
 }
 
 /// An update as the menu named it, held to that branch and base throughout.
@@ -395,8 +380,10 @@ impl AskedUpdate {
             wording::question_message(self.method, question),
         );
         let action = wording::action_label(self.method);
-        let is_confirmed = raise_question(words, &action, window, cx).await;
-        is_confirmed.then_some(()).ok_or(NotUpdated::Declined)
+        is_confirmed(&self.target.worktree, words, &action, window, cx)
+            .await
+            .then_some(())
+            .ok_or(NotUpdated::Declined)
     }
 
     /// A stop the row had not read is read too.

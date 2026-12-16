@@ -13,6 +13,7 @@ use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::editor_launch::open_worktree_in_editor;
 use crate::file_actions::copy_path;
 use crate::platform;
+use crate::projects;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -132,10 +133,13 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
 }
 
 impl Sidebar {
-    pub(super) fn worktree_menu_items(
+    /// For every menu that acts on a worktree: its row's, the detail header's
+    /// and a board card's. `sidebar` is this view, where Rename opens its field.
+    pub(crate) fn worktree_menu_items(
         &self,
+        sidebar: &Entity<Sidebar>,
         id: &WorktreeId,
-        cx: &Context<Sidebar>,
+        cx: &App,
     ) -> Option<Vec<ContextMenuItem>> {
         let workspace = saved_workspace(cx)?;
         let worktree = workspace.worktree(id)?;
@@ -162,137 +166,27 @@ impl Sidebar {
             .into_iter()
             .map(|entry| {
                 let base = base.unwrap_or_default();
-                self.worktree_menu_item(entry, id, &branch, base, live_terminals, cx)
+                worktree_menu_item(entry, sidebar, id, &branch, base, live_terminals)
             })
             .collect();
         Some(items)
     }
 
-    fn worktree_menu_item(
-        &self,
-        entry: WorktreeMenuEntry,
-        id: &WorktreeId,
-        branch: &str,
-        base: &str,
-        live_terminals: usize,
-        cx: &Context<Sidebar>,
-    ) -> ContextMenuItem {
-        let id = id.clone();
-        let item = |label: String, act: ViewAction<Sidebar>| {
-            ContextMenuItem::new(
-                label,
-                cx.listener(move |sidebar, _, window, cx| {
-                    sidebar.menu = None;
-                    act(sidebar, window, cx);
-                    cx.notify();
-                }),
-            )
-        };
-        match entry {
-            WorktreeMenuEntry::Separator => ContextMenuItem::Separator,
-            WorktreeMenuEntry::Rename => item(
-                t!("action-rename"),
-                Box::new(move |sidebar, window, cx| sidebar.begin_naming(&id, window, cx)),
-            ),
-            WorktreeMenuEntry::AutoRename { is_enabled } => item(
-                t!("action-auto-rename"),
-                Box::new(move |_, _, cx| {
-                    worktrees::auto_rename(&id, cx);
-                }),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::UseBranchName => item(
-                t!("action-use-branch-name"),
-                Box::new(move |_, _, cx| {
-                    change(cx, |store| store.set_custom_name(&id, None));
-                }),
-            ),
-            WorktreeMenuEntry::Hide | WorktreeMenuEntry::Show => {
-                let hides = entry == WorktreeMenuEntry::Hide;
-                let label = if hides {
-                    t!("action-hide-worktree")
-                } else {
-                    t!("action-show-worktree")
-                };
-                item(
-                    label,
-                    Box::new(move |sidebar, _, cx| sidebar.set_hidden(&id, hides, cx)),
-                )
-            }
-            WorktreeMenuEntry::OpenInEditor { is_enabled } => item(
-                t!("action-open-in-editor"),
-                Box::new(move |_, _, cx| open_worktree_in_editor(&id, cx)),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::RevealInFileBrowser => item(
-                platform::reveal_in_file_browser_label(),
-                Box::new(move |_, _, cx| platform::reveal_in_file_browser(&id, cx)),
-            ),
-            WorktreeMenuEntry::CopyPath => item(
-                t!("action-copy-path"),
-                Box::new(move |_, _, cx| copy_path(&id, cx)),
-            ),
-            WorktreeMenuEntry::CopyBranch => {
-                let branch = branch.to_owned();
-                item(
-                    t!("action-copy-branch"),
-                    Box::new(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(branch.clone()));
-                    }),
-                )
-            }
-            WorktreeMenuEntry::UpdateFromBase { method, is_enabled } => item(
-                match method {
-                    UpdateMethod::Merge => t!("action-merge-from-base", base = base),
-                    UpdateMethod::Rebase => t!("action-rebase-onto-base", base = base),
-                },
-                Box::new(move |_, window, cx| {
-                    worktrees::ask_to_update(&id, method, window.window_handle(), cx);
-                }),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::AbortUpdate { method, is_enabled } => item(
-                worktrees::abort_label(method),
-                Box::new(move |_, window, cx| {
-                    worktrees::ask_to_abort(&id, method, window.window_handle(), cx);
-                }),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::NewShellTab { is_enabled } => item(
-                t!("menu-new-shell-tab"),
-                Box::new(move |_, _, cx| open_shell_tab(&id, cx)),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::NewAgentTab { is_enabled } => item(
-                t!("menu-new-agent-tab"),
-                Box::new(move |_, _, cx| {
-                    if show_worktree(&id, cx) {
-                        open_preferred_agent_tab(&id, cx);
-                    }
-                }),
-            )
-            .disabled(!is_enabled),
-            WorktreeMenuEntry::ClearStatus => item(
-                t!("action-clear-status"),
-                Box::new(move |_, _, cx| cx.emit(SidebarEvent::ClearWorktreeState(id.clone()))),
-            ),
-            WorktreeMenuEntry::Remove { is_enabled } => item(
-                t!("menu-remove-worktree"),
-                Box::new(move |_, window, cx| {
-                    worktrees::ask_to_remove(id.clone(), live_terminals, window, cx);
-                }),
-            )
-            .disabled(!is_enabled),
-        }
-    }
-
     /// The row's names swap for a field holding its custom name, empty for none.
+    /// Another view's menu may ask it of a row out of sight.
     pub(super) fn begin_naming(
         &mut self,
         id: &WorktreeId,
         window: &mut Window,
         cx: &mut Context<Sidebar>,
     ) {
+        if let Some(project) = saved_workspace(cx)
+            .and_then(|workspace| workspace.worktree(id))
+            .map(|worktree| worktree.project_id.clone())
+        {
+            projects::set_expanded(&project, true, cx);
+        }
+        self.reveal(id, cx);
         let initial = saved_workspace(cx)
             .and_then(|workspace| workspace.custom_worktree_names.get(id).cloned())
             .unwrap_or_default();
@@ -365,6 +259,123 @@ impl Sidebar {
             change(cx, |store| store.set_custom_name(id, Some(name)));
         }
         cx.notify();
+    }
+}
+
+fn worktree_menu_item(
+    entry: WorktreeMenuEntry,
+    sidebar: &Entity<Sidebar>,
+    id: &WorktreeId,
+    branch: &str,
+    base: &str,
+    live_terminals: usize,
+) -> ContextMenuItem {
+    let id = id.clone();
+    let item = |label: String, act: ViewAction<Sidebar>| {
+        let sidebar = sidebar.clone();
+        ContextMenuItem::new(label, move |_, window, cx| {
+            sidebar.update(cx, |sidebar, cx| {
+                sidebar.menu = None;
+                act(sidebar, window, cx);
+                cx.notify();
+            });
+        })
+    };
+    match entry {
+        WorktreeMenuEntry::Separator => ContextMenuItem::Separator,
+        WorktreeMenuEntry::Rename => item(
+            t!("action-rename"),
+            Box::new(move |sidebar, window, cx| sidebar.begin_naming(&id, window, cx)),
+        ),
+        WorktreeMenuEntry::AutoRename { is_enabled } => item(
+            t!("action-auto-rename"),
+            Box::new(move |_, _, cx| {
+                worktrees::auto_rename(&id, cx);
+            }),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::UseBranchName => item(
+            t!("action-use-branch-name"),
+            Box::new(move |_, _, cx| {
+                change(cx, |store| store.set_custom_name(&id, None));
+            }),
+        ),
+        WorktreeMenuEntry::Hide | WorktreeMenuEntry::Show => {
+            let hides = entry == WorktreeMenuEntry::Hide;
+            let label = if hides {
+                t!("action-hide-worktree")
+            } else {
+                t!("action-show-worktree")
+            };
+            item(
+                label,
+                Box::new(move |sidebar, _, cx| sidebar.set_hidden(&id, hides, cx)),
+            )
+        }
+        WorktreeMenuEntry::OpenInEditor { is_enabled } => item(
+            t!("action-open-in-editor"),
+            Box::new(move |_, _, cx| open_worktree_in_editor(&id, cx)),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::RevealInFileBrowser => item(
+            platform::reveal_in_file_browser_label(),
+            Box::new(move |_, _, cx| platform::reveal_in_file_browser(&id, cx)),
+        ),
+        WorktreeMenuEntry::CopyPath => item(
+            t!("action-copy-path"),
+            Box::new(move |_, _, cx| copy_path(&id, cx)),
+        ),
+        WorktreeMenuEntry::CopyBranch => {
+            let branch = branch.to_owned();
+            item(
+                t!("action-copy-branch"),
+                Box::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(branch.clone()));
+                }),
+            )
+        }
+        WorktreeMenuEntry::UpdateFromBase { method, is_enabled } => item(
+            match method {
+                UpdateMethod::Merge => t!("action-merge-from-base", base = base),
+                UpdateMethod::Rebase => t!("action-rebase-onto-base", base = base),
+            },
+            Box::new(move |_, window, cx| {
+                worktrees::ask_to_update(&id, method, window.window_handle(), cx);
+            }),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::AbortUpdate { method, is_enabled } => item(
+            worktrees::abort_label(method),
+            Box::new(move |_, window, cx| {
+                worktrees::ask_to_abort(&id, method, window.window_handle(), cx);
+            }),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::NewShellTab { is_enabled } => item(
+            t!("menu-new-shell-tab"),
+            Box::new(move |_, _, cx| open_shell_tab(&id, cx)),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::NewAgentTab { is_enabled } => item(
+            t!("menu-new-agent-tab"),
+            Box::new(move |_, _, cx| {
+                if show_worktree(&id, cx) {
+                    open_preferred_agent_tab(&id, cx);
+                }
+            }),
+        )
+        .disabled(!is_enabled),
+        WorktreeMenuEntry::ClearStatus => item(
+            t!("action-clear-status"),
+            Box::new(move |_, _, cx| cx.emit(SidebarEvent::ClearWorktreeState(id.clone()))),
+        ),
+        WorktreeMenuEntry::Remove { is_enabled } => item(
+            t!("menu-remove-worktree"),
+            Box::new(move |_, window, cx| {
+                worktrees::ask_to_remove(id.clone(), live_terminals, window, cx);
+            }),
+        )
+        .disabled(!is_enabled),
     }
 }
 

@@ -12,12 +12,13 @@ use multishell_daemon::FolderWatcher;
 use tokio::sync::mpsc;
 
 use super::{Theme, theme_or_default};
+use crate::alert_words::AlertWords;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::platform::open_in_default_application;
 use crate::window_requests::draw_in_theme;
 use crate::words::t;
-use crate::workspace::alert_in_main_window;
+use crate::workspace::alert;
 use crate::workspace_state::saved_workspace;
 
 const THEMES_FOLDER: &str = "themes";
@@ -118,8 +119,11 @@ fn adopt(read: ReadThemes, cx: &mut App) {
         .collect();
     draw_saved_theme(cx);
     if !fresh.is_empty() {
-        let title = t!("error-theme-unreadable-title");
-        alert_in_main_window(&title, &fresh.join("\n\n"), cx);
+        let words = AlertWords {
+            title: t!("error-theme-unreadable-title"),
+            message: fresh.join("\n\n"),
+        };
+        alert(&words, cx);
     }
 }
 
@@ -158,8 +162,11 @@ pub(crate) fn open_themes_folder(cx: &mut App) {
         let written = writing.await;
         cx.update(|cx| {
             if let Err(error) = written {
-                let title = t!("error-something-went-wrong");
-                alert_in_main_window(&title, &error.to_string(), cx);
+                let words = AlertWords {
+                    title: t!("error-something-went-wrong"),
+                    message: error.to_string(),
+                };
+                alert(&words, cx);
             }
             open_in_default_application(&folder, cx);
         });

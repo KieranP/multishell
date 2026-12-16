@@ -552,17 +552,16 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 15. Quick switcher. Merged from 2a974a8b</summary>
+<details>
+<summary>[x] 15. Quick switcher. Merged from 2a974a8b</summary>
 
 - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
 - [x] 15b. Matching and ranking, with waiting agents lifted.
 - [x] 15c. Recent worktrees, places, files and commands.
 - [x] 15d. Choosing a row; a file row opens its tab.
 - [x] 15e. `ui switcher` and `ui dismiss`.
-- [ ] 15f. Commands left out while their menu item is greyed, with editing, Find
-      and theme items left out and Show Hidden Files as Toggle Hidden Files, as
-      17c's menus land.
+- [x] 15f. Commands left out while their menu item is greyed, with editing, Find
+      and theme items left out and Show Hidden Files as Toggle Hidden Files.
 
 </details>
 
@@ -653,7 +652,7 @@ capture.sh does.
         Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
-  - [ ] Terminal: Actions, with 17e.
+  - [ ] Terminal: Actions, with 21a.
   - [x] Window: Minimize, Zoom and the open windows.
   - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
         and theme items.
@@ -665,7 +664,7 @@ capture.sh does.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
-  - [ ] One question at a time, a click for a second beeping; a question raised
+  - [x] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
   - [x] State file alerts: unreadable and moved aside, unreadable and left, a
@@ -679,9 +678,9 @@ capture.sh does.
   - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
   - [x] A page the browser could not open, told on macOS alone.
-- [ ] 17e. The detail header's worktree menu and Actions play button, the board
-      card's worktree actions, and a long branch name shortened from its prefix
-      in the header and under a custom name.
+- [x] 17e. The detail header's worktree menu, the board card's worktree actions,
+      and a long branch name shortened from its prefix in the header and under a
+      custom name.
 - [x] 17f. Open in Editor:
   - [x] A worktree's menu opening it in an installed application, by its
         bundle id or its own command, with alerts for no editor chosen, one
@@ -812,6 +811,7 @@ capture.sh does.
 
 - [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
+  - [ ] The detail header's play button, beside the worktree menu.
   - [ ] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
   - [ ] Keys taken from the panes only where the action is in force.

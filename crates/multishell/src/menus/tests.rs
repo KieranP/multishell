@@ -392,6 +392,19 @@ impl Opened {
         assert!(!self.tabs_have_keyboard());
     }
 
+    fn switcher_commands(&mut self) -> Vec<String> {
+        let command = ShortcutCommand::QuickSwitcherCommands;
+        self.window
+            .update(&mut self.cx, |workspace, window, cx| {
+                workspace.run_menu_command(command, window, cx);
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                let results = switcher.update(cx, |switcher, cx| switcher.results(cx));
+                let rows = results.sections.into_iter().flat_map(|it| it.rows);
+                rows.map(|row| row.title).collect()
+            })
+            .unwrap()
+    }
+
     fn tabs_have_keyboard(&mut self) -> bool {
         self.window
             .update(&mut self.cx, |workspace, window, cx| {
@@ -738,6 +751,17 @@ fn a_text_field_keeps_a_key_a_hand_edited_file_gave_to_a_command() {
     opened.press("secondary-a secondary-c");
     let copied = opened.cx.read_from_clipboard().unwrap().text();
     assert_eq!(copied.as_deref(), Some("my demo"));
+}
+
+#[test]
+fn the_switcher_lists_no_command_whose_menu_item_is_greyed() {
+    let without_tabs =
+        opened(|store| store.set_opens_terminal_on_select(false)).switcher_commands();
+    let with_a_tab = opened(open_terminal).switcher_commands();
+    let split = "Split Right".to_owned();
+    assert!(with_a_tab.contains(&split));
+    assert!(!without_tabs.contains(&split));
+    assert!(without_tabs.contains(&"New Tab".to_owned()));
 }
 
 #[test]

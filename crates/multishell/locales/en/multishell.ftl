@@ -390,6 +390,7 @@ action-reveal-in-finder = Reveal in Finder
 action-show-modified-files = Show Modified Files
 action-show-worktree = Show Worktree
 action-use-branch-name = Use Branch Name
+action-worktree-actions = Worktree actions
 menu-new-agent-tab = New Agent Tab
 action-merge-from-base = Merge from { $base }
 action-rebase-onto-base = Rebase onto { $base }
