@@ -881,6 +881,8 @@ capture.sh does.
   - [x] The app's medium weight and fixed-width face, the sidebar's dots, counts
         and names, names cut in the middle, a file header's and a review card's
         place, and the Settings window's controls.
+  - [x] All changes' file boxes, unchanged lines it showed twice, review cards'
+        gaps, and Settings' sliders, Same buttons and glyphs.
   - [ ] Every view looked at again once those are in: the switcher's spacing,
         the board, the panel's pages, All changes, the dialogs and both themes.
 - [ ] 22c. Linux shots against the macOS ones.

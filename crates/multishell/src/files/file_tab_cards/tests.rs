@@ -451,9 +451,8 @@ fn comment_on_lines_is_first_in_the_texts_menu_and_takes_the_selected_rows(
     assert_eq!(*comments(cx)[0].lines(), 1..=3);
 }
 
-#[test]
-fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
-    let measured = |after_row, column, height| MeasuredCard {
+fn measured(after_row: usize, column: usize, height: f32) -> MeasuredCard {
+    MeasuredCard {
         placed: PlacedCard {
             column,
             placement: CardPlacement {
@@ -463,8 +462,11 @@ fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
             },
         },
         height,
-    };
+    }
+}
 
+#[test]
+fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
     let (laid, gaps) = lay_out(
         &[
             measured(4, 0, 50.0),
@@ -477,6 +479,17 @@ fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
     let tops: Vec<f32> = laid.iter().map(|it| it.top).collect();
     assert_eq!(tops, [7.0, 63.0, 7.0]);
     assert_eq!(gaps, RowGaps::new([(4, 5)]));
+}
+
+#[test]
+fn a_cards_margins_shrink_by_half_at_most_to_save_a_row() {
+    let top_and_rows = |height| {
+        let (laid, gaps) = lay_out(&[measured(0, 0, height)], 20.0);
+        let rows = (1..5).find(|rows| gaps == RowGaps::new([(0, *rows)]));
+        (laid[0].top, rows)
+    };
+    assert_eq!(top_and_rows(34.0), (3.0, Some(2)));
+    assert_eq!(top_and_rows(36.0), (12.0, Some(3)));
 }
 
 fn draw_far_below(view: &Entity<FileTab>, cx: &mut VisualTestContext) {

@@ -14,6 +14,7 @@ use gpui::{
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
+use super::all_changes::file_box::{BOX_BOTTOM_HEIGHT, BOX_MARGIN, box_bottom, boxed, header_face};
 use super::all_changes::{AllChangesTab, ChangedFile, Content, Item};
 use super::bar_menu::{menu_button, open_menu};
 use super::diff_rows::LineCounts;
@@ -53,11 +54,6 @@ use crate::worktrees::display_name;
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 
-/// Each file's box stands this far in from the tab's sides.
-const BOX_MARGIN: f32 = 12.0;
-/// Between one file's box and the next.
-const BOX_GAP: f32 = 10.0;
-const BOX_CORNER_RADIUS: f32 = 6.0;
 pub(super) const HEADER_HEIGHT: f32 = BAR_HEIGHT;
 const HEADER_SPACING: f32 = 8.0;
 const HEADER_LEADING_INSET: f32 = 2.0;
@@ -74,13 +70,12 @@ const NOTICE_SIDE_INSET: f32 = 14.0;
 const SHOW_BRANCH_TOP_GAP: f32 = 4.0;
 /// As AppKit's small spinner, which Swift's tab showed.
 const READING_SPINNER_SIDE: f32 = 16.0;
-const BOX_BORDER_WIDTH: f32 = 1.0;
 
 /// Where a file's rows lie across the list: their left edge and width.
 pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
-    let inset = BOX_MARGIN + BOX_BORDER_WIDTH;
-    let left = f32::from(list.left()) + inset;
-    (left, (f32::from(list.size.width) - 2.0 * inset).max(0.0))
+    let left = f32::from(list.left()) + BOX_MARGIN;
+    let width = f32::from(list.size.width) - 2.0 * BOX_MARGIN;
+    (left, width.max(0.0))
 }
 const ROWS_IN_A_CARDS_ESTIMATE: f32 = 6.0;
 pub(super) const SHOW_BRANCH_SELECTOR: &str = "all-changes-show-branch";
@@ -102,7 +97,7 @@ pub(super) fn item_height(item: &Item, row_height: f32, metrics: Metrics) -> f32
         Item::Cards { .. } => ROWS_IN_A_CARDS_ESTIMATE * row_height,
         Item::Fold { .. } => fold_height(metrics),
         Item::Notice { .. } => notice_height(metrics),
-        Item::Bottom { .. } => BOX_CORNER_RADIUS + BOX_GAP,
+        Item::Bottom { .. } => BOX_BOTTOM_HEIGHT,
     }
 }
 
@@ -507,7 +502,7 @@ impl Render for AllChangesTab {
                     let cards = entity.update(cx, |view, cx| {
                         view.cards_under_row(*file, *after_row, &look.rows, cx)
                     });
-                    return boxed(look.colors, cards)
+                    return boxed(look.colors.border, cards)
                         .on_scroll(wheel_listener(&entity, *file, box_width, height))
                         .into_any_element();
                 }
@@ -692,18 +687,6 @@ fn wheel_listener(
     }
 }
 
-/// An item between a file's header and its bottom, drawn with the box's sides.
-fn boxed(colors: ItemColors, content: AnyElement) -> gpui::Div {
-    div().px(px(BOX_MARGIN)).child(
-        div()
-            .border_l_1()
-            .border_r_1()
-            .border_color(colors.border)
-            .overflow_hidden()
-            .child(content),
-    )
-}
-
 fn item_element(
     item: &Item,
     file: &ChangedFile,
@@ -734,9 +717,12 @@ fn item_element(
                 ..look.rows.clone()
             };
             // Parts this file's line ids from another file's.
-            boxed(colors, row(*drawn, columns, &rows_look).into_any_element())
-                .id(("all-changes-line-of", *index))
-                .into_any_element()
+            boxed(
+                colors.border,
+                row(*drawn, columns, &rows_look).into_any_element(),
+            )
+            .id(("all-changes-line-of", *index))
+            .into_any_element()
         }
         // Drawn by the view itself, whose buttons and field its cards hold.
         Item::Cards { .. } => div().into_any_element(),
@@ -756,7 +742,7 @@ fn item_element(
                     action.opened_by(button, &look.worktree, &file.change.path)
                 });
             boxed(
-                colors,
+                colors.border,
                 div()
                     .flex()
                     .flex_row()
@@ -781,20 +767,7 @@ fn item_element(
             )
             .into_any_element()
         }
-        Item::Bottom { .. } => div()
-            .px(px(BOX_MARGIN))
-            .pb(px(BOX_GAP))
-            .child(
-                div()
-                    .h(px(BOX_CORNER_RADIUS))
-                    .border_l_1()
-                    .border_r_1()
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .rounded_b(px(BOX_CORNER_RADIUS))
-                    .bg(colors.background),
-            )
-            .into_any_element(),
+        Item::Bottom { .. } => box_bottom(colors.border, colors.background).into_any_element(),
     }
 }
 
@@ -892,19 +865,8 @@ fn header(
                 .h(px(HEADER_HEIGHT))
                 .pl(px(HEADER_LEADING_INSET))
                 .pr(px(HEADER_TRAILING_INSET))
-                .border_1()
-                .border_color(colors.border)
-                .rounded_t(px(BOX_CORNER_RADIUS))
                 .bg(colors.background)
-                .child(
-                    div()
-                        .size_full()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .rounded_t(px(BOX_CORNER_RADIUS))
-                        .bg(colors.header),
-                )
+                .child(header_face(colors.border, colors.header))
                 .relative()
                 .text_size(px(metrics.secondary()))
                 .whitespace_nowrap()
@@ -1034,7 +996,7 @@ fn fold(
         None => shown.clone(),
     };
     boxed(
-        colors,
+        colors.border,
         div()
             .id(SharedString::from(format!(
                 "all-changes-fold-{index}-{}",

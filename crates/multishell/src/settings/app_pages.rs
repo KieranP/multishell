@@ -1176,8 +1176,7 @@ fn slider_colors(colors: SettingsColors) -> SliderColors {
         track: colors.switch_off,
         filled: colors.accent,
         knob: gpui::white(),
-        knob_edge: colors.control_edge,
-        tick: colors.faint_text,
+        tick: colors.faint_text.opacity(0.75),
     }
 }
 

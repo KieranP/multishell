@@ -49,6 +49,8 @@ const SCOPE_CARD_INSET: f32 = 8.0;
 const SCOPE_TILE_SIDE: f32 = 28.0;
 const SCOPE_GLYPH_SIDE: f32 = 16.0;
 const SCOPE_CHEVRON_SIZE: f32 = 13.0;
+/// The glyph's own empty side, past the card's inset.
+const SCOPE_CHEVRON_OVERHANG: f32 = 1.8;
 const SEARCH_SIDE_INSET: f32 = 9.0;
 const SEARCH_VERTICAL_INSET: f32 = 6.0;
 const NO_RESULTS_GLYPH_SIZE: f32 = 39.0;
@@ -292,6 +294,7 @@ fn scope_picker(
                 .flex_none()
                 .path(Icon::UpDownChevron.path())
                 .size(px(SCOPE_CHEVRON_SIZE))
+                .mr(px(-SCOPE_CHEVRON_OVERHANG))
                 .text_color(colors.secondary_text),
         )
         .children(menu)

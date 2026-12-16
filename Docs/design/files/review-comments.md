@@ -77,8 +77,9 @@ panel's Review page (issue #6). Newest at the bottom.
   marked "(Branch)" or "(Modified)". Cost: switching scope hides those cards.
 - **A range never mixes sides**, the row a drag starts on picking the side, so
   its numbers are one file's.
-- **A gap is whole blank rows of the list**, whose rows are all one height: the
-  card's height is rounded up and what is left over shared above and below.
+- **A gap is whole blank rows of the list**, whose rows are all one height. A
+  card's margins of 6 give up to half of theirs where that saves a row, and
+  share what is left over where it does not.
   Find, the change steps and the selection keep counting the file's rows, and
   `row_gaps` converts where the list is scrolled or a click is placed.
 - **A split opens each gap in both columns at the taller column's height**, so

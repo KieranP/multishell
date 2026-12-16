@@ -1,4 +1,4 @@
-//! A knob dragged along a track through whole steps, a tick under each, as
+//! A knob dragged along a track through whole steps, a dot under each, as
 //! AppKit's slider with tick marks draws; GPUI has none.
 
 use std::cell::Cell;
@@ -11,18 +11,19 @@ use gpui::{
     SharedString, Stateful, Window, canvas, div, prelude::*, px, relative,
 };
 
-const HEIGHT: f32 = 22.0;
-const TRACK_HEIGHT: f32 = 4.0;
-const KNOB_SIDE: f32 = 14.0;
-const TICK_HEIGHT: f32 = 4.0;
-const TICK_GAP: f32 = 2.0;
+const HEIGHT: f32 = 20.0;
+const TRACK_HEIGHT: f32 = 6.0;
+const KNOB_WIDTH: f32 = 20.0;
+const KNOB_HEIGHT: f32 = 16.0;
+const DOT_SIDE: f32 = 2.0;
+/// From the middle of the track to a dot's top.
+const DOT_DROP: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SliderColors {
     pub(crate) track: Hsla,
     pub(crate) filled: Hsla,
     pub(crate) knob: Hsla,
-    pub(crate) knob_edge: Hsla,
     pub(crate) tick: Hsla,
 }
 
@@ -31,8 +32,8 @@ pub(crate) type SliderChange = Rc<dyn Fn(f64, &mut Window, &mut App)>;
 
 /// The whole step nearest `x` along a track starting at `left`, `width` wide.
 fn value_at(x: f32, left: f32, width: f32, range: &RangeInclusive<f64>) -> f64 {
-    let travel = (width - KNOB_SIDE).max(1.0);
-    let share = f64::from(((x - left - KNOB_SIDE / 2.0) / travel).clamp(0.0, 1.0));
+    let travel = (width - KNOB_WIDTH).max(1.0);
+    let share = f64::from(((x - left - KNOB_WIDTH / 2.0) / travel).clamp(0.0, 1.0));
     (range.start() + share * (range.end() - range.start())).round()
 }
 
@@ -71,8 +72,9 @@ pub(crate) fn slider(
             .absolute()
             .top_0()
             .left(relative(at))
-            .w(px(1.0))
-            .h(px(TICK_HEIGHT))
+            .ml(px(-DOT_SIDE / 2.0))
+            .size(px(DOT_SIDE))
+            .rounded_full()
             .bg(colors.tick)
     });
     let spoken_range = range.clone();
@@ -107,7 +109,7 @@ pub(crate) fn slider(
         .on_a11y_action(AccessibleAction::Decrement, step_down)
         .relative()
         .w_full()
-        .h(px(HEIGHT + TICK_GAP + TICK_HEIGHT))
+        .h(px(HEIGHT))
         .child(
             canvas(
                 move |element_bounds, _, _| bounds.set(Some(element_bounds)),
@@ -120,42 +122,43 @@ pub(crate) fn slider(
             div()
                 .absolute()
                 .top(px((HEIGHT - TRACK_HEIGHT) / 2.0))
-                .left(px(KNOB_SIDE / 2.0))
-                .right(px(KNOB_SIDE / 2.0))
+                .left_0()
+                .right_0()
                 .h(px(TRACK_HEIGHT))
                 .rounded_full()
-                .bg(colors.track)
-                .child(
-                    div()
-                        .h_full()
-                        .rounded_full()
-                        .bg(colors.filled)
-                        .w(relative(share)),
-                ),
+                .bg(colors.track),
         )
         .child(
             div()
                 .absolute()
-                .top(px(HEIGHT / 2.0 + KNOB_SIDE / 2.0 + TICK_GAP))
-                .left(px(KNOB_SIDE / 2.0))
-                .right(px(KNOB_SIDE / 2.0))
+                .top(px(HEIGHT / 2.0 + DOT_DROP))
+                .left(px(KNOB_WIDTH / 2.0))
+                .right(px(KNOB_WIDTH / 2.0))
                 .children(ticks),
         )
         .child(
             div()
                 .absolute()
-                .top(px((HEIGHT - KNOB_SIDE) / 2.0))
+                .top(px((HEIGHT - TRACK_HEIGHT) / 2.0))
                 .left_0()
-                .right(px(KNOB_SIDE))
+                .right(px(KNOB_WIDTH))
+                .child(
+                    div()
+                        .h(px(TRACK_HEIGHT))
+                        .w(relative(share))
+                        .min_w(px(KNOB_WIDTH / 2.0))
+                        .rounded_l_full()
+                        .bg(colors.filled),
+                )
                 .child(
                     div()
                         .absolute()
+                        .top(px((TRACK_HEIGHT - KNOB_HEIGHT) / 2.0))
                         .left(relative(share))
-                        .size(px(KNOB_SIDE))
+                        .w(px(KNOB_WIDTH))
+                        .h(px(KNOB_HEIGHT))
                         .rounded_full()
                         .bg(colors.knob)
-                        .border_1()
-                        .border_color(colors.knob_edge)
                         .shadow_sm(),
                 ),
         )
@@ -176,11 +179,11 @@ mod tests {
     #[test]
     fn a_click_picks_the_nearest_whole_step_and_the_ends_hold() {
         let range = 9.0..=24.0;
-        let width = 100.0 + KNOB_SIDE;
-        assert_eq!(value_at(KNOB_SIDE / 2.0, 0.0, width, &range), 9.0);
+        let width = 100.0 + KNOB_WIDTH;
+        assert_eq!(value_at(KNOB_WIDTH / 2.0, 0.0, width, &range), 9.0);
         assert_eq!(value_at(-50.0, 0.0, width, &range), 9.0);
         assert_eq!(value_at(500.0, 0.0, width, &range), 24.0);
-        assert_eq!(value_at(KNOB_SIDE / 2.0 + 50.0, 0.0, width, &range), 17.0);
+        assert_eq!(value_at(KNOB_WIDTH / 2.0 + 50.0, 0.0, width, &range), 17.0);
     }
 
     #[test]

@@ -43,8 +43,10 @@ pub(crate) const BAR_HEIGHT: f32 = 30.0;
 pub(super) const BAR_LEADING: f32 = 12.0;
 pub(super) const BAR_TRAILING: f32 = 8.0;
 pub(super) const BAR_SPACING: f32 = 6.0;
-const STEP_BUTTON_WIDTH: f32 = 28.0;
+const STEP_BUTTON_WIDTH: f32 = 28.5;
 const STEP_GLYPH_SIDE: f32 = 12.0;
+/// AppKit's own, over the tertiary text a disabled one takes already.
+const DISABLED_STEP_OPACITY: f32 = 0.5;
 const IMAGE_INSET: f32 = 16.0;
 const IMAGE_CAPTION_GAP: f32 = 8.0;
 const NOTICE_BUTTON_GAP: f32 = 10.0;
@@ -192,7 +194,7 @@ fn step_button<F: Fn(CycleDirection, &mut App) + 'static>(
     let glyph = if is_enabled {
         color(InterfaceColorKey::TextSecondary)
     } else {
-        color(InterfaceColorKey::TextTertiary)
+        color(InterfaceColorKey::TextTertiary).opacity(DISABLED_STEP_OPACITY)
     };
     let (id, icon, label) = match direction {
         CycleDirection::Previous => (

@@ -97,7 +97,7 @@ pub(crate) fn card<V: HostsReviewCards>(
         (BORDER_WIDTH, colors.border)
     };
     // The outline grows into the padding, so the text stays put as it comes.
-    let padding = |all: f32| px(all + BORDER_WIDTH - border_width);
+    let padding = |all: f32| px(all - border_width);
     let content = match key {
         CardKey::Comment(id) => {
             let comment = comments_in(view.review_worktree(), cx)

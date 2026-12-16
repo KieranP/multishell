@@ -39,7 +39,8 @@ pub(crate) fn stretches(is_change: &[bool], is_held: impl Fn(usize) -> bool) -> 
         } else {
             let kept_above = if start > 0 { CONTEXT_ROWS } else { 0 };
             let kept_below = if end < count { CONTEXT_ROWS } else { 0 };
-            let hidden = (start + kept_above).min(end)..end.saturating_sub(kept_below).max(start);
+            let hidden_start = (start + kept_above).min(end);
+            let hidden = hidden_start..end.saturating_sub(kept_below).max(hidden_start);
             show(start..hidden.start, &mut stretches);
             let mut row = hidden.start;
             while row < hidden.end {
@@ -97,6 +98,18 @@ mod tests {
             stretches(&rows("x.........x"), |_| false),
             [Stretch::Shown(0..11)]
         );
+    }
+
+    #[test]
+    fn rows_kept_beside_both_changes_around_a_short_run_show_once() {
+        for between in 1..10 {
+            let pattern = format!("x{}x", ".".repeat(between));
+            assert_eq!(
+                stretches(&rows(&pattern), |_| false),
+                [Stretch::Shown(0..between + 2)],
+                "{between} rows"
+            );
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 mod bar_menu;
 pub(super) mod cards;
+pub(super) mod file_box;
 #[cfg(test)]
 mod file_header_tests;
 mod find;

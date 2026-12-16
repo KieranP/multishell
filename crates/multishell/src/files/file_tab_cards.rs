@@ -55,8 +55,8 @@ struct LaidCard {
 }
 
 /// Each column's cards stacked in the gap under their row, which is as tall as
-/// the taller column's, so a split's rows stay level. What rounding up to whole
-/// rows leaves over is shared above and below.
+/// the taller column's, so a split's rows stay level. A gap is whole rows: the
+/// margins give up to half of theirs to save one, and share what is left over.
 fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGaps) {
     let mut ends: BTreeMap<usize, [f32; 2]> = BTreeMap::new();
     let mut laid = Vec::new();
@@ -75,7 +75,7 @@ fn lay_out(measured: &[MeasuredCard], row_height: f32) -> (Vec<LaidCard>, RowGap
         });
         *end += height + CARD_MARGIN;
     }
-    let slots_for = |[left, right]: [f32; 2]| (left.max(right) / row_height).ceil();
+    let slots_for = |[left, right]: [f32; 2]| ((left.max(right) - CARD_MARGIN) / row_height).ceil();
     for card in &mut laid {
         if let Some(ends) = ends.get(&card.after_row) {
             let [left, right] = *ends;

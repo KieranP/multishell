@@ -9,6 +9,7 @@ use gpui::{
 use super::colors::SettingsColors;
 use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE, SMALL_TEXT_SIZE};
 use crate::appearance::MONOSPACED_FAMILY;
+use crate::components::dashed_outline::dashed_outline;
 use crate::components::knob_toggle::{KnobToggleColors, SwitchFace, knob_switch};
 use crate::components::popover::Popover;
 use crate::components::screen_reader::{DisabledControl, read_text};
@@ -27,10 +28,10 @@ const DISABLED_OPACITY: f32 = 0.45;
 const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
 const POP_UP_CHEVRON_SIZE: f32 = 12.0;
 const POP_UP_LEADING_INSET: f32 = 9.0;
-const POP_UP_TRAILING_INSET: f32 = 8.0;
+const POP_UP_TRAILING_INSET: f32 = 6.0;
 const BUTTON_SIDE_INSET: f32 = 10.0;
 const INFO_GLYPH_SIZE: f32 = 14.5;
-pub(super) const SYMBOL_GLYPH_SIZE: f32 = 13.0;
+pub(super) const SYMBOL_GLYPH_SIZE: f32 = 14.75;
 /// AppKit's small switch, as macOS 26 draws it.
 const SWITCH_FACE: SwitchFace = SwitchFace {
     track_width: 43.0,
@@ -426,13 +427,25 @@ impl RenderOnce for OverrideStartButton {
         let is_hovered = window.use_keyed_state(ElementId::Name(state), cx, |_, _| false);
         let (label, text_color, outline) = if *is_hovered.read(cx) {
             let accent = self.colors.accent;
-            (t!("project-override-start"), accent, accent)
+            let outline = div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .rounded(px(CONTROL_RADIUS))
+                .border_1()
+                .border_color(accent);
+            (
+                t!("project-override-start"),
+                accent,
+                outline.into_any_element(),
+            )
         } else {
             let colors = self.colors;
             (
                 t!("project-override-same"),
                 colors.faint_text,
-                colors.outline,
+                dashed_outline(colors.outline, CONTROL_RADIUS).into_any_element(),
             )
         };
         let selector = self.id.to_string();
@@ -445,10 +458,8 @@ impl RenderOnce for OverrideStartButton {
             .px(px(OVERRIDE_START_SIDE_INSET))
             .py(px(CONTROL_VERTICAL_INSET))
             .line_height(px(CONTROL_LINE_HEIGHT))
-            .rounded(px(CONTROL_RADIUS))
-            .border(px(1.0))
-            .border_dashed()
-            .border_color(outline)
+            .relative()
+            .child(outline)
             .text_size(px(CONTROL_TEXT_SIZE))
             .text_color(text_color)
             .cursor_pointer()

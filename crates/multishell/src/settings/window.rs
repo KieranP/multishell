@@ -48,6 +48,8 @@ actions!(settings_window, [ShowPreviousSection, ShowNextSection]);
 pub(crate) const KEY_CONTEXT: &str = "SettingsWindow";
 
 pub(crate) const SIDEBAR_KEY_CONTEXT: &str = "SettingsSidebar";
+/// SwiftUI's `Divider`, between the sidebar and the page.
+const DIVIDER_THICKNESS: f32 = 1.0;
 const HEADER_HEIGHT: f32 = 50.0;
 const HEADER_SIDE_INSET: f32 = 18.0;
 const HEADER_ACCESSORY_SELECTOR: &str = "settings-header-accessory";
@@ -769,9 +771,9 @@ impl Render for SettingsView {
             .child(
                 div()
                     .flex_none()
-                    .w(px(SIDEBAR_WIDTH))
+                    .w(px(SIDEBAR_WIDTH + DIVIDER_THICKNESS))
                     .h_full()
-                    .border_r(px(HAIRLINE_THICKNESS))
+                    .border_r(px(DIVIDER_THICKNESS))
                     .border_color(colors.rule)
                     .child(sidebar),
             )

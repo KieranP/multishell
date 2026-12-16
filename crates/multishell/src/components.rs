@@ -5,6 +5,7 @@ pub(crate) mod check_box;
 pub(crate) mod context_menu;
 pub(crate) mod corner_badge;
 pub(crate) mod cover_header;
+pub(crate) mod dashed_outline;
 pub(crate) mod disclosure_chevron;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod drawn_alert;

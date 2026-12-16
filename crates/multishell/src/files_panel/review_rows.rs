@@ -3,7 +3,7 @@
 
 use gpui::{
     Context, Div, MouseButton, Role, SharedString, Stateful, WeakEntity, Window, div, prelude::*,
-    px, relative,
+    px,
 };
 use multishell_core::model::review_comment::{ReviewComment, ReviewCommentId};
 use multishell_core::model::settings::ChangeScope;
@@ -19,7 +19,7 @@ use crate::components::screen_reader::undrawn_button;
 use crate::components::tooltip::WithTooltip;
 use crate::files::shown_scope;
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, PANEL_SIDE_INSET};
+use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, PANEL_SIDE_INSET, text_line_height};
 use crate::review_comments::chip::{ReviewChip, chip_pill, remove_title};
 use crate::review_comments::line_label::line_label;
 use crate::review_comments::review_groups::{
@@ -37,7 +37,6 @@ const COMMENT_VERTICAL_PADDING: f32 = 6.0;
 pub(super) const COMMENT_LINE_GAP: f32 = 3.0;
 pub(super) const COMMENT_ITEM_GAP: f32 = 6.0;
 const COMMENT_TEXT_LINES: usize = 2;
-const COMMENT_LINE_HEIGHT: f32 = 1.3;
 pub(super) const SCROLL_BAR: &str = "review-scroll-bar";
 
 pub(super) struct ReviewRows {
@@ -252,6 +251,7 @@ fn comment_row(
         .items_center()
         .gap(px(COMMENT_ITEM_GAP))
         .text_size(px(metrics.caption()))
+        .line_height(px(text_line_height(metrics.caption())))
         .whitespace_nowrap()
         .child(
             div()
@@ -306,14 +306,14 @@ fn comment_row(
 }
 
 pub(super) fn comment_excerpt(text: &str, theme: &Theme, metrics: Metrics) -> Div {
-    let height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
+    let line_height = text_line_height(metrics.secondary());
     let color = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::FilesPanel);
     div()
-        .max_h(px(height))
+        .max_h(px(line_height * COMMENT_TEXT_LINES as f32))
         .overflow_hidden()
         .text_ellipsis()
         .line_clamp(COMMENT_TEXT_LINES)
-        .line_height(relative(COMMENT_LINE_HEIGHT))
+        .line_height(px(line_height))
         .text_size(px(metrics.secondary()))
         .text_color(color)
         .child(SharedString::from(row_text(text)))
