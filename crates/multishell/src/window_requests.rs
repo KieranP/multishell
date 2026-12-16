@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use gpui::{App, Bounds, Global, Pixels, WindowHandle};
+use gpui::{AnyWindowHandle, App, Bounds, Global, Pixels, WindowHandle};
 use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
@@ -30,6 +30,7 @@ use crate::appearance::Appearance;
 use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
 use crate::git_state;
 use crate::hosts::Hosts;
+use crate::platform::is_minimized;
 use crate::presentations::{Presentation, dismiss_topmost, presented};
 use crate::project_actions::RunConsent;
 use crate::projects;
@@ -52,6 +53,7 @@ mod file_tab_requests;
 mod files_requests;
 mod handoff_requests;
 mod main_window_requests;
+mod main_window_state;
 mod menu_requests;
 mod pane_description;
 mod pane_find_requests;
@@ -68,8 +70,9 @@ mod tab_descriptions;
 
 use shell_start::{OpenedPane, answer_once_shell_is_up};
 
-/// What `info` names the one window by, as the Swift app named its main window.
+/// What `info` names the windows by, as the Swift app did.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
+const SETTINGS_WINDOW_IDENTIFIER: &str = "com_apple_SwiftUI_Settings_window";
 
 /// The workspace window, once it has opened.
 pub(crate) struct MainWindow(pub(crate) WindowHandle<Workspace>);
@@ -346,17 +349,13 @@ fn no_window() -> ControlReply {
 }
 
 fn info(cx: &mut App) -> ControlReply {
-    let window = main_window(cx).and_then(|handle| {
-        handle
-            .update(cx, |_, window, _| WindowFacts {
-                width: f64::from(f32::from(window.viewport_size().width)),
-                height: f64::from(f32::from(window.viewport_size().height)),
-                is_full_screen: window.is_fullscreen(),
-                is_key: window.is_window_active(),
-                title: window.window_title(),
-            })
-            .ok()
-    });
+    let main = main_window(cx).map(|handle| (MAIN_WINDOW_IDENTIFIER, handle.into()));
+    let settings = settings::window_handle(cx).map(|handle| (SETTINGS_WINDOW_IDENTIFIER, handle));
+    let windows = [main, settings]
+        .into_iter()
+        .flatten()
+        .filter_map(|(identifier, handle)| window_facts(identifier, handle, cx))
+        .collect();
     let paths = StatePaths::for_this_build();
     let path_text = |path: Option<std::path::PathBuf>| {
         path.map(|path| path.display().to_string())
@@ -367,10 +366,29 @@ fn info(cx: &mut App) -> ControlReply {
         pid: std::process::id(),
         socket: path_text(paths.as_ref().map(StatePaths::socket_file)),
         state_file: path_text(paths.as_ref().map(StatePaths::state_file)),
-        window,
+        windows,
         presented: presented(cx),
     };
     json_reply(&app_info(&facts))
+}
+
+/// `None` where the window has closed.
+fn window_facts(
+    identifier: &'static str,
+    handle: AnyWindowHandle,
+    cx: &mut App,
+) -> Option<WindowFacts> {
+    handle
+        .update(cx, |_, window, cx| WindowFacts {
+            identifier,
+            width: f64::from(f32::from(window.viewport_size().width)),
+            height: f64::from(f32::from(window.viewport_size().height)),
+            is_full_screen: window.is_fullscreen(),
+            is_key: window.is_window_active(),
+            is_minimized: is_minimized(window, cx),
+            title: window.window_title(),
+        })
+        .ok()
 }
 
 fn dismiss_presentation(cx: &mut App) -> ControlReply {
@@ -385,30 +403,32 @@ struct AppFacts {
     pid: u32,
     socket: String,
     state_file: String,
-    window: Option<WindowFacts>,
+    windows: Vec<WindowFacts>,
     presented: Vec<Presentation>,
 }
 
 struct WindowFacts {
+    identifier: &'static str,
     width: f64,
     height: f64,
     is_full_screen: bool,
     is_key: bool,
+    is_minimized: bool,
     title: String,
 }
 
-/// As the Swift app's `info` printed it. GPUI says nothing of a minimized window.
+/// As the Swift app's `info` printed it.
 fn app_info(facts: &AppFacts) -> Value {
     let windows: Vec<Value> = facts
-        .window
+        .windows
         .iter()
         .map(|window| {
             json!({
                 "height": window.height,
-                "identifier": MAIN_WINDOW_IDENTIFIER,
+                "identifier": window.identifier,
                 "isFullScreen": window.is_full_screen,
                 "isKey": window.is_key,
-                "isMinimized": false,
+                "isMinimized": window.is_minimized,
                 "title": window.title,
                 "width": window.width,
             })
@@ -1308,19 +1328,49 @@ mod tests {
     }
 
     #[test]
+    fn info_lists_the_settings_window_beside_the_main_one_and_says_which_is_minimized() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, window) = crate::workspace::tests::window_over(store);
+        cx.update(|cx| {
+            cx.set_global(MainWindow(window));
+            settings::show(None, cx);
+            crate::platform::minimize_for_test(window.into(), cx);
+        });
+        cx.run_until_parked();
+
+        let told: Value = serde_json::from_str(&cx.update(info).output.unwrap()).unwrap();
+
+        let windows: Vec<(&str, bool)> = told["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|it| {
+                let identifier = it["identifier"].as_str().unwrap();
+                (identifier, it["isMinimized"].as_bool().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            windows,
+            [("main", true), ("com_apple_SwiftUI_Settings_window", false)]
+        );
+    }
+
+    #[test]
     fn info_prints_the_swift_apps_fields_and_one_main_window() {
         let facts = AppFacts {
             are_debug_tools_on: true,
             pid: 42,
             socket: "/s.sock".to_owned(),
             state_file: "/state.json".to_owned(),
-            window: Some(WindowFacts {
+            windows: vec![WindowFacts {
+                identifier: MAIN_WINDOW_IDENTIFIER,
                 width: 1280.0,
                 height: 800.0,
                 is_full_screen: false,
                 is_key: true,
+                is_minimized: false,
                 title: "Multishell".to_owned(),
-            }),
+            }],
             presented: Vec::new(),
         };
 

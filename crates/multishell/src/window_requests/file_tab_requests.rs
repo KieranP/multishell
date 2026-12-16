@@ -12,6 +12,7 @@ use multishell_daemon::{Client, WindowAsk};
 use serde_json::json;
 use uuid::Uuid;
 
+use super::main_window_state::refusal_to_read_in_main_window;
 use super::{json_reply, known_worktree, main_window};
 use crate::detail_cover::is_detail_covered;
 use crate::files::{AllChangesTab, BarRefusal, FileTab};
@@ -179,8 +180,11 @@ pub(super) fn reach_file_tab(id: Uuid, cx: &App) -> Result<ReachedFileTab, Contr
 pub(super) fn refusal_to_show_reached(
     id: Uuid,
     reached: &ReachedFileTab,
-    cx: &App,
+    cx: &mut App,
 ) -> Option<ControlRefusal> {
+    if let Some(refusal) = refusal_to_read_in_main_window(cx) {
+        return Some(refusal);
+    }
     let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
     let screen = Screen {
         selected: selected.as_ref(),

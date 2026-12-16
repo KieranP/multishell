@@ -175,8 +175,9 @@ usage: multishell files list
     worktree, files or git, the filter, whether git's list is still
     being read, and each row with its depth, change and line counts.
     Refused while the panel is shut or shows Search, Review, a pull request
-    or a CI page (`ui menu \"View > Files Pane\"` opens it), and while the
-    main window is closed.
+    or a CI page (`ui menu \"View > Files Pane\"` opens it), and while the main
+    window is closed, covered or minimized, as the panel reads nothing
+    then.
 usage: multishell files filter [TEXT]
     Filter the list as typing in its field does; no TEXT clears it.
     Prints the list.
@@ -206,8 +207,8 @@ usage: multishell review add PATH LINES TEXT [--removed] [--worktree WORKTREE_ID
     FIRST-LAST, numbered by the file on disk, or with --removed by the
     committed side for lines the file no longer has. The file must be
     shown in its own tab (`tabs open-file`), not the All changes tab, in
-    the main window; its lines are read again first, as they now are. TEXT
-    that starts with a dash goes after --.
+    the main window, not covered or minimized; its lines are read again
+    first, as they now are. TEXT that starts with a dash goes after --.
 usage: multishell review send [--to PANE_ID] [--worktree WORKTREE_ID]
     Write the comments waiting to be sent to a file and paste a mention
     of it into the agent's prompt, as Review's Send does, then print the
@@ -342,9 +343,10 @@ usage: multishell tabs open-file WORKTREE_ID PATH
     of view it opens without switching to it.
 usage: multishell tabs step TAB_ID --next | --previous
     Move a file or All changes tab's view to the next or previous change,
-    as the arrows on its bar do. The tab must be on screen; refused where
-    its arrow is greyed out, or a file tab shows an image or a notice in
-    place of the file's lines, which has no arrows.
+    as the arrows on its bar do. The tab must be on screen, its main
+    window neither covered nor minimized; refused where its arrow is
+    greyed out, or a file tab shows an image or a notice in place of the
+    file's lines, which has no arrows.
 usage: multishell tabs find TAB_ID TEXT
 usage: multishell tabs find TAB_ID --next | --previous | --close
     As `panes find`, over a file or All changes tab on screen, and print
@@ -478,10 +480,11 @@ usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
 pub(crate) const WINDOW: &str = "\
 usage: multishell window size WIDTH HEIGHT
     Size the main window in points, its top edge kept. Refused while it
-    is in full screen.
+    is minimized or in full screen.
 usage: multishell window full-screen on|off
     Put the main window into full screen or take it out, as View >
     Enter Full Screen does; `info` says which it is once it lands.
+    Refused while it is minimized.
 usage: multishell window sidebar-width WIDTH
 usage: multishell window panel-width WIDTH
     Set the sidebar's or the Files panel's width in points, as dragging

@@ -349,6 +349,9 @@ pub enum ControlRefusal {
         minimum: f64,
         maximum: f64,
     },
+    /// Open but behind another window or on another Space, where nothing reads a
+    /// file or All changes tab, or the panel.
+    WindowCovered {},
     /// Sized there, the window shrinks inside the full-screen space.
     WindowInFullScreen {},
     /// In the Dock: nothing draws it, and it takes no size.
@@ -423,6 +426,10 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::NoWindow {}),
                 r#"{"refusal":{"noWindow":{}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::WindowCovered {}),
+                r#"{"refusal":{"windowCovered":{}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::NoServicePage {

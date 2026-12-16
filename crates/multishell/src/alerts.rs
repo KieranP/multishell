@@ -1,11 +1,36 @@
-//! The alerts that only tell, over any window.
+//! The alerts that only tell, over any window, and those kept from one to answer
+//! a helper's request. See Docs/design/agents/command-line.md.
 
-use gpui::{App, PromptButton, PromptLevel, Window};
+use gpui::{App, Global, PromptButton, PromptLevel, Window};
 
 use crate::alert_words::AlertWords;
 use crate::presentations::PresentationKind;
 use crate::prompts::{Prompt, raise};
 use crate::words::t;
+
+/// Alerts raised while a request is answered, newest last; `None` the rest of
+/// the time, when each goes up in a window.
+#[derive(Default)]
+struct AlertsHeldForRequest(Option<Vec<AlertWords>>);
+
+impl Global for AlertsHeldForRequest {}
+
+/// What `act` says in its newest alert, none of them shown. One it raises later,
+/// once something it started has ended, goes up as a click's would.
+pub(crate) fn newest_alert_held_from(
+    act: impl FnOnce(&mut App),
+    cx: &mut App,
+) -> Option<AlertWords> {
+    cx.default_global::<AlertsHeldForRequest>().0 = Some(Vec::new());
+    act(cx);
+    cx.global_mut::<AlertsHeldForRequest>().0.take()?.pop()
+}
+
+/// `false` where no request is being answered, so the alert is to be shown.
+pub(crate) fn hold_for_request(words: &AlertWords, cx: &mut App) -> bool {
+    let held = cx.default_global::<AlertsHeldForRequest>().0.as_mut();
+    held.map(|held| held.push(words.clone())).is_some()
+}
 
 /// Ends once the alert is put away; a caller with nothing to wait for drops it.
 pub(crate) fn show_alert(

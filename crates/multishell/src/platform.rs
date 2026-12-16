@@ -17,6 +17,7 @@ mod dock_badge;
 #[cfg(target_os = "macos")]
 mod help_menu;
 mod modifier_side;
+mod native_window;
 mod notification_permission;
 mod pasteable_types;
 mod raised_alert;
@@ -39,6 +40,9 @@ pub(crate) use dock_badge::show_badge;
 #[cfg(target_os = "macos")]
 pub(crate) use help_menu::name_help_menu;
 pub(crate) use modifier_side::{KeySide, moved_modifier_side};
+pub(crate) use native_window::{is_minimized, place_window};
+#[cfg(test)]
+pub(crate) use native_window::{minimize_for_test, places_asked_for_test};
 pub(crate) use notification_permission::{SystemPermissionDesk, notification_settings_location};
 pub(crate) use pasteable_types::has_something_to_paste;
 pub(crate) use raised_alert::{dismiss_alert, redden_alert};

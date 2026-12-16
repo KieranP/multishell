@@ -446,18 +446,27 @@ mod tests {
                 "Refused while the panel is shut or shows Search, Review, a pull request \
                  or a CI page",
             ),
+            (
+                FILES,
+                "and while the main window is closed, covered or minimized, as the panel \
+                 reads nothing then.",
+            ),
+            (
+                REVIEW,
+                "in the main window, not covered or minimized; its lines are read again",
+            ),
+            (
+                TABS,
+                "The tab must be on screen, its main window neither covered nor minimized;",
+            ),
+            (WINDOW, "Refused while it is minimized or in full screen."),
+            (
+                WINDOW,
+                "`info` says which it is once it lands. Refused while it is minimized.",
+            ),
         ] {
             let help = unwrapped(usage_of(topic).unwrap());
             assert!(help.contains(fact), "{topic}: {fact}");
-        }
-    }
-
-    #[test]
-    fn no_help_promises_a_refusal_over_a_minimized_or_covered_window() {
-        for topic in every_topic() {
-            let help = usage_of(topic).unwrap();
-            assert!(!help.contains("minimized"), "{topic}");
-            assert!(!help.contains("covered"), "{topic}");
         }
     }
 

@@ -103,11 +103,16 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
   one.
 - **`info` and `ui dismiss` know `quit-confirmation`, `unsafe-paste` and
   `remote-project`**, the first two of which Swift's alerts stood outside.
-- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
-  no query for that. So no request is refused for a minimized or covered window.
-- **`window size` moves no window**, as GPUI only sizes one, so a window grown
-  past its screen's edge runs off it. The size is still held to 720 by 420 and
-  to the screen.
+- **`info` lists the main and Settings windows alone**, not the About panel.
+- **On Linux a minimized window reads as covered**: X11 and Wayland tell the app
+  only that its window is not shown. `tabs step`, `tabs find`, `review add` and
+  the `files` requests that act on the list then refuse `windowCovered`, `window
+  size` and `full-screen` are taken, and `info` says `isMinimized` false.
+- **An unattended macOS run's window counts as on a screen**, though it is never
+  shown, so a script can still step a file tab or list files in it.
+- **`window size` moves no window on Linux**, where Wayland lets no app place
+  its own: one grown past its screen's edge runs off it. On macOS it is slid
+  back on.
 - **`tabs step` into an All changes file not yet read stops at the file's
   header**, and `tabs find` over that tab counts only the files read, which the
   tab does as they near the view. `tabs find --close` needs the window open.

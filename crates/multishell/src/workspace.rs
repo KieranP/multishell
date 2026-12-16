@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::agents::{self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardLane, board_cards};
 use crate::alert_words::AlertWords;
-use crate::alerts::show_alert;
+use crate::alerts::{hold_for_request, show_alert};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
@@ -1635,6 +1635,9 @@ pub(crate) fn alert(words: &AlertWords, cx: &mut App) {
 }
 
 fn raise_over(window: fn(&App) -> Option<AnyWindowHandle>, words: &AlertWords, cx: &mut App) {
+    if hold_for_request(words, cx) {
+        return;
+    }
     if workspace_window(cx).is_none() {
         let waiting = cx.default_global::<AlertsBeforeWindow>();
         return waiting.0.push(words.clone());
