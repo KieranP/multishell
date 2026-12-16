@@ -99,7 +99,11 @@ The Rust build's choices are marked where they part from the Swift build's.
   size less one: code read at the UI's size was too small for some and too large
   for others.
 - **No soft wrap**, split rows holding one height only where neither side wraps.
-  Both columns scroll sideways together (owner's pick).
+  Both columns scroll sideways together (owner's pick), in the tab's own width,
+  until the widest line ends 24 points inside its column. That line is measured
+  as drawn: counted by its characters, one of CJK or emoji stopped short. A
+  trackpad gesture moves the text or the rows, never both, by the All changes
+  tab's rule (files/all-changes-tab.md).
 - **The tints are painted behind the text, edge to edge.** The base themes take
   Claude Code's diff colours, so a diff reads the same in a file tab as in the
   agent beside it. Cost: on the dark base, green strings on the added green lose

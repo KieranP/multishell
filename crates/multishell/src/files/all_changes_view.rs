@@ -8,24 +8,23 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Axis, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement,
-    MouseButton, Pixels, Render, Role, ScrollEvent, SharedString, Window, canvas, div, list,
-    prelude::*, px, svg,
+    MouseButton, Pixels, Render, Role, ScrollEvent, SharedString, Stateful, Window, canvas, div,
+    list, prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
-use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
+use super::all_changes::{AllChangesTab, ChangedFile, Content, Item};
 use super::bar_menu::{menu_button, open_menu};
 use super::diff_rows::LineCounts;
-use super::diff_view::{
-    Column, RowColors, RowsLook, columns, row, row_height, step_announcement, widest_chars,
-};
+use super::diff_view::{Column, RowColors, RowsLook, row, row_height, step_announcement};
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    layout_switch, line_counts, measured_width, offers_change_scope, scope_switch, step_button,
+    layout_switch, line_counts, offers_change_scope, scope_switch, step_button,
 };
 use super::notice::page_button;
+use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
@@ -58,6 +57,9 @@ const BOX_GAP: f32 = 10.0;
 const BOX_CORNER_RADIUS: f32 = 6.0;
 pub(super) const HEADER_HEIGHT: f32 = 28.0;
 const HEADER_SPACING: f32 = 8.0;
+const HEADER_LEADING_INSET: f32 = 2.0;
+const HEADER_TRAILING_INSET: f32 = 6.0;
+const HEADER_BUTTON_SIDE: f32 = 24.0;
 const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
@@ -115,7 +117,7 @@ impl ItemColors {
             text: file_tab(InterfaceColorKey::Text),
             text_secondary: file_tab(InterfaceColorKey::TextSecondary),
             text_tertiary: file_tab(InterfaceColorKey::TextTertiary),
-            chip: file_tab(InterfaceColorKey::Fill),
+            chip: file_tab(chip_on_fill(theme, InterfaceSection::FileTab)),
             fold: accent(InterfaceColorKey::SelectionBackground),
             fold_text: accent(InterfaceColorKey::Selection),
             added: git(InterfaceColorKey::Added),
@@ -123,6 +125,17 @@ impl ItemColors {
             changed: git(InterfaceColorKey::Changed),
             background: file_tab(InterfaceColorKey::Background),
         }
+    }
+}
+
+/// What sits a shade off an area's fill: the fill again where translucent, else
+/// the selection, as an opaque fill drawn twice reads as none.
+fn chip_on_fill(theme: &Theme, section: InterfaceSection) -> InterfaceColorKey {
+    let fill = theme.interface_color(InterfaceColorKey::Fill, section);
+    if fill.a < 1.0 {
+        InterfaceColorKey::Fill
+    } else {
+        InterfaceColorKey::SelectionBackground
     }
 }
 
@@ -159,38 +172,31 @@ fn change_letter(kind: ChangeKind) -> &'static str {
 impl AllChangesTab {
     /// Each file's columns, built again only where its rows, the layout or
     /// the font moved.
-    fn columns(&mut self, digit_width: f32, height: f32) -> Arc<Vec<Vec<Column>>> {
-        let key: ColumnsKey = (digit_width.to_bits(), height.to_bits(), self.shows_split);
+    fn columns(
+        &mut self,
+        font_family: &SharedString,
+        font_size: f32,
+        window: &Window,
+    ) -> Arc<Vec<Vec<Column>>> {
         let mut built = Vec::with_capacity(self.files.len());
         for file in &self.files {
             let Content::Rows(rows) = &file.content else {
                 built.push(Vec::new());
                 continue;
             };
-            let cached = self
-                .column_cache
-                .get(&file.change.path)
-                .filter(|cached| cached.key == key && Arc::ptr_eq(&cached.rows, rows));
-            let columns = match cached {
-                Some(cached) => cached.columns.clone(),
+            let path = &file.change.path;
+            let look = ColumnsLook {
+                font_family: font_family.clone(),
+                font_size,
+                is_split: self.shows_split && rows.offers_split(),
+            };
+            let kept = self.column_cache.get(path);
+            let columns = match kept.filter(|kept| kept.are_of(rows, &look)) {
+                Some(kept) => kept.columns.clone(),
                 None => {
-                    let columns = columns(
-                        rows,
-                        self.shows_split && rows.offers_split(),
-                        digit_width,
-                        height,
-                        None,
-                        None,
-                    );
-                    self.column_cache.insert(
-                        file.change.path.clone(),
-                        CachedColumns {
-                            rows: rows.clone(),
-                            key,
-                            widest_text: widest_chars(&columns) as f32 * digit_width,
-                            columns: columns.clone(),
-                        },
-                    );
+                    let measured = MeasuredColumns::new(rows, look, window);
+                    let columns = measured.columns.clone();
+                    self.column_cache.insert(path.clone(), measured);
                     columns
                 }
             };
@@ -444,7 +450,7 @@ impl Render for AllChangesTab {
         } else {
             let (family, size) = file_font(cx);
             let height = row_height(size);
-            let digit_width = measured_width(window, &family, size, "0");
+            let columns = self.columns(&family, size, window);
             let look = Arc::new(ItemsLook {
                 theme,
                 worktree: self.worktree.clone(),
@@ -461,7 +467,7 @@ impl Render for AllChangesTab {
                     is_screen_reader_on: window.is_a11y_active(),
                 },
                 metrics,
-                columns: self.columns(digit_width, height),
+                columns,
                 stepped_box: self.stepped_box(),
             });
             stepped_line = look
@@ -818,6 +824,40 @@ fn item_element(
     }
 }
 
+/// A glyph of a file's header, its square lit under the pointer where it
+/// takes clicks. `id` names the button and its hover group.
+fn header_button(
+    id: String,
+    icon: Icon,
+    glyph_side: f32,
+    takes_clicks: bool,
+    colors: ItemColors,
+) -> Stateful<Div> {
+    let id = SharedString::from(id);
+    div()
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
+        .group(id.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(HEADER_BUTTON_SIDE))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .when(takes_clicks, |button| {
+            button.hover(move |button| button.bg(colors.chip))
+        })
+        .child(
+            svg()
+                .path(icon.path())
+                .size(px(glyph_side))
+                .text_color(colors.text_secondary)
+                .when(takes_clicks, |glyph| {
+                    glyph.group_hover(id, move |glyph| glyph.text_color(colors.text))
+                }),
+        )
+}
+
 fn header(
     index: usize,
     file: &ChangedFile,
@@ -875,7 +915,8 @@ fn header(
                 .items_center()
                 .gap(px(HEADER_SPACING))
                 .h(px(HEADER_HEIGHT))
-                .px(px(HEADER_SPACING))
+                .pl(px(HEADER_LEADING_INSET))
+                .pr(px(HEADER_TRAILING_INSET))
                 .border_1()
                 .border_color(colors.border)
                 .rounded_t(px(BOX_CORNER_RADIUS))
@@ -893,33 +934,30 @@ fn header(
                 .text_size(px(metrics.secondary()))
                 .whitespace_nowrap()
                 .child(
-                    div()
-                        .id(("all-changes-collapse", index))
-                        .when(has_spoken_buttons, |chevron| {
-                            chevron
-                                .role(Role::Button)
-                                .aria_label(toggle_label.clone())
-                                .aria_expanded(!is_collapsed)
-                        })
-                        .flex_none()
-                        .child(
-                            svg()
-                                .path(if is_collapsed {
-                                    Icon::ChevronRight.path()
-                                } else {
-                                    Icon::ChevronDown.path()
-                                })
-                                .size(px(HEADER_GLYPH_SIDE))
-                                .text_color(colors.text_secondary),
-                        )
-                        .when(takes_clicks, |chevron| {
-                            chevron
-                                .with_tooltip(toggle_label)
-                                .on_click(move |_, _, cx| {
-                                    collapsing
-                                        .update(cx, |view, cx| view.toggle_collapsed(index, cx));
-                                })
-                        }),
+                    header_button(
+                        format!("all-changes-collapse {index}"),
+                        if is_collapsed {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        HEADER_GLYPH_SIDE,
+                        takes_clicks,
+                        colors,
+                    )
+                    .when(has_spoken_buttons, |chevron| {
+                        chevron
+                            .role(Role::Button)
+                            .aria_label(toggle_label.clone())
+                            .aria_expanded(!is_collapsed)
+                    })
+                    .when(takes_clicks, |chevron| {
+                        chevron
+                            .with_tooltip(toggle_label)
+                            .on_click(move |_, _, cx| {
+                                collapsing.update(cx, |view, cx| view.toggle_collapsed(index, cx));
+                            })
+                    }),
                 )
                 .child(
                     div()
@@ -941,13 +979,21 @@ fn header(
                         .flex_row()
                         .min_w_0()
                         .overflow_hidden()
-                        .children(
-                            folder
-                                .map(|folder| div().text_color(colors.text_tertiary).child(folder)),
-                        )
+                        .children(folder.map(|folder| {
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis_start()
+                                .text_color(colors.text_tertiary)
+                                .child(folder)
+                        }))
                         .child(
                             div()
+                                .debug_selector(|| format!("all-changes-name {index}"))
                                 .flex_none()
+                                .max_w_full()
+                                .overflow_hidden()
+                                .text_ellipsis()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.text)
                                 .when(change.kind == ChangeKind::Deleted, |name| {
@@ -968,28 +1014,26 @@ fn header(
                 .children(review_count_badge(pending_comments, look.theme, metrics))
                 .child(div().flex_1())
                 .child(
-                    div()
-                        .id(("all-changes-open", index))
-                        .when(has_spoken_buttons, |button| {
-                            button
-                                .role(Role::Button)
-                                .aria_label(t!("all-changes-open-file"))
-                        })
-                        .flex_none()
-                        .child(
-                            svg()
-                                .path(Icon::Document.path())
-                                .size(px(OPEN_GLYPH_SIDE))
-                                .text_color(colors.text_secondary),
+                    header_button(
+                        format!("all-changes-open {index}"),
+                        Icon::Document,
+                        OPEN_GLYPH_SIDE,
+                        takes_clicks,
+                        colors,
+                    )
+                    .when(has_spoken_buttons, |button| {
+                        button
+                            .role(Role::Button)
+                            .aria_label(t!("all-changes-open-file"))
+                    })
+                    .when(takes_clicks, |button| {
+                        button.with_tooltip(t!("all-changes-open-file")).on_click(
+                            move |_, _, cx| {
+                                let worktree = opening.read(cx).worktree.clone();
+                                open_file_in_tab(&worktree, &path, cx);
+                            },
                         )
-                        .when(takes_clicks, |button| {
-                            button.with_tooltip(t!("all-changes-open-file")).on_click(
-                                move |_, _, cx| {
-                                    let worktree = opening.read(cx).worktree.clone();
-                                    open_file_in_tab(&worktree, &path, cx);
-                                },
-                            )
-                        }),
+                    }),
                 ),
         )
         .into_any_element()
@@ -1061,6 +1105,15 @@ mod tests {
             (Some("docs/".to_owned()), "format.md".to_owned())
         );
         assert_eq!(path_parts("README.md"), (None, "README.md".to_owned()));
+    }
+
+    #[test]
+    fn the_change_letters_square_shows_on_the_header_in_every_built_in_theme() {
+        for theme in gpui::TestAppContext::single().read(crate::theme::every_theme) {
+            let colors = ItemColors::of(theme);
+            let is_lost = colors.header.a >= 1.0 && colors.chip == colors.header;
+            assert!(!is_lost, "{}", theme.id());
+        }
     }
 
     #[test]

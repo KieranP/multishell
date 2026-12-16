@@ -39,9 +39,11 @@ use super::review::{
     GutterPointer, HostsReviewCards, ReviewComposer, follow_comments, scope_read_against,
 };
 use super::scroll_place::rows_in_view;
+use super::sideways_scroll::MeasuredColumns;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
+use super::wheel_axis::WheelAxisLock;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{FindBarReport, new_find_field, taken_once};
@@ -115,6 +117,8 @@ pub(crate) struct FileTab {
     pub(super) list: UniformListScrollHandle,
     /// How far a split's two columns are scrolled sideways, together.
     pub(super) offset_x: f32,
+    pub(super) wheel_axis: WheelAxisLock,
+    pub(super) measured_columns: Option<MeasuredColumns>,
     /// Where the rows were left, saved or hidden, until they land again.
     pub(super) place: Option<FileTabScroll>,
     pub(super) drawn_layout: Option<DrawnLayout>,
@@ -179,6 +183,8 @@ impl FileTab {
             find_field: None,
             list: UniformListScrollHandle::new(),
             offset_x: 0.0,
+            wheel_axis: WheelAxisLock::default(),
+            measured_columns: None,
             place: saved_scroll,
             drawn_layout: None,
             stepped: None,
@@ -230,6 +236,7 @@ impl FileTab {
             self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());
             self.stepped = None;
             self.shown = Shown::Nothing;
+            self.measured_columns = None;
             self.drop_selection();
             self.reading = None;
             self.is_read_owed = true;
@@ -300,6 +307,7 @@ impl FileTab {
         self.change = change;
         // The rows kept are the deleted file's, not those of what came back.
         self.shown = Shown::Nothing;
+        self.measured_columns = None;
         self.drop_selection();
         cx.notify();
     }
@@ -449,6 +457,7 @@ impl FileTab {
             Shown::Text(rows) => Some(rows.clone()),
             _ => None,
         };
+        self.measured_columns = None;
         self.shown = match built {
             Built::Text(rows) => match (&self.shown, is_file_gone && !was_gone) {
                 // A deleted file's tab keeps the last text it read, struck through.
@@ -1771,6 +1780,29 @@ pub(super) mod tests {
         assert_eq!(scrolls.get(&id).map(|scroll| scroll.line), Some(2));
     }
 
+    #[gpui::test]
+    fn text_that_turns_into_a_notice_or_comes_back_while_hidden_lets_its_columns_go(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let holds_columns = |view: &FileTab| view.measured_columns.is_some();
+        assert!(view.read_with(cx, |view, _| holds_columns(view)));
+
+        let after_a_notice = view.update(cx, |view, cx| {
+            view.land(Built::TooLarge(5), false, cx);
+            holds_columns(view)
+        });
+        show_rows(&view, &[" kept"], cx);
+        let after_a_return = view.update(cx, |view, cx| {
+            assert!(holds_columns(view));
+            view.is_file_gone = true;
+            view.hear_hidden_read(false, None, cx);
+            holds_columns(view)
+        });
+
+        assert_eq!((after_a_notice, after_a_return), (false, false));
+    }
+
     /// A hundred lines, one replaced, then a hundred more: line n sits on
     /// Unified's row n and on Split's row n - 1 past the change.
     fn edited_rows() -> FileRows {
@@ -1824,6 +1856,7 @@ pub(super) mod tests {
         let (view, cx) = shown_tab(cx);
 
         view.update(cx, |view, cx| {
+            view.set_width(1_000.0);
             view.offset_x = 5_000.0;
             cx.notify();
         });

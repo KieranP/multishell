@@ -3,6 +3,8 @@
 
 mod bar_menu;
 pub(super) mod cards;
+#[cfg(test)]
+mod file_header_tests;
 mod find;
 mod folds;
 mod gutter;
@@ -12,7 +14,6 @@ mod read_queue;
 mod selection;
 mod text_keys;
 mod top_file;
-mod wheel_axis;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
@@ -21,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
-    ListOffset, ListState, Pixels, ScrollDelta, ScrollEvent, Subscription, Task, px,
+    ListOffset, ListState, Pixels, ScrollEvent, Subscription, Task, px,
 };
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
@@ -34,15 +35,16 @@ use super::change_steps::{
     step_origin,
 };
 use super::diff_rows::FileRows;
-use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab::{client_of, highlighted_rows, read_order};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::notice::Notice;
 use super::review::{PlacedCard, ReviewComposer};
+use super::sideways_scroll::MeasuredColumns;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
+use super::wheel_axis::WheelAxisLock;
 use crate::app::log_error;
 use crate::components::text_field::TextField;
 use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_order};
@@ -60,7 +62,6 @@ use items::{Body, FileLayout, items};
 use read_queue::ReadQueue;
 use selection::{FileSelection, file_items};
 use top_file::{StickyHeader, next_file_start, sticky_header};
-use wheel_axis::{WheelAxis, WheelAxisLock};
 
 /// The rows the tab holds across its files before a file shows a notice.
 const ROW_CAP: usize = 200_000;
@@ -132,17 +133,6 @@ impl ChangedFile {
     }
 }
 
-/// A file's drawn columns, kept while its rows, layout and font stay.
-pub(super) struct CachedColumns {
-    pub(super) rows: Arc<FileRows>,
-    pub(super) key: ColumnsKey,
-    pub(super) columns: Vec<Column>,
-    pub(super) widest_text: f32,
-}
-
-/// The digit width's and row height's bits, and whether Split is shown.
-pub(super) type ColumnsKey = (u32, u32, bool);
-
 /// An item's place within its file, which outlives a re-list's renumbering.
 #[derive(Clone, Debug, PartialEq)]
 enum ItemKey {
@@ -212,7 +202,7 @@ pub(crate) struct AllChangesTab {
     /// reach the top.
     lit_by_click: Option<String>,
     lit_file: Option<String>,
-    pub(super) column_cache: HashMap<String, CachedColumns>,
+    pub(super) column_cache: HashMap<String, MeasuredColumns>,
     /// Matches by item, `row` being the item's index.
     pub(super) find: FindState,
     pub(super) find_field: Option<Entity<TextField>>,
@@ -850,14 +840,10 @@ impl AllChangesTab {
 
     /// How far `file`'s text scrolls sideways in a box `box_width` wide.
     fn sideways_limit(&self, file: usize, box_width: f32) -> f32 {
-        let Some(cached) = self
-            .files
+        self.files
             .get(file)
             .and_then(|file| self.column_cache.get(&file.change.path))
-        else {
-            return 0.0;
-        };
-        furthest_offset_x(cached.widest_text, box_width, cached.columns.len() as f32)
+            .map_or(0.0, |measured| measured.furthest_offset_x(box_width))
     }
 
     /// `file`'s text scrolled sideways, held within its text where Unified
@@ -882,20 +868,11 @@ impl AllChangesTab {
         row_height: f32,
         cx: &mut Context<AllChangesTab>,
     ) -> bool {
-        let delta = event.delta.pixel_delta(px(row_height));
-        let sideways = f32::from(delta.x);
-        let is_precise = matches!(event.delta, ScrollDelta::Pixels(_));
-        let axis = self.wheel_axis.axis(
-            sideways,
-            f32::from(delta.y),
-            event.touch_phase,
-            is_precise,
-            cx.background_executor().now(),
-        );
-        if axis == WheelAxis::Vertical {
+        let now = cx.background_executor().now();
+        let Some(sideways) = self.wheel_axis.sideways_movement(event, row_height, now) else {
             self.note_scrolled();
             return false;
-        }
+        };
         let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
             return true;
         };
@@ -1090,6 +1067,7 @@ mod tests {
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
     use super::super::diff_view::row_height;
     use super::super::file_tab_view::BAR_HEIGHT;
+    use super::super::wheel_axis::tests::swipe;
     use crate::components::scroll_bar::drag_thumb_for_test;
 
     fn appearance(cx: &mut App) {
@@ -1147,18 +1125,8 @@ mod tests {
             .collect()
     }
 
-    fn swipe(moves: &[(f32, f32)], cx: &mut gpui::VisualTestContext) {
-        let start = (gpui::TouchPhase::Started, (0.0, 0.0));
-        let moving = moves.iter().map(|delta| (gpui::TouchPhase::Moved, *delta));
-        for (phase, (sideways, down)) in std::iter::once(start).chain(moving) {
-            cx.simulate_event(ScrollEvent {
-                position: gpui::point(px(300.0), px(150.0)),
-                delta: ScrollDelta::Pixels(gpui::point(px(sideways), px(down))),
-                touch_phase: phase,
-                ..ScrollEvent::default()
-            });
-        }
-        cx.run_until_parked();
+    fn swipe_rows(moves: &[(f32, f32)], cx: &mut gpui::VisualTestContext) {
+        swipe(gpui::point(px(300.0), px(150.0)), moves, cx);
     }
 
     fn wide_tab(
@@ -1179,7 +1147,7 @@ mod tests {
     fn a_sideways_swipe_moves_only_that_files_text_and_not_the_list(cx: &mut gpui::TestAppContext) {
         let (view, cx) = wide_tab(cx);
 
-        swipe(&[(-40.0, -3.0), (-2.0, -9.0)], cx);
+        swipe_rows(&[(-40.0, -3.0), (-2.0, -9.0)], cx);
 
         view.read_with(cx, |view, _| {
             assert!(
@@ -1199,7 +1167,7 @@ mod tests {
     ) {
         let (view, cx) = wide_tab(cx);
 
-        swipe(&[(-3.0, -40.0), (-9.0, -2.0)], cx);
+        swipe_rows(&[(-3.0, -40.0), (-9.0, -2.0)], cx);
 
         view.read_with(cx, |view, _| {
             assert_eq!(view.offsets_x.get(&path(0)), None);
@@ -2131,7 +2099,7 @@ mod tests {
         assert_ne!(view.read_with(cx, |view, _| top_file(view)), Some(path(29)));
         assert_eq!(lit_file(&view, cx), Some(path(29)));
 
-        swipe(&[(0.0, 60.0)], cx);
+        swipe_rows(&[(0.0, 60.0)], cx);
 
         let at_top = view.read_with(cx, |view, _| top_file(view));
         assert_ne!(at_top, Some(path(29)));

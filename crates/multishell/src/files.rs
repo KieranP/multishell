@@ -26,9 +26,11 @@ mod row_gaps;
 mod screen_reader_tests;
 mod scroll_place;
 mod side_spans;
+mod sideways_scroll;
 mod text_keys;
 mod text_menu;
 mod text_selection;
+mod wheel_axis;
 mod word_diff;
 
 use gpui::{App, SharedString};
