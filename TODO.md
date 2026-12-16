@@ -1012,12 +1012,10 @@ capture.sh does.
       2026-12-17 with both windows covered, Rust first: launch 0.14 s against
       0.24; 20 more tabs 97 MB against 200; a diff of 400 files open 98 MB
       against 208; a search of 60,000 files 0.7 s each.
-  - [ ] Heavy output is slower: 134 MB of coloured lines at 50 MB/s on 6.8 s of
-        CPU, against 86 MB/s on 2.4 s. Each 1 KB the pty gives makes its own
-        trip through the app. Written in `files-parity`, to be measured:
-        gathering up to 64 KB a trip as Ghostty does, faster scans for escapes,
-        and one wait for the shell's exit. Expected to leave 1.3 times Swift's
-        CPU, the rest being the second parse that a daemon costs.
+  - [x] Heavy output read on a thread of its own: 534 MB of coloured lines at
+        289 MB/s and 6.3 ms of CPU a MB, where it was 144 and 14.3. Swift's is
+        294 MB/s and 4.6 ms. The rest is mostly the second parse, the price of
+        the daemon (design/terminals/output.md).
   - [ ] One idle shell takes 0.13% of a core against 0.05%. Its cause is not
         looked for yet.
   - [ ] With the window in view: scrolling, frame times and the Files panel of a

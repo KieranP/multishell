@@ -56,13 +56,17 @@ impl NamedImages {
         self.storage_limit
     }
 
-    pub(super) fn split(&mut self, output: &[u8]) -> Vec<OutputPiece> {
-        let mut waiting = std::mem::take(&mut self.held);
-        waiting.extend_from_slice(output);
+    /// Output that names no image comes back as it was given, as nearly all of it does.
+    pub(super) fn split(&mut self, output: Vec<u8>) -> Vec<OutputPiece> {
+        let mut waiting = output;
+        if !self.held.is_empty() {
+            self.held.extend_from_slice(&waiting);
+            waiting = std::mem::take(&mut self.held);
+        }
         let mut pieces = Vec::new();
         let mut searched = 0;
         while self.are_read
-            && let Some(found) = waiting[searched..].iter().position(|byte| *byte == ESCAPE)
+            && let Some(found) = memchr::memchr(ESCAPE, &waiting[searched..])
         {
             let start = searched + found;
             match Sighting::at_start_of(&waiting[start..]) {

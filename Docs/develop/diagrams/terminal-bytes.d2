@@ -5,6 +5,7 @@ screen: "App: libghostty screen"
 client: "Client"
 daemon: "Daemon session thread"
 vt: "Daemon: libghostty-vt"
+reader: "Daemon: session's output thread"
 pty: "pty and program"
 
 attach: "Attach" {
@@ -19,7 +20,8 @@ attach: "Attach" {
 
 output: "Output" {
   shape: edge-group
-  pty -> daemon: "bytes"
+  pty -> reader: "up to 1 KB a read on macOS"
+  reader -> daemon: "a batch of up to 64 KB"
   daemon -> vt: "feed: OSC 133, OSC 7501,\ntitles, bells, queries"
   daemon -> client: "raw output frame"
   client -> pane: "SessionUpdate::Output"

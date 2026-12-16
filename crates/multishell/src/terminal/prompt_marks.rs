@@ -54,7 +54,7 @@ impl PromptMarks {
             self.reading = match std::mem::take(&mut self.reading) {
                 Reading::Text => {
                     if byte != ESCAPE {
-                        let next = output.iter().position(|it| *it == ESCAPE);
+                        let next = memchr::memchr(ESCAPE, output);
                         let Some(next) = next else {
                             return;
                         };

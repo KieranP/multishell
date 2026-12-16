@@ -43,8 +43,9 @@ use crate::worktrees::{
     UpdateAbortOutcome, UpdateConflicts, WorktreeAddition, WorktreeRemoval,
 };
 
-/// Updates buffered for one session before the connection waits for the app.
-const SESSION_UPDATES: usize = 256;
+/// Updates buffered for one session before the connection waits for the app, as few as the
+/// daemon's queue holds and for its reason.
+const SESSION_UPDATES: usize = 8;
 /// A paste goes in frames of at most this, well inside the frame limit.
 const INPUT_CHUNK: usize = 64 * 1024;
 /// Git state kept for the first listener, as a reconnect's comes before the

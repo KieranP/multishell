@@ -6,6 +6,7 @@ mod named_images;
 mod password_prompt;
 mod screen;
 mod session;
+mod session_output;
 mod session_state;
 mod state_wakes;
 mod working_directory;
@@ -35,6 +36,7 @@ use crate::protocol::{
 use crate::shell_integration::IntegrationFiles;
 pub use screen::held_memory;
 use session::Session;
+pub use session_output::SESSION_OUTPUT_THREAD_NAME;
 use worktree_states::{WatchedFolder, WorktreeMessage, WorktreeStates};
 
 /// What a connection asks of a running session.

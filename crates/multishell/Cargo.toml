@@ -23,6 +23,7 @@ gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
 jiff.workspace = true
 libghostty-vt.workspace = true
+memchr.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }

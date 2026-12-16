@@ -8,12 +8,14 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
+use tokio::net::unix::pipe;
 use tokio::sync::mpsc;
 
 use super::named_images::{NamedImages, OutputPiece};
 use super::password_prompt::PasswordPrompt;
 use super::screen::{ClipboardQuestion, FORM_FEED, RESET, Screen, ScreenEvent};
+use super::session_output::SessionOutput;
 use super::session_state::StateKeeper;
 use super::state_wakes::{self, StateWakes};
 use super::working_directory::{ReportedDirectory, reported_directory};
@@ -32,8 +34,6 @@ use crate::shell_integration::{
 };
 use crate::work_recording::timing_state_report;
 
-/// One read of the pty; larger than a burst's chunk, small enough to stream.
-const READ_CHUNK: usize = 64 * 1024;
 /// After the program exits, output its last writes left in the pty arrives
 /// within this; past it, a background job holding the pty keeps it open.
 const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
@@ -53,8 +53,6 @@ const APP_PID_VARIABLE: &str = "MULTISHELL_APP_PID";
 /// it; Docs/design/terminals/sessions.md.
 const LEADING_PATH_VARIABLE: &str = "MULTISHELL_LEADING_PATH";
 
-type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
-
 struct Subscriber {
     connection: ConnectionId,
     frames: mpsc::Sender<Frame>,
@@ -65,15 +63,17 @@ pub(super) struct Session {
     pid: i32,
     /// Taken by `run`, which awaits its exit.
     child: Option<process::Child>,
-    controller: pty_process::Pty,
+    /// As a pipe's sender, which is watched for room to write alone: `output` reads a copy of
+    /// it, and a wake here for what comes would be one for each KB.
+    controller: pipe::Sender,
+    /// `None` once its program has ended or every holder of the pty's other side closed it.
+    output: Option<SessionOutput>,
     screen: Screen,
     named_images: NamedImages,
     subscribers: Vec<Subscriber>,
     /// Keys, pastes and the screen's answers not yet taken by the pty.
     pending_input: VecDeque<u8>,
     is_closing: bool,
-    /// Every holder of the pty's other side has closed it.
-    is_pty_closed: bool,
     exit: Option<SessionExit>,
     keeper: StateKeeper,
     wakes: StateWakes,
@@ -156,6 +156,8 @@ impl Session {
         } else {
             Path::new(".")
         };
+        let output = SessionOutput::start(controller.try_clone()?)?;
+        let controller = pipe::Sender::from_owned_fd_unchecked(controller)?;
         let child = process::spawn_in_pty(
             &Launch {
                 program: &program,
@@ -172,12 +174,12 @@ impl Session {
             pid: child.pid,
             child: Some(child),
             controller,
+            output: Some(output),
             screen,
             named_images,
             subscribers: Vec::new(),
             pending_input: VecDeque::new(),
             is_closing: false,
-            is_pty_closed: false,
             exit: None,
             keeper: StateKeeper::new(launch.agent.clone()),
             wakes: StateWakes::default(),
@@ -205,24 +207,25 @@ impl Session {
         mut commands: mpsc::UnboundedReceiver<SessionCommand>,
         registry: Registry,
     ) {
-        let mut exit: ExitFuture = match self.child.take() {
-            Some(child) => Box::pin(process::wait_for_exit(child)),
-            None => Box::pin(async { Err(io::Error::other("the session's program was taken")) }),
-        };
+        let child = self.child.take();
+        // A task of its own, as each look at a wait asks the kernel, and this loop turns often.
+        let mut exit = tokio::task::spawn_local(async move {
+            match child {
+                Some(child) => process::wait_for_exit(child).await,
+                None => Err(io::Error::other("the session's program was taken")),
+            }
+        });
         let mut kill_deadline: Option<Pin<Box<tokio::time::Sleep>>> = None;
-        let mut buffer = vec![0; READ_CHUNK];
         let ended = loop {
             let wants_to_write = !self.pending_input.is_empty();
-            let (mut reader, mut writer) = self.controller.split();
             tokio::select! {
-                read = reader.read(&mut buffer), if !self.is_pty_closed => {
-                    match PtyRead::from(read) {
-                        PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
-                        PtyRead::Closed => self.is_pty_closed = true,
-                        PtyRead::Interrupted => {}
-                    }
-                }
-                written = writer.write(self.pending_input.as_slices().0), if wants_to_write => {
+                batch = next_batch(self.output.as_mut()), if self.output.is_some() => match batch {
+                    Some(batch) => self.take_output(batch).await,
+                    None => self.output = None,
+                },
+                written = self.controller.write(self.pending_input.as_slices().0),
+                    if wants_to_write =>
+                {
                     match written {
                         Ok(count) => { self.pending_input.drain(..count); }
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -245,7 +248,7 @@ impl Session {
                 () = state_wakes::sleep_until(self.password_prompt.next_check()) => {
                     self.check_password_prompt().await;
                 }
-                ended = &mut exit => break ended,
+                ended = &mut exit => break ended.unwrap_or_else(|error| Err(error.into())),
             }
         };
         let (exit, may_still_run) = recorded_exit(ended);
@@ -255,7 +258,7 @@ impl Session {
         // Set before the drain, so a drop during it signals no reaped pid's group.
         self.exit = Some(exit);
         self.password_prompt.end();
-        self.take_last_output(&mut buffer).await;
+        self.take_last_output().await;
         let unfinished = self.named_images.take_held();
         if !unfinished.is_empty() {
             self.pass_on(unfinished).await;
@@ -356,7 +359,7 @@ impl Session {
                 }
             }
             SessionCommand::ClearScreen => self.clear_screen().await,
-            SessionCommand::ResetScreen => self.take_output(RESET).await,
+            SessionCommand::ResetScreen => self.take_output(RESET.to_vec()).await,
             SessionCommand::Close => self.close(),
         }
     }
@@ -366,7 +369,7 @@ impl Session {
         let Some(clearing) = self.screen.clearing() else {
             return;
         };
-        self.take_output(&clearing.output).await;
+        self.take_output(clearing.output).await;
         if clearing.asks_for_prompt && !self.is_closing && self.exit.is_none() {
             self.pending_input.push_back(FORM_FEED);
         }
@@ -412,8 +415,8 @@ impl Session {
         self.subscribers.push(Subscriber { connection, frames });
     }
 
-    async fn take_output(&mut self, bytes: &[u8]) {
-        for piece in self.named_images.split(bytes) {
+    async fn take_output(&mut self, output: Vec<u8>) {
+        for piece in self.named_images.split(output) {
             match piece {
                 OutputPiece::AsWritten(output) => self.pass_on(output).await,
                 OutputPiece::NamedImage(image) => {
@@ -638,20 +641,14 @@ impl Session {
         }
     }
 
-    /// Reads until the pty reports its other side closed, or goes quiet.
-    async fn take_last_output(&mut self, buffer: &mut [u8]) {
-        while !self.is_pty_closed {
-            let read =
-                tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, self.controller.read(buffer)).await;
-            let Ok(read) = read else {
-                return;
-            };
-            match PtyRead::from(read) {
-                PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
-                PtyRead::Closed => self.is_pty_closed = true,
-                PtyRead::Interrupted => {}
-            }
+    /// Until the pty reports its other side closed, or goes quiet.
+    async fn take_last_output(&mut self) {
+        while let Ok(Some(batch)) =
+            tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, next_batch(self.output.as_mut())).await
+        {
+            self.take_output(batch).await;
         }
+        self.output = None;
     }
 
     fn close(&mut self) {
@@ -746,23 +743,8 @@ impl Drop for Session {
     }
 }
 
-/// What a read of the pty came to.
-enum PtyRead {
-    Output(usize),
-    /// Every holder of the other side has closed it: Linux reads EIO, macOS nothing.
-    Closed,
-    Interrupted,
-}
-
-impl From<io::Result<usize>> for PtyRead {
-    fn from(read: io::Result<usize>) -> PtyRead {
-        match read {
-            Ok(0) => PtyRead::Closed,
-            Ok(count) => PtyRead::Output(count),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => PtyRead::Interrupted,
-            Err(_) => PtyRead::Closed,
-        }
-    }
+async fn next_batch(output: Option<&mut SessionOutput>) -> Option<Vec<u8>> {
+    output?.next().await
 }
 
 /// Resolves when the deadline does; never, where there is none.
@@ -775,12 +757,15 @@ async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
 
 #[cfg(test)]
 mod tests {
+    use std::os::fd::OwnedFd;
     use std::path::PathBuf;
+    use std::sync::{Arc, Weak};
 
     use multishell_test_support::scratch::{scratch_dir, write_script};
 
     use super::*;
-    use crate::protocol::TerminalRules;
+    use crate::protocol::{LaunchCommand, TerminalRules};
+    use crate::sessions::session_output::tests::is_let_go;
 
     #[test]
     fn the_helpers_folder_leads_the_path_once_ahead_of_another_builds() {
@@ -837,6 +822,62 @@ mod tests {
         assert_eq!(plain.program, login_shell);
         let line = through.arguments.last().unwrap();
         assert!(!line.contains("/no/such/shell"), "{line}");
+    }
+
+    const FLOOD: &str = "exec cat /dev/zero";
+
+    fn started(script: &str) -> (Session, Weak<OwnedFd>) {
+        let mut launch = launch_in(Path::new("/bin/sh"), None);
+        launch.command = Some(LaunchCommand {
+            program: "/bin/sh".into(),
+            arguments: vec!["-c".to_owned(), script.to_owned()],
+        });
+        let mut session = Session::start(SessionId(1), &launch, None, None, None).unwrap();
+        let controller = Arc::new(session.controller.as_fd().try_clone_to_owned().unwrap());
+        let held = Arc::downgrade(&controller);
+        session.output = Some(SessionOutput::start(controller).unwrap());
+        (session, held)
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_leaves_no_thread_reading_its_output() {
+        let local = tokio::task::LocalSet::new();
+        for script in ["read line", FLOOD] {
+            let controller = local
+                .run_until(async {
+                    let (session, controller) = started(script);
+                    let (commands, received) = mpsc::unbounded_channel();
+                    let running =
+                        tokio::task::spawn_local(session.run(received, Registry::default()));
+                    commands.send(SessionCommand::Close).ok().unwrap();
+                    let ended = tokio::time::timeout(Duration::from_secs(10), running).await;
+                    ended.unwrap().unwrap();
+                    controller
+                })
+                .await;
+
+            assert!(is_let_go(&controller).await, "{script}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_daemon_that_stops_leaves_no_thread_reading_its_sessions_output() {
+        for script in ["read line", FLOOD] {
+            let local = tokio::task::LocalSet::new();
+            let (_commands, received) = mpsc::unbounded_channel();
+            let controller = local
+                .run_until(async {
+                    let (session, controller) = started(script);
+                    tokio::task::spawn_local(session.run(received, Registry::default()));
+                    tokio::task::yield_now().await;
+                    controller
+                })
+                .await;
+
+            drop(local);
+
+            assert!(is_let_go(&controller).await, "{script}");
+        }
     }
 
     fn launch_in(shell: &Path, tab_command: Option<Vec<String>>) -> SessionLaunch {

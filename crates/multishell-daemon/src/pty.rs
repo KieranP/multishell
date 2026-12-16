@@ -2,7 +2,7 @@
 //! its program takes as its terminal.
 
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::termios::{InputModes, OptionalActions, Winsize};
 
@@ -15,12 +15,12 @@ const OPEN_AGAIN: i32 = -6;
 const OPEN_ATTEMPTS: usize = 5;
 
 /// The controller to keep, non-blocking, and the replica to start the program
-/// on, sized and taking UTF-8 input. From inside a runtime, which reads the controller.
-pub(crate) fn open(size: TerminalSize) -> io::Result<(pty_process::Pty, pty_process::Pts)> {
+/// on, sized and taking UTF-8 input. From inside a runtime, as pty-process asks of one.
+pub(crate) fn open(size: TerminalSize) -> io::Result<(OwnedFd, pty_process::Pts)> {
     let (controller, replica) = open_pair()?;
     take_utf8_input(replica.as_fd())?;
     resize(controller.as_fd(), size)?;
-    Ok((controller, replica))
+    Ok((controller.into(), replica))
 }
 
 fn open_pair() -> io::Result<(pty_process::Pty, pty_process::Pts)> {

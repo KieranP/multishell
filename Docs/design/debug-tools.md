@@ -60,11 +60,12 @@ where sluggishness comes from, in every build. Newest at the bottom.
 - **The tiles share one time axis and one pointer**, so a stall lines up with
   the git burst or CPU spike in it.
 - **CPU splits by thread: main, the terminals', the rest, then children.** The
-  terminals' is the one thread that reads every local pty and parses what comes.
-  The window parses a second copy of a pane and draws it on the main thread, so
-  a flood of output shows in both. The rest is what the app's CPU leaves after
-  the other two, so a thread that came and went between readings lands there.
-  Linux keeps 15 bytes of a thread's name, so the match allows for a cut one.
+  terminals' is a thread for each local pty that reads it, and the one that
+  parses what they read. The window parses a second copy of a pane and draws it
+  on the main thread, so a flood of output shows in both. The rest is what the
+  app's CPU leaves after the other two, so a thread that came and went between
+  readings lands there. Linux keeps 15 bytes of a thread's name, so the match
+  allows for a cut one.
 - **State Reports, not Worker Reports**: every report on the socket counts,
   shell prompts and agent hooks as well as workers. Each is timed where its
   host's daemon settles the state, the window hearing only what changed.
@@ -187,7 +188,8 @@ where sluggishness comes from, in every build. Newest at the bottom.
   in a debug build.
 - **CPU Breakdown nests threads under the CPU tile's groups**, not under one
   another: macOS records no thread starting another. Nor can the terminals'
-  split by tab: one thread parses them all.
+  split by tab: one thread parses them all, and the ones reading them share a
+  name and so a row.
 - **The tiles run from the most telling of a slow app to the least**: frame
   rate, CPU, memory and memory pressure, then wakeups and disk, then the app's
   own work, then the leak signs, and peak memory, history, last.

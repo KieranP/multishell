@@ -872,11 +872,15 @@ async fn follow_session(
         let _closed_or_gone = client.close_session(session).await;
         return SessionEnd::PaneClosed;
     }
-    while let Some(first) = attachment.updates.recv().await {
-        let mut updates = vec![first];
-        while let Ok(next) = attachment.updates.try_recv() {
-            updates.push(next);
-        }
+    let most_in_one_turn = attachment.updates.max_capacity();
+    let mut received = Vec::new();
+    while attachment
+        .updates
+        .recv_many(&mut received, most_in_one_turn)
+        .await
+        > 0
+    {
+        let updates = std::mem::take(&mut received);
         let has_exited = updates
             .iter()
             .any(|update| matches!(update, SessionUpdate::Exited(_)));

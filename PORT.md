@@ -43,9 +43,9 @@ done. What is open:
   are not begun.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
-  four times, and its findings are being fixed. Heavy terminal output and an
-  idle shell still cost more than Swift's (22f). The output's fix is written in
-  `files-parity` and being measured.
+  four times, and its findings are being fixed. Heavy terminal output
+  is as fast as Swift's, for 1.4 times its CPU. An idle shell still costs more
+  (22f).
 - **Last checks**: the whole test suite on both systems, since each merge has
   run only its own tests, then the final review and clean-up.
 
@@ -60,7 +60,7 @@ starting an item, check that none of them holds it:
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | merged; next, the rest of 12h on the Mac                     |
-| `files-parity`   | 22f: faster terminal output, uncommitted, being measured     |
+| `files-parity`   | merged, nothing uncommitted; next, 22f's idle shell          |
 | `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | nothing uncommitted; next, 22e's search and missing tests    |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
