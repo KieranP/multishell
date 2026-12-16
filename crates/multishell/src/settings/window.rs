@@ -29,6 +29,7 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
 };
+use crate::components::screen_reader::read_text;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
 use crate::metrics::HAIRLINE_THICKNESS;
@@ -318,12 +319,13 @@ impl SettingsView {
         self.field_subscriptions.remove(id);
     }
 
-    /// The field `id` names, made with `text` the first time; each edit is
-    /// written as typed.
+    /// The field `id` names, made with `text` the first time and spoken as
+    /// `label`; each edit is written as typed.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn field(
         &mut self,
         id: &str,
+        label: String,
         text: impl FnOnce(&App) -> String,
         placeholder: Option<String>,
         is_multi_line: bool,
@@ -342,7 +344,8 @@ impl SettingsView {
         let field = cx.new(|cx| {
             let field = TextField::new(colors.field_text(), window, cx)
                 .with_text(&initial)
-                .with_placeholder(placeholder);
+                .with_placeholder(placeholder)
+                .spoken_as(label);
             if is_multi_line {
                 field.multi_line(MULTI_LINE_FIELD_LINES)
             } else {
@@ -407,6 +410,7 @@ impl SettingsView {
         let colors = SettingsColors::of(is_dark(window));
         let entity = self.field(
             id,
+            label.clone(),
             field.text,
             field.placeholder,
             false,
@@ -544,31 +548,28 @@ impl SettingsView {
             .border_b(px(HAIRLINE_THICKNESS))
             .border_color(colors.rule)
             .child(
-                div()
+                read_text("page-title", page_title(section.page()))
                     .flex_none()
                     .text_size(px(HEADER_TITLE_SIZE))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(page_title(section.page())),
+                    .text_color(colors.text),
             )
             .children(part_title(section).map(|part| {
-                div()
+                read_text("page-part", t!("settings-part-crumb", part = part))
                     .flex_none()
                     .text_size(px(HEADER_TITLE_SIZE))
                     .text_color(colors.secondary_text)
-                    .child(t!("settings-part-crumb", part = part))
             }))
             .child(div().flex_1().min_w(px(12.0)))
             .child(
-                div()
+                read_text("page-caption", header_caption(&self.location.scope, cx))
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .flex()
                     .justify_end()
                     .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(colors.secondary_text)
-                    .child(header_caption(&self.location.scope, cx)),
+                    .text_color(colors.secondary_text),
             )
             .children(accessory.map(|accessory| {
                 div()

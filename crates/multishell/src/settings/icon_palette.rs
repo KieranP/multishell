@@ -17,6 +17,7 @@ use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::shared_settings::settings_in_file;
 use crate::sidebar::{DRAWN_PROJECT_GLYPHS, icon_tint_slot, project_glyph};
+use crate::spoken;
 use crate::theme::ANSI_SLOT_COUNT;
 use crate::words::t;
 
@@ -165,7 +166,7 @@ fn palette(
                 .id(SharedString::from(format!("project-icon-{name}")))
                 .debug_selector(move || format!("project-icon-{name}"))
                 .role(Role::Button)
-                .aria_label(name)
+                .aria_label(spoken::selectable(name, chosen == Some(index)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -205,6 +206,12 @@ fn palette(
     div()
         .id("project-icon-palette")
         .debug_selector(|| "project-icon-palette".to_owned())
+        .role(Role::Group)
+        .aria_label(t!("project-icon-label"))
+        .aria_value(match in_force.settings.icon_glyph.clone() {
+            Some(name) => name,
+            None => t!("icon-picker-folder"),
+        })
         .track_focus(&view.icon_walk.focus)
         .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
             if event.keystroke.modifiers.modified() {
@@ -243,7 +250,7 @@ fn tints(in_force: &Project, colors: SettingsColors, cx: &Context<SettingsView>)
             .id(SharedString::from(id))
             .debug_selector(move || selector)
             .role(Role::Button)
-            .aria_label(help.clone())
+            .aria_label(spoken::selectable(&help, chosen == slot))
             .size(px(SWATCH_SIDE))
             .rounded_full()
             .cursor_pointer()

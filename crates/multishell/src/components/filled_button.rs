@@ -2,6 +2,8 @@
 
 use gpui::{Div, Hsla, Role, SharedString, Stateful, div, prelude::*, px};
 
+use crate::components::screen_reader::DisabledControl;
+
 const HEIGHT: f32 = 24.0;
 const SIDE_PADDING: f32 = 10.0;
 const CORNER_RADIUS: f32 = 5.0;
@@ -38,9 +40,7 @@ pub(crate) fn filled_button(
         .text_size(px(text_size))
         .text_color(colors.text)
         .when(is_disabled, |button| {
-            button
-                .opacity(DISABLED_OPACITY)
-                .a11y_synthetic_children(|it| it.parent_node().set_disabled())
+            button.opacity(DISABLED_OPACITY).reads_as_disabled()
         })
         .child(label)
 }

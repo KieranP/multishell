@@ -9,6 +9,7 @@ use super::colors::SettingsColors;
 use super::controls::text_button;
 use super::form::{FormRow, ROW_SPACING, ROW_TEXT_SIZE, group, group_with_info};
 use super::location::SettingsSection;
+use crate::components::screen_reader::read_text;
 use crate::shared_settings::{problem_with_file, record_trust_decision, settings_in_file};
 use crate::words::t;
 
@@ -77,7 +78,7 @@ pub(super) fn trust_card(
         .items_center()
         .gap(px(ROW_SPACING))
         .text_size(px(ROW_TEXT_SIZE))
-        .child(div().flex_1().min_w_0().child(line))
+        .child(read_text("trust", line).flex_1().min_w_0())
         .child(button);
     let title = t!(
         "inherited-from-file",

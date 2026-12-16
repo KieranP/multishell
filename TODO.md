@@ -705,11 +705,12 @@ capture.sh does.
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
-  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
-        icons and tints.
+  - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
-  - [ ] Move Up and Down on an action, and the play button and its badge.
+  - [x] Move Up and Down on an action.
+  - [ ] The play button, its menu and its badge.
 
 </details>
 

@@ -19,7 +19,7 @@ use super::image_copies::ImageCopy;
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
-use crate::components::screen_reader::ScreenReaderText;
+use crate::components::screen_reader::{DisabledControl, ScreenReaderText};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
@@ -215,7 +215,7 @@ pub(super) fn step_button<F: Fn(&mut Window, &mut App) + 'static>(
         .with_tooltip(label)
         .map(|button| match is_enabled {
             true => button.on_click(move |_, window, cx| on_step(window, cx)),
-            false => button.a11y_synthetic_children(|it| it.parent_node().set_disabled()),
+            false => button.reads_as_disabled(),
         })
 }
 

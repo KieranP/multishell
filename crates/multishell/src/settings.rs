@@ -17,6 +17,8 @@ mod labels;
 mod location;
 mod project_pages;
 #[cfg(test)]
+mod screen_reader_tests;
+#[cfg(test)]
 mod shared_settings_on_pages;
 pub(crate) mod shortcuts;
 mod sidebar;

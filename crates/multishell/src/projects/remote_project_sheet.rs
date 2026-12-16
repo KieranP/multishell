@@ -10,6 +10,7 @@ use gpui::{
 use super::ProjectNotAdded;
 use crate::alerts::show_alert;
 use crate::components::block_button::{BlockButtonColors, block_button};
+use crate::components::screen_reader::DisabledControl;
 use crate::components::sheet::{
     button_row, field_box, labelled_row, progress_note, recolor_fields_with_system,
     sheet_field_colors, sheet_frame, sheet_rows, sheet_theme,
@@ -45,10 +46,14 @@ impl RemoteProjectSheet {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<RemoteProjectSheet>) -> Self {
         let colors = sheet_field_colors(sheet_theme(window));
         let host_field = cx.new(|cx| {
-            TextField::new(colors, window, cx).with_placeholder(t!("sheet-host-prompt").into())
+            TextField::new(colors, window, cx)
+                .with_placeholder(t!("sheet-host-prompt").into())
+                .spoken_as(t!("sheet-host"))
         });
         let path_field = cx.new(|cx| {
-            TextField::new(colors, window, cx).with_placeholder(t!("sheet-path-prompt").into())
+            TextField::new(colors, window, cx)
+                .with_placeholder(t!("sheet-path-prompt").into())
+                .spoken_as(t!("sheet-path"))
         });
         window.focus(&host_field.focus_handle(cx), cx);
         let host_events = cx.subscribe_in(&host_field, window, |sheet, _, event, window, cx| {
@@ -133,7 +138,9 @@ impl Render for RemoteProjectSheet {
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
         let is_addable = can_add(&self.host, &self.path) && !self.is_adding;
         let add = block_button("sheet-add", t!("sheet-add-project"), None, colors)
-            .when(!is_addable, |button| button.opacity(0.5))
+            .when(!is_addable, |button| {
+                button.opacity(0.5).reads_as_disabled()
+            })
             .on_click(cx.listener(|sheet, _, window, cx| sheet.add(window, cx)));
         let progress = self
             .is_adding

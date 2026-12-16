@@ -22,6 +22,7 @@ use crate::agent_launch::known_agents;
 use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::components::popover::Popover;
+use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::platform::command_line_tool::{self, TOOL_LINK, ToolInstall};
@@ -370,7 +371,7 @@ fn hook_row(
                     .items_center()
                     .gap(px(CONTROL_SPACING))
                     .child(
-                        div()
+                        read_text("status", row.status_label())
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -378,8 +379,7 @@ fn hook_row(
                             .text_ellipsis_start()
                             .text_right()
                             .text_size(px(CONTROL_TEXT_SIZE))
-                            .text_color(colors.secondary_text)
-                            .child(row.status_label()),
+                            .text_color(colors.secondary_text),
                     )
                     .children(slots)
                     .child(show),
@@ -439,6 +439,7 @@ fn snippet_card(row: &AgentHooksRow, colors: SettingsColors) -> AnyElement {
         .child(
             div()
                 .id(SharedString::from(format!("agent-hooks-snippet-{agent}")))
+                .reads_as(row.snippet.clone())
                 .h(px(SNIPPET_HEIGHT))
                 .overflow_y_scroll()
                 .font_family(MONOSPACED_FAMILY)
@@ -490,10 +491,9 @@ fn command_line_tool(
     let controls = match is_installed {
         None => Vec::new(),
         Some(is_installed) => {
-            let status = div()
+            let status = read_text("status", command_line_tool_status(is_installed))
                 .text_size(px(CONTROL_TEXT_SIZE))
                 .text_color(colors.secondary_text)
-                .child(command_line_tool_status(is_installed))
                 .into_any_element();
             let install = (!is_installed).then(|| {
                 text_button(
