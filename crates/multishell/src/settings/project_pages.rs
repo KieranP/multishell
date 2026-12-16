@@ -41,9 +41,10 @@ use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
+use crate::project_actions;
 use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::{
-    self, file_actions, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
+    self, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
 use crate::sidebar::order_name;
 use crate::terminal::MONOSPACED_FAMILY;
@@ -1300,21 +1301,7 @@ impl ProjectPage<'_> {
             t!("actions-name"),
             Rc::new({
                 let project = project.clone();
-                move |text, cx| {
-                    let mut settings = project_settings(&project, cx);
-                    match settings.rename_action(row, text, file_actions(&project, cx)) {
-                        Some(stored) => {
-                            write_store(|store| store.set_project_settings(&project, settings), cx);
-                            stored
-                        }
-                        None => settings
-                            .actions
-                            .iter()
-                            .find(|it| it.row == row)
-                            .map(|it| it.name.clone())
-                            .unwrap_or_default(),
-                    }
-                }
+                move |text, cx| project_actions::rename_action(&project, row, text, cx)
             }),
             window,
             cx,
@@ -1358,11 +1345,7 @@ impl ProjectPage<'_> {
                 colors,
             )
             .ml_auto()
-            .on_click(move |_, _, cx| {
-                let mut settings = project_settings(&removed, cx);
-                settings.remove_action(row, file_actions(&removed, cx));
-                write_store(|store| store.set_project_settings(&removed, settings), cx);
-            })
+            .on_click(move |_, _, cx| project_actions::remove_action(&removed, row, cx))
             .into_any_element(),
         );
         let index = place.index;

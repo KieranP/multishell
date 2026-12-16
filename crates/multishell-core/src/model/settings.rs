@@ -16,7 +16,8 @@ pub use choices::{
 };
 pub use notifications::NotificationPreference;
 pub use project::{
-    ANSI_SLOT_COUNT, ActionShortcuts, FileActions, ProjectAction, ProjectSettings, TrustDecision,
+    ANSI_SLOT_COUNT, ActionShortcuts, ActionTabChange, FileActions, ProjectAction, ProjectSettings,
+    RenamedAction, TrustDecision,
 };
 pub use shared_project_settings::{
     ConfinedPaths, SharedProjectSettings, SharedSettingsExport, TrustCovered, TrustCoveredField,

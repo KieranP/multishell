@@ -1,6 +1,7 @@
 //! A project's actions as the app runs them: what a worktree offers, the one
 //! way any of them starts, and what runs in its tab. See Docs/design/actions.md.
 
+mod editing;
 mod offered;
 
 use std::collections::{HashMap, HashSet};
@@ -16,12 +17,15 @@ use multishell_core::shared::worktree_placeholder::PlaceholderValues;
 use multishell_daemon::{ActionRun, SessionState, SessionSummary};
 
 use crate::agents::agent_at_prompt;
+use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::settings_in_file;
 use crate::sidebar::show_worktree;
 use crate::tabs::OpenPanes;
+use crate::words::t;
 use crate::workspace::workspace_window;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{display_name, is_being_written, require_folder, stage_of};
+pub(crate) use editing::{remove_action, rename_action};
 use offered::actions_in_force;
 pub(crate) use offered::{OfferedAction, OfferedActions};
 
@@ -67,21 +71,13 @@ fn is_busy(worktree: &WorktreeId, cx: &App) -> bool {
 /// Every way to start an action comes here, so one not in force, such as an
 /// untrusted file's, never runs. Not from inside an update of the main window.
 pub(crate) fn run_action(name: &str, worktree: &WorktreeId, cx: &mut App) {
-    if is_busy(worktree, cx) {
-        return;
-    }
-    let Some(start) = start_in_force(name, worktree, cx) else {
+    let Some(start) = start_ready(name, worktree, cx) else {
         return;
     };
-    if !require_folder(worktree, cx) {
-        return;
-    }
     let last_ran_in = saved_workspace(cx).and_then(|it| action_session(it, worktree, name));
     let session = match last_ran_in {
         Some(session) if is_occupied(session, cx) => {
-            change(cx, |store| store.focus_session(session));
-            show_worktree(worktree, cx);
-            return;
+            return ask_to_restart(session, name.to_owned(), cx);
         }
         Some(session) => change(cx, |store| store.replace_action_session(session)),
         None => change(cx, |store| {
@@ -89,13 +85,93 @@ pub(crate) fn run_action(name: &str, worktree: &WorktreeId, cx: &mut App) {
             Some(tab.focused_session_id)
         }),
     };
-    let Some(session) = session.flatten() else {
-        return;
-    };
+    if let Some(session) = session.flatten() {
+        begin(start, session, worktree, cx);
+    }
+}
+
+/// `None` too where the worktree's folder is gone, which the user is told.
+fn start_ready(name: &str, worktree: &WorktreeId, cx: &mut App) -> Option<ActionStart> {
+    if is_busy(worktree, cx) {
+        return None;
+    }
+    let start = start_in_force(name, worktree, cx)?;
+    require_folder(worktree, cx).then_some(start)
+}
+
+/// The run starts as `session`'s pane opens, in view.
+fn begin(start: ActionStart, session: SessionId, worktree: &WorktreeId, cx: &mut App) {
     let runs = cx.default_global::<ActionRuns>();
     runs.pending_starts.insert(session, start);
     runs.running_since.insert(session, Instant::now());
     show_worktree(worktree, cx);
+}
+
+/// Asks over what still runs in the action's tab. A rename takes the question
+/// down, so it is asked again under the new name.
+fn ask_to_restart(session: SessionId, name: String, cx: &mut App) {
+    let Some(window) = workspace_window(cx) else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let mut asked = name;
+        loop {
+            let answer = window.update(cx, |_, window, cx| {
+                confirm(
+                    Confirmation::RestartAction(session, asked.clone()),
+                    &t!("project-action-restart-title", name = asked.as_str()),
+                    &t!("project-action-restart-message"),
+                    &t!("project-action-restart-button"),
+                    window,
+                    cx,
+                )
+            });
+            let Ok(answer) = answer else {
+                return;
+            };
+            if answer.await {
+                return cx.update(|cx| restart(session, cx));
+            }
+            let name_now = cx.update(|cx| action_in_force_in(session, cx).cloned());
+            match name_now {
+                Some(name) if name != asked => asked = name,
+                Some(_) | None => return,
+            }
+        }
+    })
+    .detach();
+}
+
+fn restart(session: SessionId, cx: &mut App) {
+    let Some(name) = action_in_force_in(session, cx).cloned() else {
+        return;
+    };
+    let Some(worktree) = saved_workspace(cx)
+        .and_then(|it| it.session(session))
+        .map(|it| it.worktree_id.clone())
+    else {
+        return;
+    };
+    let Some(start) = start_ready(&name, &worktree, cx) else {
+        return;
+    };
+    let replaced = change(cx, |store| store.replace_action_session(session));
+    if let Some(session) = replaced.flatten() {
+        begin(start, session, &worktree, cx);
+    }
+}
+
+/// The action whose tab `session` is in, while it is in force.
+pub(crate) fn action_in_force_in(session: SessionId, cx: &App) -> Option<&String> {
+    let workspace = saved_workspace(cx)?;
+    let session = workspace.session(session)?;
+    let name = session.action_name.as_ref()?;
+    let worktree = workspace.worktree(&session.worktree_id)?;
+    let project = workspace.project(&worktree.project_id)?;
+    let file = settings_in_file(project.id(), cx);
+    actions_in_force(&project.settings, file)
+        .any(|it| it.name == *name)
+        .then_some(name)
 }
 
 fn start_in_force(name: &str, worktree: &WorktreeId, cx: &App) -> Option<ActionStart> {

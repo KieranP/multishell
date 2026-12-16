@@ -5,11 +5,9 @@ Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
 The Rust app has the Actions page and runs an action from the play menu, the
-Terminal menu, the quick switcher and its keys. Until it has the restart
-question, a pick of an action whose tab is still in use shows that tab and
-starts nothing. It has no `actions` commands.
-GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
-Move Down on a row until it does.
+Terminal menu, the quick switcher and its keys. It has no `actions` commands
+yet. GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up
+and Move Down on a row until it does.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.

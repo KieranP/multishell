@@ -81,7 +81,7 @@ later step.
 - **`info` and `ui dismiss` know three kinds Swift's did not**,
   `quit-confirmation`, `unsafe-paste` and `remote-project`: Swift's quit and
   paste alerts stood outside its list, and it had no hosts. They lack
-  `action-restart` and `branch-publish` until those questions land.
+  `branch-publish` until that question lands.
 - **Alerts and questions are listed in the order they come up**, the one on
   screen first. Swift put an alert first, though a question already up hides it.
 - **`ui menu` reads the app's own table, not the drawn menus**, so it answers on

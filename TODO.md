@@ -819,10 +819,10 @@ capture.sh does.
   - [x] Keys taken from the panes only where the action is in force.
   - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
-- [ ] 21b. A run's life:
-  - [ ] The restart prompt, before replacing a tab still running something.
+- [x] 21b. A run's life:
+  - [x] The restart prompt, before replacing a tab still running something.
   - [x] The end reported, and a shell taking the tab.
-  - [ ] A rename followed by its open tabs and prompt; a removal letting them
+  - [x] A rename followed by its open tabs and prompt; a removal letting them
         go.
   - [x] Actions from an untrusted file greyed, with Review and Trust….
 - [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
