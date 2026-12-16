@@ -4,11 +4,12 @@ Named commands a project's worktrees keep needing, Start Server or Run
 Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
-The Rust app has the Actions page, its Keys column and drag reordering
-included, and the file's actions listed under the user's own, but no play menu or
-runs yet.
-GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
-Move Down on a row until it does.
+The Rust app has the Actions page and runs an action from the play menu, the
+Terminal menu, the quick switcher and its keys. Until it has the restart
+question, a pick of an action whose tab is still in use shows that tab and
+starts nothing. It has no `actions` commands.
+A screen reader gets no Move Up and Move Down on a row yet;
+appearance/screen-reader.md says how a row offers one.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.
@@ -87,18 +88,9 @@ Move Down on a row until it does.
   with the sidebar's right-click and the board's cards, and the owner did not
   want actions crammed in there. It shows in a project with no actions too, so
   Edit Actions… is always one click away; owner's call, 2026-11-27.
-- **The play menu is AppKit's, popped up below the button**, as a menu row shows
-  a title and an image, not a view. A running action's dot turns as still frames
-  a timer swaps while the menu is open, on the common run loop modes its
-  tracking runs in; SwiftUI's `Menu` gave no way to swap them. Under Reduce
-  Motion no timer starts, so the dot holds still as `StateDot` does. Rows are
-  marked only while one has a state: blank marks alone indented every name.
-- **A play menu row shows its keys at the right, as a menu bar item does.** In a
-  popped-up menu they act only while it is open, so the Terminal menu's item is
-  still what fires them.
-- **The Actions submenu is skipped when the menu's keys are set by title**, as
-  the theme picker is: an action named New Tab took New Tab's keys and lost its
-  own.
+- **Play menu rows are marked only while one has a state**: blank marks alone
+  indented every name. A row shows its keys at the right, as a menu bar item
+  does.
 - **The Terminal menu's Actions submenu carries an item per action** of the
   selected worktree's project, under the action's own name, since names such as
   Run Tests read "Run Run Tests" with a prefix. That is what gives an action its
@@ -143,9 +135,9 @@ Move Down on a row until it does.
 
 - **Only the keys of actions in force are taken from the panes.** A row with no
   command, or a file's action deleted or not trusted, runs nothing, and its keys
-  outlived it with no row left to clear them. The configuration is applied again
-  whenever that set can move: a trust answer, the file read again, a command
-  filled in or cleared, a rename, a project removed. Keys a dropped row left
+  outlived it with no row left to clear them. They are bound again whenever that
+  set moves: a trust answer, the file read again, a command filled in or
+  cleared, a rename, a worktree of another project selected. Keys a dropped row left
   under a name go when a rename takes that name, and its tabs stop being any
   action's, or the new action asked to restart a run not its own.
 - **A row is dragged by its handle as its own type**, never text: in the Swift
@@ -173,8 +165,7 @@ Move Down on a row until it does.
   Replacing it unasked ended an agent and its conversation with no question,
   where ⌘W on the same pane asks.
 - **The menu bar's action items carry no run state**, or every agent's report
-  rebuilt the menu bar. The header reads none of them; the play button reads the
-  run states, so a report redraws only the button.
+  rebuilt the menu bar.
 
 - **Until `.multishell.json` has been read, or while it will not read, a removal
   or rename moves no keys or tabs**: the file may still hold that name, and
@@ -207,12 +198,8 @@ Move Down on a row until it does.
   another process. Cost: a card's tenths read .0, and a run can count up to a
   second long against the notification threshold.
 
-- Unproven: that SwiftUI redraws the Terminal menu's action items on every
-  change of selection or actions. `Commands` are not reliably redrawn
-  (shortcuts.md); the items read the model, and the AppKit pass that sets
-  command keys by title does not touch them.
 - A menu command later given keys an action holds shares them with it until one
-  is changed; the menu's own item, earlier in the bar, fires.
+  is changed; the command is bound after the action, so it fires.
 - Once a run has ended, the play menu shows the tab's done or failed, which a
   command typed in the shell after it also sets. Keeping the run's own outcome
   would need a second Done that being seen does not clear.
@@ -220,9 +207,6 @@ Move Down on a row until it does.
   wrapper's line runs leaves the action reading as running until its tab closes.
   No shell here was driven to show it, and marking the run from the wrapper's
   own report would leave a gap in which a second pick starts a second copy.
-- One project's action keys are taken from every pane, other projects' included,
-  where its items are not in the menu. Unbinding per project in view would apply
-  the configuration to every pane on each switch of project.
 - "Worktree actions" (the ⋯ menu, `WorktreeActions`) and project actions share
   the word: the issue names the feature, and the ⋯ menu's names predate it. Each
   is qualified where they meet.
@@ -241,6 +225,3 @@ Move Down on a row until it does.
 - Unproven: an unsaved edit in a name field landing on the next row when its own
   row is removed while the field has focus. It needs SwiftUI to report a removed
   view's focus change, which no run here showed.
-- AppCore's `ActionMenu` and `ActionMenuItem` keep their names beside AppUI's
-  `ActionsPlayMenu` view (review of 2026-11-27): renaming the value to match
-  would give the value and the view one name across the two targets.

@@ -1,0 +1,151 @@
+name: CI
+
+# A branch with a pull request would otherwise run twice per push; its pull
+# request run covers it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  macos:
+    runs-on: xcode-27
+    # A frozen run otherwise holds the runner for GitHub's six-hour default.
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      # The Linux image names it, so both systems build with one.
+      - name: Read the Zig version
+        id: zig
+        run: |
+          version=$(sed -n 's/^ARG ZIG_VERSION=//p' Scripts/linux/Containerfile)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ steps.zig.outputs.version }}
+          use-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      # GPUI compiles its shaders as it builds.
+      - name: Download the Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+      - name: Read the Rust version
+        id: rust
+        run: |
+          version=$(rustc --version | cut -d ' ' -f 2)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The save names its restore's paths through an anchor: under other paths it
+      # is another cache, which the restore never finds.
+      - name: Restore the built dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: &macos-dependency-paths |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Scripts/linux/Containerfile') }}
+      - name: Test
+        run: make test
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: make lint
+      - name: Build the app
+        if: ${{ !cancelled() }}
+        env:
+          MULTISHELL_SIGN_IDENTITY: "-"
+        run: |
+          make release
+          codesign --verify --strict --deep target/bundle/release/Multishell.app
+      # Main's alone, which pull requests restore too. The workspace's own crates
+      # are most of the folder and are built again anyway.
+      - name: Leave only the dependencies to save
+        id: leave-dependencies
+        if: ${{ success() && github.event_name == 'push' && steps.dependencies.outputs.cache-hit != 'true' }}
+        run: |
+          cargo clean --workspace
+          rm -rf target/bundle
+      - name: Save the built dependencies
+        if: ${{ steps.leave-dependencies.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        with:
+          path: *macos-dependency-paths
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  # In the image Scripts/linux-run.sh uses, so a failure here is one a Mac can repeat.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Build the test image
+        run: docker build --tag multishell-linux --file Scripts/linux/Containerfile Scripts/linux
+      - name: Start the container
+        run: |
+          mkdir -p target/linux-cargo/registry target/linux-cargo/git
+          docker run --detach --init --name linux \
+            --volume "$PWD:/src" --workdir /src \
+            --volume "$PWD/target/linux-cargo/registry:/usr/local/cargo/registry" \
+            --volume "$PWD/target/linux-cargo/git:/usr/local/cargo/git" \
+            --env CARGO_INCREMENTAL --env CARGO_PROFILE_DEV_DEBUG \
+            --env CARGO_TARGET_DIR=/src/target/linux --env HISTFILE= \
+            multishell-linux sleep infinity
+          # The checkout is the runner's, and git in the container runs as root.
+          docker exec linux git config --system --add safe.directory /src
+      - name: Read the Rust version
+        id: rust
+        run: |
+          version=$(docker exec linux rustc --version | cut -d ' ' -f 2)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Restore the built dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: &linux-dependency-paths |
+            target/linux
+            target/linux-cargo
+          key: linux-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Scripts/linux/Containerfile') }}
+      - name: Test
+        run: docker exec linux make test
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: docker exec linux make lint
+      - name: Build the app and its helper
+        if: ${{ !cancelled() }}
+        run: docker exec linux cargo build --locked --release -p multishell -p multishell-cli
+      - name: Leave only the dependencies to save
+        id: leave-dependencies
+        if: ${{ success() && github.event_name == 'push' && steps.dependencies.outputs.cache-hit != 'true' }}
+        run: |
+          docker exec linux cargo clean --workspace
+          docker exec linux chown -R "$(id -u):$(id -g)" target
+      - name: Save the built dependencies
+        if: ${{ steps.leave-dependencies.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        with:
+          path: *linux-dependency-paths
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  # The ruleset on main requires a check named test.
+  test:
+    needs: [macos, linux]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both systems to pass
+        run: test "${{ needs.macos.result }} ${{ needs.linux.result }}" = "success success"

@@ -92,7 +92,8 @@ bottom.
   click to the row the user is looking at. Cost: the banner shares the worktree's key with a directory
   report's banner, so either takes the other's back as it goes.
 - **VoiceOver says the row's Auto Rename failed, and the reason as its hint**,
-  up to 300 characters of an agent's words being too many for every visit.
+  up to 300 characters of an agent's words being too many for every visit. The
+  warning is a button named Clear Auto Rename Failure.
 - **Ninety seconds, then it stops**: a long diff on a slow day takes tens of
   seconds, and past that nobody is watching the row. Cost: the bound and a
   removal's stop cover the agent, not the git reads before it, which take no

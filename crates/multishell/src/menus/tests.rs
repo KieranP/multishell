@@ -67,7 +67,7 @@ fn facts_with(tab: TabInView) -> MenuFacts {
 fn acting(facts: &MenuFacts) -> HashSet<ShortcutCommand> {
     ShortcutCommand::ALL
         .into_iter()
-        .filter(|command| can_act(MenuCommand::Shortcut(*command), facts))
+        .filter(|command| can_act(&MenuCommand::Shortcut(*command), facts))
         .collect()
 }
 
@@ -141,7 +141,8 @@ fn linux_lists_full_screen_and_none_of_the_items_macos_alone_has() {
 #[test]
 fn an_item_is_found_with_or_without_its_ellipsis_and_nothing_else_is() {
     let items = listed_items(&facts_on(ShortcutPlatform::Mac));
-    let command = |words: &[&str]| menu_item_at(&path(words), &items).map(|item| item.command);
+    let command =
+        |words: &[&str]| menu_item_at(&path(words), &items).map(|item| item.command.clone());
     let find = Some(MenuCommand::Shortcut(ShortcutCommand::Find));
     assert_eq!(command(&["Edit", "Find", "Find…"]), find);
     assert_eq!(command(&["Edit", "Find", "Find"]), find);
@@ -176,7 +177,7 @@ fn with_no_window_only_what_needs_no_worktree_acts() {
 fn each_tab_command_acts_only_where_the_tab_in_view_has_what_it_needs() {
     use ShortcutCommand::*;
     let file = facts_with(TabInView::default());
-    let acts = |facts: &MenuFacts, command| can_act(MenuCommand::Shortcut(command), facts);
+    let acts = |facts: &MenuFacts, command| can_act(&MenuCommand::Shortcut(command), facts);
     for command in [
         NewTab,
         NewShellTab,
@@ -254,7 +255,7 @@ fn under_a_sheet_only_what_goes_to_the_keyboard_and_the_apps_own_items_act() {
         acting(&facts),
         HashSet::from([Copy, Cut, Paste, Redo, SelectAll, Undo])
     );
-    assert!(can_act(MenuCommand::Quit, &facts));
+    assert!(can_act(&MenuCommand::Quit, &facts));
 }
 
 #[test]
@@ -713,7 +714,7 @@ fn a_text_field_and_a_pane_keep_their_own_keys_once_a_command_changes() {
     let copied = |opened: &mut Opened| opened.cx.read_from_clipboard().unwrap().text();
     assert_eq!(copied(&mut opened).as_deref(), Some("demo"));
 
-    opened.press("cmd-1");
+    opened.press("secondary-1");
     opened
         .window
         .update(&mut opened.cx, |workspace, _, cx| {

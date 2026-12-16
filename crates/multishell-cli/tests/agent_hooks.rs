@@ -274,6 +274,7 @@ fn launch(home: &Path, pane: Uuid, script: &str) -> SessionLaunch {
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.to_owned(),
         size: TerminalSize {

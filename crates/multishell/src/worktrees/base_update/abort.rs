@@ -11,6 +11,7 @@ use multishell_daemon::worktrees::{
 
 use super::{BaseUpdateStep, Target, is_confirmed, wording};
 use crate::agent_launch::working_agent_in;
+use crate::questions::Confirmation;
 use crate::workspace_state::saved_workspace;
 
 /// `method` is the stop the menu's label named.
@@ -78,7 +79,8 @@ impl AskedAbort {
             let name = cx.update(|cx| self.worktree_name(stop.rebased_branch, cx));
             let question = wording::abort_question(self.method, &name, &agent);
             let action = wording::abort_label(self.method);
-            if !is_confirmed(&self.target.worktree, question, &action, window, cx).await {
+            let abort = Confirmation::AbortUpdate(worktree.clone());
+            if !is_confirmed(abort, question, &action, window, cx).await {
                 return Err(NotAborted::Declined);
             }
         }

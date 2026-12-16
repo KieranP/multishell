@@ -2,6 +2,7 @@ use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent};
 use multishell_daemon::control::ControlKey;
 
 use super::*;
+use crate::terminal::PASTE_KEY;
 
 pub(super) struct FilesOverPane {
     pub(super) pane: DrawnPane,
@@ -98,7 +99,7 @@ impl FilesOverPane {
         self.pane
             .window
             .update(&mut self.pane.cx, |pane, _, cx| {
-                pane.press_from_helper(&[ControlKey::parse("cmd-v").unwrap()], cx)
+                pane.press_from_helper(&[ControlKey::parse(PASTE_KEY).unwrap()], cx)
             })
             .unwrap();
     }

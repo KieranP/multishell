@@ -53,6 +53,33 @@ const KEY_CONTEXT: &str = "Terminal";
 pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
+/// What the pane's shell runs before the user has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RunFirst {
+    #[default]
+    Nothing,
+    /// Words, as `tabs open -- COMMAND` asks.
+    Command(Vec<String>),
+    /// A project action's sh script.
+    Action(String),
+}
+
+impl RunFirst {
+    fn command(&self) -> Option<Vec<String>> {
+        match self {
+            RunFirst::Command(words) => Some(words.clone()),
+            RunFirst::Nothing | RunFirst::Action(_) => None,
+        }
+    }
+
+    fn action_script(&self) -> Option<String> {
+        match self {
+            RunFirst::Action(script) => Some(script.clone()),
+            RunFirst::Nothing | RunFirst::Command(_) => None,
+        }
+    }
+}
+
 pub(crate) enum TerminalPaneEvent {
     /// Its host could not start its program, in the host's words.
     CouldNotStart(AlertWords),
@@ -76,9 +103,8 @@ pub(crate) struct TerminalPane {
     /// What the helper and the session's hooks name the pane by.
     id: Uuid,
     home: ShellHome,
-    /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
-    command: Option<Vec<String>>,
-    /// The agent `command` starts, whose conversation the daemon keeps.
+    run_first: RunFirst,
+    /// The agent `run_first` starts, whose conversation the daemon keeps.
     agent: Option<String>,
     session: Option<SessionId>,
     screen: Option<Screen>,
@@ -107,7 +133,7 @@ pub(crate) struct TerminalPane {
     agent_directory: Option<PathBuf>,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,13 +147,20 @@ struct PaneLayout {
 
 impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
 
+#[cfg(test)]
+impl TerminalPane {
+    pub(crate) fn run_first_for_test(&self) -> &RunFirst {
+        &self.run_first
+    }
+}
+
 impl TerminalPane {
     /// The session opens at the first layout, so the shell starts at the
     /// pane's real size rather than redrawing its prompt on a resize.
     pub(crate) fn new(
         id: Uuid,
         home: ShellHome,
-        command: Option<Vec<String>>,
+        run_first: RunFirst,
         agent: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -137,32 +170,35 @@ impl TerminalPane {
         let chosen_font = ChosenFont::saved(cx);
         let font = drawn_font(&chosen_font, &settings, window);
         let focus_handle = cx.focus_handle();
+        let pane = cx.entity_id();
         let subscriptions = [
             cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                pane.follow_focus(pane.is_focused(window), window, cx);
                 cx.emit(TerminalPaneEvent::Focused);
             }),
             cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                // A pane taken off the window while focused still reads as focused.
+                pane.follow_focus(false, window, cx);
             }),
             cx.observe_window_activation(window, |pane, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                pane.follow_focus(pane.is_focused(window), window, cx);
                 if window.is_window_active() {
                     queue_settings_reread(cx);
                 }
             }),
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
             cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
+            cx.on_release(move |_, cx| pointer::give_up_pointer_hiding(pane, cx)),
         ];
         Self {
             client: None,
             ending: Hosts::pane_end(cx),
             id,
             home,
-            command,
+            run_first,
             agent,
             session: None,
             screen: None,
@@ -217,6 +253,9 @@ impl TerminalPane {
             log_error("applying the terminal settings", &error);
         }
         self.settings = settings;
+        if self.keyboard.has_keyboard() {
+            self.follow_pointer_hiding(cx);
+        }
         self.send_colors(cx);
         cx.notify();
     }
@@ -244,8 +283,9 @@ impl TerminalPane {
 
     /// Ghostty lights the cursor as the keyboard comes back and stops the
     /// blink while it is away.
-    fn follow_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.is_focused(window) {
+    fn follow_focus(&mut self, has_keyboard: bool, window: &Window, cx: &mut Context<Self>) {
+        self.keyboard_came_or_went(has_keyboard, window, cx);
+        if has_keyboard {
             self.relight_cursor(cx);
         } else {
             self.blink_timer = None;
@@ -339,24 +379,15 @@ impl TerminalPane {
         self.is_starting = true;
         let host = self.home.host.clone();
         let connecting = Hosts::when_connected(host.as_deref(), false, cx);
-        let features = self
-            .settings
-            .shell_integration_features
-            .environment_value(self.settings.cursor_blinks.unwrap_or(true));
         let launch = SessionLaunch {
             pane: self.id,
             command: None,
-            tab_command: self.command.clone(),
+            tab_command: self.run_first.command(),
+            action_script: self.run_first.action_script(),
             shell: self.home.shell.clone(),
             directory: self.home.directory.clone(),
             size,
-            environment: self
-                .home
-                .environment
-                .iter()
-                .cloned()
-                .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
-                .collect(),
+            environment: session_environment(&self.home.environment, &self.settings),
             agent: self.agent.clone(),
             colors: Some(self.colors.told_to_programs()),
         };
@@ -443,11 +474,17 @@ impl TerminalPane {
         for update in updates {
             match update {
                 SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
+                    let mut asks_for_focus = false;
                     if let Some(screen) = &mut self.screen {
+                        let already_asked = screen.reports_focus();
                         screen.write(&bytes);
+                        asks_for_focus = screen.reports_focus() && !already_asked;
                         if self.settings.scroll_to_bottom.on_output {
                             screen.scroll(ScrollViewport::Bottom);
                         }
+                    }
+                    if asks_for_focus {
+                        self.report_focus();
                     }
                     self.take_clipboard_answer(cx);
                     self.blink.relight(Instant::now());
@@ -595,6 +632,21 @@ impl TerminalPane {
     }
 }
 
+/// A `term` of the user's, then what the worktree sets, then what only we know.
+fn session_environment(
+    home: &[(String, String)],
+    settings: &TerminalSettings,
+) -> Vec<(String, String)> {
+    let term = settings.term.clone().map(|term| ("TERM".to_owned(), term));
+    let features = settings
+        .shell_integration_features
+        .environment_value(settings.cursor_blinks.unwrap_or(true));
+    term.into_iter()
+        .chain(home.iter().cloned())
+        .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
+        .collect()
+}
+
 /// `None` where the host is quitting or the connection failed, which is no
 /// reason to close the pane.
 fn words_not_started(error: &ClientError) -> Option<AlertWords> {
@@ -714,6 +766,7 @@ impl Render for TerminalPane {
             .bg(pane_element::hsla(self.colors.background))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))

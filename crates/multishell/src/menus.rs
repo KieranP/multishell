@@ -13,6 +13,7 @@ use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides, Short
 
 use crate::app::{OwnedShortcut, bind_keys};
 use crate::components::text_field;
+use crate::project_actions::OfferedAction;
 use crate::settings::shortcuts::keystroke_text;
 use crate::tabs::ShowTab;
 use crate::workspace::Workspace;
@@ -49,7 +50,7 @@ impl Global for DrawnMenuBar {}
 pub(crate) fn init(cx: &mut App) {
     // A key is dispatched while its window is being updated.
     cx.on_action(|run: &RunMenuCommand, cx| {
-        let command = run.command;
+        let command = run.command.clone();
         cx.defer(move |cx| {
             perform(command, cx);
         });
@@ -59,12 +60,12 @@ pub(crate) fn init(cx: &mut App) {
         cx.defer(move |cx| show_tab_at(position, cx));
     });
     let facts = MenuFacts::without_window(cx);
-    bind_keys(&facts.shortcuts, cx);
+    bind_keys(&facts.shortcuts, &facts.actions, cx);
     draw(facts, cx);
 }
 
 /// Draws the bar again where what its items say has changed, and binds every
-/// key again where the user changed one.
+/// key again where the user changed one or other actions are in force.
 pub(crate) fn follow(workspace: &Workspace, cx: &mut App) {
     let Some(DrawnMenuBar(drawn)) = cx.try_global::<DrawnMenuBar>() else {
         return;
@@ -73,10 +74,10 @@ pub(crate) fn follow(workspace: &Workspace, cx: &mut App) {
     if facts == *drawn {
         return;
     }
-    let has_other_keys = facts.shortcuts != drawn.shortcuts;
+    let has_other_keys = facts.shortcuts != drawn.shortcuts || facts.actions != drawn.actions;
     cx.defer(move |cx| {
         if has_other_keys {
-            bind_keys(&facts.shortcuts, cx);
+            bind_keys(&facts.shortcuts, &facts.actions, cx);
         }
         draw(facts, cx);
     });
@@ -89,16 +90,21 @@ fn draw(facts: MenuFacts, cx: &mut App) {
 }
 
 /// The keys the table gives a command, but the Edit menu's own six, which each
-/// view binds for itself: over every view they would take a pane's own.
-fn commands_with_keys(shortcuts: &ShortcutOverrides) -> Vec<(String, MenuCommand)> {
+/// view binds for itself: over every view they would take a pane's own. The
+/// actions come first, so a command since given an action's keys has them.
+fn commands_with_keys(
+    shortcuts: &ShortcutOverrides,
+    actions: &[Vec<OfferedAction>],
+) -> Vec<(String, MenuCommand)> {
     let facts = MenuFacts {
         shortcuts: shortcuts.clone(),
         ..MenuFacts::default()
     };
     let is_mac = shortcuts.platform() == ShortcutPlatform::Mac;
-    listed_items(&facts)
-        .into_iter()
-        .map(|item| item.command)
+    let actions = actions.iter().flatten().cloned();
+    actions
+        .map(MenuCommand::RunAction)
+        .chain(listed_items(&facts).into_iter().map(|item| item.command))
         // macOS adds the item itself, which AppKit's own key alone would run.
         .chain(is_mac.then_some(MenuCommand::FullScreen))
         .filter(|command| !command.is_for_keyboard_holder())
@@ -106,8 +112,11 @@ fn commands_with_keys(shortcuts: &ShortcutOverrides) -> Vec<(String, MenuCommand
         .collect()
 }
 
-pub(crate) fn shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
-    commands_with_keys(shortcuts)
+pub(crate) fn shortcuts(
+    shortcuts: &ShortcutOverrides,
+    actions: &[Vec<OfferedAction>],
+) -> Vec<OwnedShortcut> {
+    commands_with_keys(shortcuts, actions)
         .into_iter()
         .map(|(keys, command)| {
             (
@@ -118,8 +127,11 @@ pub(crate) fn shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
         .collect()
 }
 
-pub(crate) fn greyed_shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
-    commands_with_keys(shortcuts)
+pub(crate) fn greyed_shortcuts(
+    shortcuts: &ShortcutOverrides,
+    actions: &[Vec<OfferedAction>],
+) -> Vec<OwnedShortcut> {
+    commands_with_keys(shortcuts, actions)
         .into_iter()
         .map(|(keys, command)| {
             (

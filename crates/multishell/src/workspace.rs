@@ -4,6 +4,7 @@ pub(crate) use file_opening::{
 };
 mod header_buttons;
 mod no_selection_placeholder;
+mod play_button;
 #[cfg(test)]
 pub(crate) mod tests;
 mod worktree_header;
@@ -45,6 +46,7 @@ use crate::panel_widths::{
     PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
 };
 use crate::platform::beep;
+use crate::presentations::PresentationKind;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::questions::{QuestionHold, hold_for_sheet, is_question_standing};
 use crate::quick_switcher::{
@@ -69,6 +71,8 @@ use crate::worktrees::{
     shown_creation, stage_of, stage_view, tabs_by_worktree,
 };
 use header_buttons::header_buttons_width;
+#[cfg(test)]
+pub(crate) use play_button::PLAY_BUTTON;
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
 
@@ -102,6 +106,7 @@ pub(crate) struct Workspace {
     board: Entity<AgentBoardView>,
     /// The worktree whose menu is open under the header's button.
     header_menu: Option<WorktreeId>,
+    play_menu: Option<WorktreeId>,
     /// The selection as last rendered, so a change to it opens a first tab.
     settled_selection: SettledSelection,
     /// The worktree whose area last took the keyboard.
@@ -125,8 +130,7 @@ pub(crate) struct Workspace {
 /// A form or a question over the whole window.
 struct Sheet {
     view: AnyView,
-    /// What `ui dismiss` names it by.
-    kind: &'static str,
+    kind: PresentationKind,
     _events: Subscription,
     /// Only a sheet that asks: no other question is raised while it is up.
     _question: Option<QuestionHold>,
@@ -238,6 +242,7 @@ impl Workspace {
             panes,
             board,
             header_menu: None,
+            play_menu: None,
             settled_selection: SettledSelection::default(),
             focused_worktree: None,
             seen_worktree: None,
@@ -428,7 +433,7 @@ impl Workspace {
         });
         self.sheet = Some(Sheet {
             view: sheet.into(),
-            kind: "new-worktree",
+            kind: PresentationKind::NewWorktree,
             _events: events,
             _question: None,
         });
@@ -443,7 +448,7 @@ impl Workspace {
         });
         self.sheet = Some(Sheet {
             view: sheet.into(),
-            kind: "remote-project",
+            kind: PresentationKind::RemoteProject,
             _events: events,
             _question: None,
         });
@@ -485,7 +490,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let Some(held) = hold_for_sheet(window, cx) else {
+        let Some(held) = hold_for_sheet(cx) else {
             return;
         };
         self.dismiss_quick_switcher(cx);
@@ -499,7 +504,7 @@ impl Workspace {
         });
         self.sheet = Some(Sheet {
             view: sheet.into(),
-            kind: "shared-settings-trust",
+            kind: PresentationKind::SharedSettingsTrust,
             _events: events,
             _question: Some(held),
         });
@@ -517,7 +522,7 @@ impl Workspace {
         if self.sheet.is_some() {
             return;
         }
-        let Some(held) = hold_for_sheet(window, cx) else {
+        let Some(held) = hold_for_sheet(cx) else {
             return;
         };
         self.dismiss_quick_switcher(cx);
@@ -531,7 +536,7 @@ impl Workspace {
         );
         self.sheet = Some(Sheet {
             view: sheet.into(),
-            kind: "unsafe-paste",
+            kind: PresentationKind::UnsafePaste,
             _events: events,
             _question: Some(held),
         });
@@ -654,20 +659,49 @@ impl Workspace {
         quick_switcher::choose(self, target, window, cx)
     }
 
-    /// `ui dismiss`: the switcher, else the sheet, by the kind it is; `None`
-    /// where neither is up.
+    /// What this window itself has up, topmost first.
+    pub(crate) fn presentations(&self, cx: &App) -> Vec<PresentationKind> {
+        let sheet = self.sheet.as_ref().map(|sheet| sheet.kind);
+        let switcher = self.quick_switcher.is_some();
+        let tab_name = self.area_naming_a_tab(cx).is_some();
+        let worktree_name = self.sidebar.read(cx).worktree_being_named().is_some();
+        [
+            sheet,
+            switcher.then_some(PresentationKind::QuickSwitcher),
+            tab_name.then_some(PresentationKind::TabRename),
+            worktree_name.then_some(PresentationKind::WorktreeRename),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Takes down the topmost of `presentations`, as its Cancel or Escape would.
     pub(crate) fn dismiss_presentation(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Option<&'static str> {
-        if self.quick_switcher.is_some() {
-            self.close_quick_switcher(window, cx);
-            return Some("quick-switcher");
+    ) -> Option<PresentationKind> {
+        let topmost = self.presentations(cx).first().copied()?;
+        match topmost {
+            PresentationKind::QuickSwitcher => self.close_quick_switcher(window, cx),
+            PresentationKind::TabRename => {
+                if let Some(area) = self.area_naming_a_tab(cx).cloned() {
+                    area.update(cx, |area, cx| area.cancel_renaming(window, cx));
+                }
+            }
+            PresentationKind::WorktreeRename => self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.cancel_naming(cx)),
+            _ => self.close_sheet(window, cx),
         }
-        let kind = self.sheet.as_ref()?.kind;
-        self.close_sheet(window, cx);
-        Some(kind)
+        Some(topmost)
+    }
+
+    fn area_naming_a_tab(&self, cx: &App) -> Option<&Entity<TabArea>> {
+        self.tab_areas
+            .values()
+            .find(|area| area.read(cx).is_renaming_a_tab())
     }
 
     /// `header_text` drawn, else a clear band where the title bar
@@ -1072,6 +1106,9 @@ impl Render for Workspace {
         if self.header_menu.as_ref() != worktree_in_view(cx) {
             self.header_menu = None;
         }
+        if self.play_menu.as_ref() != worktree_in_view(cx) {
+            self.play_menu = None;
+        }
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();
@@ -1431,18 +1468,10 @@ pub(crate) fn alerts_before_window_for_test(cx: &App) -> Vec<AlertWords> {
         .unwrap_or_default()
 }
 
-/// One after another, as off macOS a second alert takes the place of the first.
 pub(crate) fn show_alerts_before_window(cx: &mut App) {
-    let waiting = std::mem::take(&mut cx.default_global::<AlertsBeforeWindow>().0);
-    cx.spawn(async move |cx| {
-        for words in waiting {
-            let answered = cx.update(|cx| alert_until_answered(&words, cx));
-            if let Some(answered) = answered {
-                answered.await;
-            }
-        }
-    })
-    .detach();
+    for words in std::mem::take(&mut cx.default_global::<AlertsBeforeWindow>().0) {
+        drop(alert_until_answered(&words, cx));
+    }
 }
 
 /// Over the workspace window, with what its answer arrives on.

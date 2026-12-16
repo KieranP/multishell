@@ -7,7 +7,7 @@ use multishell_core::shared::id::SessionId;
 
 use super::tab_area::TabArea;
 use crate::files::HostsReviewCards;
-use crate::questions::{Subject, confirm};
+use crate::questions::{Confirmation, confirm};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -32,10 +32,10 @@ impl Closing {
         }
     }
 
-    fn subject(self) -> Subject {
+    fn confirmation(self) -> Confirmation {
         match self {
-            Closing::Pane(id) => Subject::Pane(id),
-            Closing::Tab(id) => Subject::Tab(id),
+            Closing::Pane(id) => Confirmation::ClosePane(id),
+            Closing::Tab(id) => Confirmation::CloseTab(id),
         }
     }
 }
@@ -66,7 +66,7 @@ impl TabArea {
             return self.close_unasked(closing, cx);
         };
         let answer = confirm(
-            closing.subject(),
+            closing.confirmation(),
             &closing.title(),
             &message,
             &closing.action(),

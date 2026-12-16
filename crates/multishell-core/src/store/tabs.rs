@@ -49,6 +49,40 @@ impl WorkspaceStore {
         Some(tab)
     }
 
+    /// A tab of the focused group for a run of the project action `name`,
+    /// whose name it keeps over what its shell calls itself.
+    pub fn open_action_tab(&mut self, worktree: &Path, name: &str) -> Option<TerminalTab> {
+        let tab = self.open_tab(worktree, None, None)?;
+        let id = tab.focused_session_id;
+        if let Some(session) = self.workspace.sessions.iter_mut().find(|it| it.id == id) {
+            name.clone_into(&mut session.title);
+            session.action_name = Some(name.to_owned());
+        }
+        Some(tab)
+    }
+
+    /// A new session in `id`'s pane for its action to run again, its tab
+    /// shown. The old one's shell ends as a closed one's does.
+    pub fn replace_action_session(&mut self, id: SessionId) -> Option<SessionId> {
+        let tab = self.tab_index_owning(id)?;
+        let old = self.workspace.sessions.iter_mut().find(|it| it.id == id)?;
+        let mut session = TerminalSession::new(
+            old.worktree_id.clone(),
+            old.working_directory.clone(),
+            old.title.clone(),
+        );
+        session.action_name.clone_from(&old.action_name);
+        let added = session.id;
+        *old = session;
+        let tab = &mut self.workspace.tabs[tab];
+        tab.root = tab.root.replacing(id, added);
+        if tab.focused_session_id == id {
+            tab.focused_session_id = added;
+        }
+        self.focus_session(added);
+        Some(added)
+    }
+
     /// Opens a file of the worktree last in its focused group, or turns to
     /// the tab already showing it. A path leaving the worktree opens nothing.
     pub fn open_file_tab(&mut self, path: &str, worktree: &Path) -> Option<FileTab> {

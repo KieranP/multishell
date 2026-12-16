@@ -122,14 +122,17 @@ impl<'a> AppRows<'a> {
             if agents_only && agent.is_none() {
                 continue;
             }
-            let title = pane_title(tab, Some(session.title.as_str()), summary);
+            let title = pane_title(tab, Some(session), summary);
             let (kind, last_step, location) = match agent {
                 Some(agent) => (
                     SwitcherRowKind::Agent(agent.to_owned()),
                     agent_display_name(agent),
                     title,
                 ),
-                None => (SwitcherRowKind::Shell, title, String::new()),
+                None => {
+                    let is_action = session.action_name.is_some();
+                    (SwitcherRowKind::Shell { is_action }, title, String::new())
+                }
             };
             let mut row = SwitcherRow::new(
                 SwitcherTarget::Pane(pane),

@@ -12,10 +12,10 @@ use multishell_core::model::worktree::WorktreeId;
 
 use super::handoff_state::{HandoffState, miss_on, pick_recipient, picked_recipient};
 use super::recipients::{HandoffRecipient, ListedRecipient, handoff_recipients};
-use crate::agents::{ELAPSED_TICK, pane_mark, redraw_every};
+use crate::agents::{ELAPSED_TICK, PaneMark, pane_mark, redraw_every};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu,
+    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu,
 };
 use crate::components::filled_button::{FilledButtonColors, filled_button, filled_button_width};
 use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button, pop_up_button_width};
@@ -137,7 +137,7 @@ impl SendFoot {
             });
             let is_picked = pane == picked.recipient.pane;
             ContextMenuItem::new(listed.menu_text(now), pick)
-                .with_mark(check_mark(is_picked, look.mark_size, colors.text))
+                .with_check(is_picked, look.mark_size, colors.text)
                 .with_icon(look.mark_of(listed, colors.text))
         });
         let dismiss = cx.listener(|foot, _: &(), _, cx| {
@@ -267,7 +267,7 @@ impl FootLook {
 
     fn mark_of(&self, listed: &ListedRecipient, plain: Hsla) -> AnyElement {
         let agent = listed.recipient.agent_id.as_str();
-        pane_mark(Some(agent), self.mark_size, plain, self.theme)
+        pane_mark(PaneMark::Agent(agent), self.mark_size, plain, self.theme)
     }
 }
 

@@ -66,8 +66,16 @@ Under `~/Library/Application Support/Multishell`.
   naming it, or a link left dangling, reads as not installed, and Settings
   offers it again. Another build's link or a file of the user's own counts as
   installed, so two builds do not take it from each other.
-- **The integration directory is generated at launch** from the scripts bundled
-  in MultishellCore, so an edit there lasts until the next launch.
+- **`shell-integration/` is written at launch** from files compiled into the
+  app, so an edit there lasts until the next one. It holds the shells' startup
+  files, Ghostty's terminfo entry and the files Ghostty's own integration would
+  be sourced from.
+- **It stays after a quit and is not in a temporary folder.** macOS deletes what
+  lies in those unread for three days, which took the files from under an open
+  app's panes, and a tmux server started in a pane outlives the app.
+- **Only a file that differs is written**, and one this build does not have is
+  removed: a second copy of the build emptied the folder under the first's
+  shells, and an older build's `.zlogin` would still be read.
 - **The drops directory holds images pasted from the clipboard and the notes
   sent to an agent**, swept at launch once a week old. A note for an agent on
   another host is in that host's own, swept before each note is written.

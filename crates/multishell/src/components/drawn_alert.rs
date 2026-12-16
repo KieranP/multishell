@@ -41,9 +41,11 @@ impl Focusable for DrawnAlert {
     }
 }
 
-struct LastDrawn(WeakEntity<DrawnAlert>);
+/// One may be up in each window.
+#[derive(Default)]
+struct DrawnAlerts(Vec<WeakEntity<DrawnAlert>>);
 
-impl Global for LastDrawn {}
+impl Global for DrawnAlerts {}
 
 /// Has every alert of the app drawn by this view.
 pub(crate) fn init(cx: &mut App) {
@@ -54,18 +56,21 @@ pub(crate) fn init(cx: &mut App) {
             buttons: buttons.to_vec(),
             focus_handle: cx.focus_handle(),
         });
-        cx.set_global(LastDrawn(alert.downgrade()));
+        let drawn = &mut cx.default_global::<DrawnAlerts>().0;
+        drawn.retain(|alert| alert.upgrade().is_some());
+        drawn.push(alert.downgrade());
         handle.with_view(alert, window, cx)
     });
 }
 
 /// Answers the alert titled `title` with its button at `answer`, if it is up.
 pub(crate) fn answer(title: &str, answer: usize, cx: &mut App) {
-    let last = cx.try_global::<LastDrawn>().map(|last| last.0.clone());
-    if let Some(alert) = last.and_then(|last| last.upgrade())
-        && alert.read(cx).title == title
-    {
-        alert.update(cx, |_, cx| cx.emit(PromptResponse(answer)));
+    let drawn = cx.default_global::<DrawnAlerts>().0.iter();
+    let drawn: Vec<_> = drawn.filter_map(WeakEntity::upgrade).collect();
+    for alert in drawn {
+        if alert.read(cx).title == title {
+            alert.update(cx, |_, cx| cx.emit(PromptResponse(answer)));
+        }
     }
 }
 

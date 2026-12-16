@@ -267,9 +267,9 @@ mod tests {
     use crate::control::{ControlRefusal, ControlReply, ControlRequest};
     use crate::editor_launch::{EditorRun, EditorRunFailure};
     use crate::protocol::messages::{
-        ClipboardRequest, LaunchCommand, ReplyBody, RequestBody, RequestId, SessionColors,
-        SessionExit, SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews,
-        TerminalSize, WindowAsk, WorkerSummary,
+        ActionRun, ClipboardRequest, LaunchCommand, ReplyBody, RequestBody, RequestId,
+        SessionColors, SessionExit, SessionLaunch, SessionState, SessionSummary, StateDetail,
+        StateNews, TerminalSize, WindowAsk, WorkerSummary,
     };
     use multishell_core::shared::editors::FilePlace;
     use std::time::Duration;
@@ -311,6 +311,7 @@ mod tests {
                         arguments: vec!["-c".into(), "printf hi".into()],
                     }),
                     tab_command: Some(vec!["npm".into(), "test".into()]),
+                    action_script: Some("npm run dev".to_owned()),
                     shell: None,
                     directory: "/tmp".into(),
                     size: size(),
@@ -352,6 +353,9 @@ mod tests {
                     agent: Some("claude".to_owned()),
                     is_agent_working: false,
                     conversation: Some("c-1".to_owned()),
+                    action_run: Some(ActionRun::Running {
+                        age: Duration::from_secs(90),
+                    }),
                 },
             }),
             Frame::Event(Event::AgentDirectoryMoved {

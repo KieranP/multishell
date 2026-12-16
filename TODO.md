@@ -190,12 +190,13 @@ capture.sh does.
   - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
         `DisableSecureEventInput`, so it waits for the owner to allow one
         `unsafe` file, or for a crate with a safe API.
-  - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
+  - [x] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
-  - [ ] Pointer shapes, hiding while typing, right-click actions, and
+  - [x] Pointer shapes, hiding while typing, right-click actions, and
         focus-follows-mouse.
-  - [ ] A click at the prompt moving the cursor there, Shift-click extending a
-        selection and Option-drag selecting a rectangle.
+  - [x] Option-drag selecting a rectangle.
+  - [x] A click at the prompt moving the cursor there, and Shift-click extending
+        a selection.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.
 - [x] 3k. A pane's environment:
@@ -652,7 +653,7 @@ capture.sh does.
   - [ ] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
-  - [ ] Terminal: Actions, with 21a.
+  - [x] Terminal: Actions, with 21a.
   - [x] Window: Minimize, Zoom and the open windows.
   - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
         and theme items.
@@ -662,8 +663,8 @@ capture.sh does.
         and Open in Editor.
   - [x] Shortcut overrides from Settings applied to menus, tooltips and keys.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
-- [ ] 17d. The remaining dialogs and name fields:
-  - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
+- [x] 17d. The remaining dialogs and name fields:
+  - [x] `ui dismiss` for each, and `info` listing each with an alert's words.
   - [x] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
@@ -692,16 +693,19 @@ capture.sh does.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
-  - [ ] A group's position, the drop bands, file and All changes tabs, and the
-        find bar's match count.
+  - [x] A group's position, the drop bands, file and All changes tabs.
+  - [x] The worktree header, menus, text fields and placeholders.
+  - [ ] The find bar's match count.
   - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
-  - [ ] Dashboard cards and columns, and each worker behind the worker chip.
+  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+        behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints.
-  - [ ] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
-        Failure on a worktree, Rename on a tab, Move Up and Down on an action.
+  - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
+        Failure on a worktree, Rename on a tab.
+  - [ ] Move Up and Down on an action, and the play button and its badge.
 
 </details>
 
@@ -764,10 +768,10 @@ capture.sh does.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
-- [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
+- [x] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
       where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
       startup files that source Ghostty's integration.
-- [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
+- [x] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
 
 </details>
 
@@ -809,20 +813,21 @@ capture.sh does.
 <details open>
 <summary>[ ] 21. Project actions</summary>
 
-- [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
+- [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
-  - [ ] The detail header's play button, beside the worktree menu.
-  - [ ] The play menu: state and keys per row, a running dot on the button, the
+  - [x] Running one from each, in a tab of its name that its next run takes.
+  - [x] The detail header's play button, beside the worktree menu.
+  - [x] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
-  - [ ] Keys taken from the panes only where the action is in force.
-  - [ ] The action's play mark on tabs, sidebar pane rows, board cards and
+  - [x] Keys taken from the panes only where the action is in force.
+  - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
 - [ ] 21b. A run's life:
   - [ ] The restart prompt, before replacing a tab still running something.
-  - [ ] The end reported, and a shell taking the tab.
+  - [x] The end reported, and a shell taking the tab.
   - [ ] A rename followed by its open tabs and prompt; a removal letting them
         go.
-  - [ ] Actions from an untrusted file greyed, with Review and Trust….
+  - [x] Actions from an untrusted file greyed, with Review and Trust….
 - [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 

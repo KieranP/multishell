@@ -6,6 +6,7 @@ use std::path::Path;
 
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px, svg};
 
+use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
@@ -157,6 +158,8 @@ pub(super) fn worktree_header(
     };
     let path = |shown: gpui::Div| {
         shown
+            .id("detail-header-path")
+            .reads_as(text.path.clone())
             .pl(px(PATH_LEADING_INSET))
             .text_size(px(caption))
             .text_color(color(InterfaceColorKey::TextTertiary))
@@ -184,6 +187,8 @@ pub(super) fn worktree_header(
         ))
         .child(
             div()
+                .id("detail-header-project")
+                .reads_as(text.project_name.clone())
                 .flex_none()
                 .text_size(px(metrics.body_size()))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -199,6 +204,7 @@ pub(super) fn worktree_header(
         )
         .child(
             name.id("detail-header-name")
+                .reads_as(text.worktree_name.clone())
                 .flex_none()
                 .max_w(px(name_room))
                 .font_weight(FontWeight::MEDIUM)
@@ -211,6 +217,7 @@ pub(super) fn worktree_header(
                 .map(|((branch, form, _), room)| {
                     branch_name_text(form, tertiary, tertiary)
                         .id("detail-header-branch")
+                        .reads_as(branch.clone())
                         .flex_none()
                         .max_w(px((room - ITEM_GAP).max(0.0)))
                         .text_size(px(caption))

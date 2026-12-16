@@ -84,7 +84,7 @@ impl Sidebar {
             .selected_rows
             .iter()
             .filter(|_| shows_panes)
-            .map(|row| pane_record(workspace, row))
+            .map(pane_record)
             .collect();
         let mut record = json!({
             "id": control_id::worktree(&id.display().to_string()),
@@ -153,16 +153,12 @@ impl Sidebar {
     }
 }
 
-fn pane_record(workspace: &SavedWorkspace, row: &PaneRow) -> Value {
-    let is_action = workspace
-        .sessions
-        .iter()
-        .any(|session| session.id.uuid() == row.pane && session.action_name.is_some());
+fn pane_record(row: &PaneRow) -> Value {
     let mut record = json!({
         "id": wire_uuid::text(row.pane),
         "title": row.title,
         "isFocused": row.is_focused,
-        "isAction": is_action,
+        "isAction": row.is_action,
     });
     if let Some(state) = row.state {
         record["state"] = json!(state_word(state));

@@ -1,7 +1,11 @@
 //! What a screen reader says for the rows and tabs the app draws by hand, as
 //! Swift's AccessibilityText says it.
 
-use multishell_daemon::SessionState;
+#[cfg(test)]
+pub(crate) mod nodes_for_test;
+
+use multishell_core::shared::layout::TabPlacement;
+use multishell_daemon::{ChangeKind, SessionState};
 
 use crate::agents::BoardLane;
 use crate::words::t;
@@ -55,6 +59,54 @@ pub(crate) fn terminal_tab(tab: SpokenTab<'_>) -> String {
         parts.push(state_name(tab.state));
     }
     parts.join(", ")
+}
+
+/// A tab that shows a file, its change said as its glyph's dot colours it.
+pub(crate) fn file_tab(title: &str, is_shown: bool, change: Option<ChangeKind>) -> String {
+    let mut parts = vec![t!("spoken-file", name = title)];
+    if is_shown {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.extend(change.map(status_change));
+    parts.join(", ")
+}
+
+pub(crate) fn all_changes_tab(title: &str, is_shown: bool) -> String {
+    let mut parts = vec![t!("spoken-tab", title = title)];
+    if is_shown {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.join(", ")
+}
+
+fn status_change(change: ChangeKind) -> String {
+    match change {
+        ChangeKind::Added => t!("spoken-file-added"),
+        ChangeKind::Deleted => t!("spoken-file-deleted"),
+        ChangeKind::Modified => t!("spoken-file-modified"),
+    }
+}
+
+/// Said before a group's tabs are; nothing for a worktree's only group, as it
+/// would be said before every tab.
+pub(crate) fn tab_group(number: usize, count: usize, is_focused: bool) -> Option<String> {
+    if count < 2 {
+        return None;
+    }
+    let position = t!("spoken-tab-group", number = number, count = count);
+    if !is_focused {
+        return Some(position);
+    }
+    let focused = t!("spoken-focused");
+    Some(format!("{position}, {focused}"))
+}
+
+/// The band a dragged tab makes a group of its own on.
+pub(crate) fn new_tab_group_band(placement: TabPlacement) -> String {
+    match placement {
+        TabPlacement::Before => t!("spoken-new-tab-group-left"),
+        TabPlacement::After => t!("spoken-new-tab-group-right"),
+    }
 }
 
 pub(crate) struct SpokenProject<'a> {
@@ -222,6 +274,37 @@ mod tests {
             said,
             "build, tab, Claude Code, agent, selected, split, Waiting on you"
         );
+    }
+
+    #[test]
+    fn a_file_tab_says_its_file_whether_it_is_shown_and_its_change() {
+        let said = |is_shown, change| file_tab("a.rs", is_shown, change);
+        assert_eq!(said(false, None), "file a.rs");
+        assert_eq!(
+            said(true, Some(ChangeKind::Added)),
+            "file a.rs, selected, new file"
+        );
+        assert_eq!(said(false, Some(ChangeKind::Deleted)), "file a.rs, deleted");
+        assert_eq!(
+            said(false, Some(ChangeKind::Modified)),
+            "file a.rs, modified"
+        );
+    }
+
+    #[test]
+    fn the_all_changes_tab_says_it_is_a_tab_and_whether_it_is_shown() {
+        assert_eq!(all_changes_tab("All Changes", false), "All Changes, tab");
+        assert_eq!(
+            all_changes_tab("All Changes", true),
+            "All Changes, tab, selected"
+        );
+    }
+
+    #[test]
+    fn a_group_says_its_position_only_beside_another_and_focus_only_where_it_is() {
+        assert_eq!(tab_group(1, 1, true), None);
+        assert_eq!(tab_group(1, 2, false).unwrap(), "Tab group 1 of 2");
+        assert_eq!(tab_group(2, 2, true).unwrap(), "Tab group 2 of 2, focused");
     }
 
     #[test]

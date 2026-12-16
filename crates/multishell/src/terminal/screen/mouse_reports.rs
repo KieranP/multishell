@@ -2,7 +2,7 @@
 //! format it chose, through libghostty's encoder.
 
 use libghostty_vt::key::Mods;
-use libghostty_vt::mouse::{Action, Button, EncoderSize, Event, Position};
+use libghostty_vt::mouse::{Action, Button, EncoderSize, Event, Position, Shape};
 
 use super::Screen;
 
@@ -22,6 +22,12 @@ pub(crate) struct PointerReport {
 impl Screen {
     pub(crate) fn program_tracks_mouse(&self) -> bool {
         self.terminal.is_mouse_tracking().unwrap_or(false)
+    }
+
+    /// The pointer the program asks for over the pane (OSC 22), a text one
+    /// until it does.
+    pub(crate) fn pointer_shape(&self) -> Shape {
+        self.terminal.mouse_shape().unwrap_or(Shape::Text)
     }
 
     /// Empty where the program's mode leaves the event out, or where a

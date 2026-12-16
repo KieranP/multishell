@@ -207,6 +207,10 @@ pub(crate) struct WorktreeRowLook {
     pub(crate) activities: Vec<RowActivity>,
     pub(crate) merged_tooltip: Option<String>,
     pub(crate) spoken: String,
+    /// Why Auto Rename failed, too long to be said at every visit.
+    pub(crate) spoken_hint: Option<String>,
+    /// What an update from the base is doing, so the label stays as it was.
+    pub(crate) spoken_value: Option<String>,
     pub(crate) tab_count: usize,
     pub(crate) is_selected: bool,
     pub(crate) git: RowGitState,
@@ -446,6 +450,8 @@ pub(crate) fn worktree_row(
         .id(id.clone())
         .role(Role::Button)
         .aria_label(look.spoken)
+        .when_some(look.spoken_hint, |row, hint| row.aria_description(hint))
+        .when_some(look.spoken_value, |row, value| row.aria_value(value))
         .aria_selected(look.is_selected)
         .flex()
         .flex_row()
@@ -532,7 +538,7 @@ fn activity_glyphs(
                     let slot = slot
                         .child(warning())
                         .role(Role::Button)
-                        .aria_label(text.clone())
+                        .aria_label(t!("action-clear-auto-rename-failure"))
                         .with_tooltip(text);
                     match clear.take() {
                         Some(clear) => slot.on_click(move |_, _, cx| {
@@ -608,8 +614,6 @@ fn git_badges(
                     move || format!("git-badge {row}")
                 })
                 .flex_none()
-                .role(Role::Button)
-                .aria_label(t!("action-show-modified-files"))
                 .child(shown)
                 .with_tooltip(tooltip)
                 .on_click(move |event, window, cx| {

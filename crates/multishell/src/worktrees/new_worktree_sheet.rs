@@ -23,8 +23,7 @@ use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
 use crate::alerts::show_alert;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu,
-    dismissing,
+    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
@@ -388,7 +387,7 @@ impl NewWorktreeSheet {
                         cx.notify();
                     }),
                 )
-                .with_mark(check_mark(name == chosen, MARK_SIZE, mark_color))
+                .with_check(name == chosen, MARK_SIZE, mark_color)
             })
             .collect()
     }
@@ -428,7 +427,7 @@ impl NewWorktreeSheet {
                         sheet.pick_project(id.clone(), cx);
                     }),
                 )
-                .with_mark(check_mark(is_picked, MARK_SIZE, mark))
+                .with_check(is_picked, MARK_SIZE, mark)
                 .with_icon(project_icon(project, mark, cx))
             })
             .collect();

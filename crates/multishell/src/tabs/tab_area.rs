@@ -112,6 +112,7 @@ pub(crate) struct PaneRow {
     pub(crate) state: Option<SessionState>,
     pub(crate) is_focused: bool,
     pub(crate) agent: Option<String>,
+    pub(crate) is_action: bool,
     /// When the state began, for the row's time in it.
     pub(crate) since: Option<Instant>,
     pub(crate) workers: Vec<WorkerSummary>,
@@ -258,9 +259,7 @@ impl TabArea {
     }
 
     fn pane_title(&self, tab: &TerminalTab, pane: SessionId, cx: &App) -> String {
-        let saved = saved_workspace(cx)
-            .and_then(|workspace| workspace.session(pane))
-            .map(|session| session.title.as_str());
+        let saved = saved_workspace(cx).and_then(|workspace| workspace.session(pane));
         pane_title(tab, saved, self.panes.read(cx).summary(pane, cx))
     }
 
@@ -274,6 +273,7 @@ impl TabArea {
         for tab in terminal_tabs_in_strip_order(workspace, &self.worktree) {
             for (pane, number) in numbered_panes(tab) {
                 let summary = self.panes.read(cx).summary(pane, cx);
+                let session = workspace.session(pane);
                 rows.push(PaneRow {
                     pane: pane.uuid(),
                     number,
@@ -281,8 +281,8 @@ impl TabArea {
                     title: self.pane_title(tab, pane, cx),
                     state: summary.and_then(|summary| summary.state),
                     is_focused: active == Some(pane),
-                    agent: agents::agent_at_prompt(summary, workspace.session(pane))
-                        .map(str::to_owned),
+                    agent: agents::agent_at_prompt(summary, session).map(str::to_owned),
+                    is_action: session.is_some_and(|session| session.action_name.is_some()),
                     since: summary
                         .and_then(|summary| agents::began_for(pane, summary.detail.age, cx)),
                     workers: summary
@@ -585,6 +585,17 @@ impl TabArea {
         }
         change(cx, |store| store.set_custom_title(id, title));
         cx.notify();
+    }
+
+    pub(crate) fn is_renaming_a_tab(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// The name field's Escape, where one is open.
+    pub(crate) fn cancel_renaming(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        if let Some(id) = self.rename.as_ref().map(|rename| rename.tab) {
+            self.end_renaming(id, &TextFieldEvent::Cancel, window, cx);
+        }
     }
 
     /// Ignored once the edit has ended, so the blur an Escape causes does not

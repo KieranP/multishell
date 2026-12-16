@@ -14,6 +14,8 @@ mod links;
 mod pasted_images;
 mod path_links;
 mod pointer_routing;
+mod pointer_style;
+mod prompt_marks;
 mod row_layout;
 mod screen;
 mod terminal_colors;
@@ -37,7 +39,8 @@ pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{
-    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, TerminalPane, TerminalPaneEvent,
+    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, RunFirst, TerminalPane,
+    TerminalPaneEvent,
 };
 
 /// The user's Ghostty configuration as last read, and where it was read
@@ -73,6 +76,13 @@ pub(crate) fn init_for_test(home: &std::path::Path, cx: &mut App) {
     }
     load_settings(home.to_path_buf(), None, cx);
 }
+
+/// The key a pane pastes at by default on this platform.
+#[cfg(test)]
+pub(crate) const PASTE_KEY: &str = match cfg!(target_os = "macos") {
+    true => "cmd-v",
+    false => "ctrl-shift-v",
+};
 
 /// A reread that found `change` made to the file.
 #[cfg(test)]

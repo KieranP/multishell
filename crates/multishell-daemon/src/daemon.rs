@@ -23,7 +23,8 @@ pub struct DaemonSetup {
     /// The `multishell` the shell integration runs where it cannot write to
     /// the socket itself.
     pub helper: Option<PathBuf>,
-    /// Where the shells' startup files go; `None` makes a temporary folder.
+    /// Where the files a session's shell and programs read go, kept after the
+    /// daemon; `None` makes a temporary folder.
     pub integration_folder: Option<PathBuf>,
     /// Where notes for this host's agents go; `None` where the app writes
     /// them itself, on its own machine.

@@ -48,6 +48,7 @@ impl DaemonSession {
                 arguments: Vec::new(),
             }),
             tab_command: None,
+            action_script: None,
             shell: None,
             directory: home.path().to_path_buf(),
             size: SIZE,

@@ -65,6 +65,10 @@ pub struct SessionLaunch {
     /// integration when it quits; `command` is run instead where both are set.
     #[serde(default)]
     pub tab_command: Option<Vec<String>>,
+    /// A project action's sh script, run as a hook runs and before `shell` as
+    /// a tab's command is, which it wins over. See Docs/design/actions.md.
+    #[serde(default)]
+    pub action_script: Option<String>,
     /// `None` is the daemon user's login shell.
     #[serde(default, with = "crate::protocol::wire_path::option")]
     pub shell: Option<PathBuf>,
@@ -152,6 +156,21 @@ pub struct SessionSummary {
     /// relaunch resumes by.
     #[serde(default)]
     pub conversation: Option<String>,
+    /// Where the pane's action stands; `None` for a pane opened without one.
+    #[serde(default)]
+    pub action_run: Option<ActionRun>,
+}
+
+/// A project action's own run, from its launch to its end mark, apart from
+/// the state of whatever its tab's shell runs after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionRun {
+    /// How long before sending it was launched.
+    Running {
+        age: Duration,
+    },
+    Ended,
 }
 
 /// What a pane's or a worktree's dot says beyond its state.

@@ -118,7 +118,9 @@ The command line's requests on the reports' socket. Newest at the bottom.
 - **What is up on screen can be listed and dismissed**, each by its Cancel, so a
   script stalled behind a dialog nobody sees can clear it without a click. The
   New Worktree sheet is only closed: a create running may be a request's, not
-  the sheet's.
+  the sheet's. A dismissal is never a yes: a question is answered no, and the
+  trust question is put off, recording nothing, so the next turn to the project
+  asks again.
 - **A menu item is chosen by its titles, as a click would**: the menu validates
   first, so a greyed-out item is refused rather than run, and every action a
   shortcut reaches is reachable without one. Cost: AppKit inserts View > Enter

@@ -1,8 +1,11 @@
+mod clicks_in_text;
 mod dropped_files;
 mod find;
 mod helper_input;
+mod mouse_settings;
 mod pasted_images;
 mod program_clipboard;
+mod program_keys;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -124,7 +127,14 @@ impl DrawnPane {
             });
         });
         let window = cx.add_window(|window, cx| {
-            TerminalPane::new(Uuid::new_v4(), ShellHome::default(), None, None, window, cx)
+            TerminalPane::new(
+                Uuid::new_v4(),
+                ShellHome::default(),
+                RunFirst::default(),
+                None,
+                window,
+                cx,
+            )
         });
         cx.run_until_parked();
         DrawnPane {
@@ -312,6 +322,17 @@ impl PointedPane {
         self.visual.run_until_parked();
     }
 
+    fn focus(&mut self) {
+        self.pane
+            .window
+            .update(&mut self.pane.cx, |pane, window, cx| {
+                window.activate_window();
+                window.focus(&pane.focus_handle, cx);
+            })
+            .unwrap();
+        self.visual.run_until_parked();
+    }
+
     fn cell(&mut self, column: u16) -> Point<Pixels> {
         let layout = self
             .pane
@@ -325,6 +346,15 @@ impl PointedPane {
                 px(layout.insets.left + across),
                 px(layout.insets.top + first_row),
             )
+    }
+
+    fn row_height(&mut self) -> Pixels {
+        self.pane
+            .window
+            .update(&mut self.pane.cx, |pane, _, _| {
+                px(pane.layout.unwrap().cell.height)
+            })
+            .unwrap()
     }
 
     fn link_key(&mut self) -> Modifiers {
@@ -710,4 +740,24 @@ fn a_hyperlink_to_a_file_is_asked_of_the_host_by_its_target() {
 
     let links: Vec<&str> = asked.iter().map(|it| it.link.as_str()).collect();
     assert_eq!(links, ["file:///srv/a.rs"]);
+}
+
+#[test]
+fn a_session_is_told_its_terminal_only_where_the_user_names_one() {
+    let home = [("PORT".to_owned(), "1".to_owned())];
+    let names = |settings: &TerminalSettings| -> Vec<String> {
+        session_environment(&home, settings)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    let unset = TerminalSettings::default();
+    let named = TerminalSettings {
+        term: Some("xterm-256color".to_owned()),
+        ..TerminalSettings::default()
+    };
+
+    assert_eq!(names(&unset), ["PORT", SHELL_FEATURES_VARIABLE]);
+    assert_eq!(names(&named), ["TERM", "PORT", SHELL_FEATURES_VARIABLE]);
+    assert_eq!(session_environment(&home, &named)[0].1, "xterm-256color");
 }

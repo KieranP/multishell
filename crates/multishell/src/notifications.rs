@@ -100,10 +100,7 @@ pub(crate) fn hear_pane_news(
     let Some((project, worktree)) = place_names(&tab.worktree_id, cx) else {
         return;
     };
-    let saved_title = workspace
-        .session(pane)
-        .map(|session| session.title.as_str());
-    let subject = pane_title(tab, saved_title, Some(summary));
+    let subject = pane_title(tab, workspace.session(pane), Some(summary));
     let title = notification_title(&subject, &project, &worktree);
     post(NotificationSubject::Pane(pane), title, news, cx);
 }

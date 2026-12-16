@@ -265,7 +265,7 @@ mod tests {
     fn shell(title: &str) -> SwitcherRow {
         SwitcherRow::new(
             SwitcherTarget::Pane(SessionId::new()),
-            SwitcherRowKind::Shell,
+            SwitcherRowKind::Shell { is_action: false },
             title.to_owned(),
             String::new(),
         )

@@ -245,6 +245,13 @@ impl Sidebar {
         self.listing_changed(cx);
     }
 
+    /// The name field's Escape, where one is open.
+    pub(crate) fn cancel_naming(&mut self, cx: &mut Context<Sidebar>) {
+        if let Some(id) = self.worktree_being_named().cloned() {
+            self.end_naming(&id, &TextFieldEvent::Cancel, cx);
+        }
+    }
+
     /// An empty name clears the custom one. Ignored once the edit has ended,
     /// so the blur an Escape causes does not commit what it threw away.
     fn end_naming(&mut self, id: &WorktreeId, event: &TextFieldEvent, cx: &mut Context<Sidebar>) {

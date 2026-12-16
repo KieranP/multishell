@@ -36,6 +36,7 @@ fn launch(shell: &Path, home: &Path) -> SessionLaunch {
         pane: uuid::Uuid::new_v4(),
         command: None,
         tab_command: None,
+        action_script: None,
         shell: Some(shell.to_owned()),
         directory: home.to_owned(),
         size: TerminalSize {

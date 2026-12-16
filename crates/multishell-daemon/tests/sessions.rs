@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use multishell_daemon::{
-    Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionColors,
-    SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+    ActionRun, Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
+    connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
 use multishell_test_support::scratch::write_script;
@@ -35,6 +36,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.path().to_owned(),
         size: size(80, 24),
@@ -82,7 +84,10 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
         None
     })
     .await;
-    (text, gathered.expect("the session went quiet"))
+    match gathered {
+        Ok(exit) => (text, exit),
+        Err(_) => panic!("the session went quiet after {text:?}"),
+    }
 }
 
 #[tokio::test]
@@ -207,6 +212,51 @@ async fn a_session_finds_the_helper_first_on_its_path_and_is_told_whose_child_it
             &daemon,
         ]
     );
+}
+
+/// What a program in a session finds of its terminal, with `environment` added.
+async fn terminal_told(environment: &[(&str, &str)]) -> Vec<String> {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let heard = home.path().join("heard");
+    let mut launch = shell_script(
+        &home,
+        &format!(
+            "{{ echo \"$TERM\"; tput -T xterm-ghostty colors; infocmp | grep -v '^#' | head -n 1; \
+             test -r \"$GHOSTTY_RESOURCES_DIR/shell-integration/zsh/ghostty-integration\"; \
+             echo $?; }} > '{}' 2>&1; printf 'told.'",
+            heard.display()
+        ),
+    );
+    let added = environment
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
+    launch.environment.extend(added);
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "told.").await;
+    let heard = std::fs::read_to_string(heard).unwrap();
+    heard.lines().map(str::to_owned).collect()
+}
+
+#[tokio::test]
+async fn a_session_is_a_ghostty_terminal_its_programs_can_look_up() {
+    assert_eq!(
+        terminal_told(&[]).await,
+        [
+            "xterm-ghostty",
+            "256",
+            "xterm-ghostty|ghostty|Ghostty terminal emulator,",
+            "0"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_session_told_another_terminal_takes_it_and_still_has_ghosttys_entry() {
+    let told = terminal_told(&[("TERM", "xterm-256color")]).await;
+    assert_eq!(told[..2], ["xterm-256color", "256"]);
+    assert!(told[2].starts_with("xterm-256color|"), "{told:?}");
 }
 
 /// Not through sh: bash and sh take the terminal on by themselves, which hid
@@ -342,6 +392,48 @@ async fn a_tab_command_runs_then_leaves_its_shell_at_a_prompt() {
     let ran = text.find("ran it").expect("the command ran");
     assert!(ran < text.find(INPUT_START_MARK).unwrap(), "{text:?}");
     assert_eq!(exit, None, "{text:?}");
+}
+
+#[tokio::test]
+async fn an_actions_run_ends_with_its_script_and_not_with_the_shell_that_takes_its_tab() {
+    let home = tempfile::tempdir().unwrap();
+    let mut launch = shell_script(&home, "");
+    launch.command = None;
+    launch.shell = Some("/bin/bash".into());
+    launch.action_script = Some("read line\nprintf 'got %s.' \"$line\"\nexit 3".to_owned());
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+
+    let before = action_run_once(&mut attachment, |run| run != ActionRun::Ended).await;
+    client.send_input(session, b"once\r".to_vec()).unwrap();
+    let after = action_run_once(&mut attachment, |run| run == ActionRun::Ended).await;
+    client
+        .send_input(session, b"echo taken\r".to_vec())
+        .unwrap();
+    let (text, exit) = output_until(&mut attachment, "taken\r\n\x1b]133;D;0").await;
+
+    assert!(matches!(before, ActionRun::Running { .. }), "{before:?}");
+    assert_eq!(after, ActionRun::Ended);
+    assert_eq!(exit, None, "{text:?}");
+}
+
+async fn action_run_once(
+    attachment: &mut Attachment,
+    is_wanted: impl Fn(ActionRun) -> bool,
+) -> ActionRun {
+    timeout(PATIENCE, async {
+        loop {
+            if let SessionUpdate::Changed(summary) = attachment.updates.recv().await.unwrap()
+                && let Some(run) = summary.action_run
+                && is_wanted(run)
+            {
+                return run;
+            }
+        }
+    })
+    .await
+    .expect("the action's run was never told so")
 }
 
 #[tokio::test]

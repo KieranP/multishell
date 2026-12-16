@@ -4,7 +4,7 @@
 use gpui::{AnyWindowHandle, App};
 
 use crate::platform;
-use crate::questions::{Subject, confirm};
+use crate::questions::{Confirmation, confirm};
 use crate::words::t;
 use crate::workspace::workspace_window;
 use crate::workspace_state::saved_workspace;
@@ -27,7 +27,7 @@ fn ask_or_quit(cx: &mut App) {
         let asking = window.update(cx, |_, window, cx| {
             window.activate_window();
             confirm(
-                Subject::App,
+                Confirmation::Quit,
                 &t!("quit-title"),
                 &message,
                 &t!("action-quit"),

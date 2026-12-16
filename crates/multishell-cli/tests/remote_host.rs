@@ -133,6 +133,7 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.to_path_buf(),
         size: TerminalSize {

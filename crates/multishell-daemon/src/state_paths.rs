@@ -64,6 +64,12 @@ impl StatePaths {
         self.directory.join(format!("drops{}", self.variant))
     }
 
+    /// What a session's shell and programs read, rewritten at each launch.
+    pub fn shell_integration_directory(&self) -> PathBuf {
+        self.directory
+            .join(format!("shell-integration{}", self.variant))
+    }
+
     /// Where hooks and the helper reach this host's daemon. In the state
     /// directory rather than a temporary one, so a hook finds it untold.
     pub fn socket_file(&self) -> PathBuf {
@@ -226,6 +232,20 @@ mod tests {
         assert_eq!(debug.reviews_directory(), Path::new("/state/reviews.debug"));
         assert_eq!(release.drops_directory(), Path::new("/state/drops"));
         assert_eq!(debug.drops_directory(), Path::new("/state/drops.debug"));
+    }
+
+    #[test]
+    fn a_debug_build_writes_its_shells_files_in_a_folder_of_its_own() {
+        let release = StatePaths::new(PathBuf::from("/state"), String::new());
+        let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
+        assert_eq!(
+            release.shell_integration_directory(),
+            Path::new("/state/shell-integration")
+        );
+        assert_eq!(
+            debug.shell_integration_directory(),
+            Path::new("/state/shell-integration.debug")
+        );
     }
 
     #[test]

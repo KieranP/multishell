@@ -17,6 +17,7 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.to_path_buf(),
         size: TerminalSize {
@@ -146,7 +147,6 @@ async fn a_daemon_with_no_app_and_no_running_program_ends_and_takes_its_socket_w
 
     assert!(matches!(ended, Ok(Ok(Ok(())))), "{ended:?}");
     assert!(!serving.folder.socket().exists());
-    assert!(!serving.folder.integration().exists());
 }
 
 #[tokio::test]
