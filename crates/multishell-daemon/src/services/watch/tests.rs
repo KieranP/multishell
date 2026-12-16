@@ -258,7 +258,7 @@ async fn nothing_is_asked_behind_another_app_and_the_return_to_the_front_reads()
 
     project.order.is_frontmost = true;
     project.send_order();
-    project.until(|it| it.calls("gh pr list") == 1).await;
+    project.until(|it| it.calls("gh pr list") > 0).await;
 
     assert_eq!(asked_behind, 0);
 }

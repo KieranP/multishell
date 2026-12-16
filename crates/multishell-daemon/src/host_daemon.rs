@@ -18,6 +18,7 @@ use crate::daemon::{Daemon, DaemonSetup};
 use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::open_file_limit::raise_open_file_limit;
 use crate::process::{Launch, spawn_unattended};
+use crate::program_images::accept_program_pngs;
 use crate::state_paths::StatePaths;
 
 mod unused_builds;
@@ -85,6 +86,7 @@ impl BuildFolder {
 /// Serves until it has been idle for `idle_exit`; refused where another
 /// daemon of this build already serves.
 pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaemonError> {
+    accept_program_pngs();
     let folder = BuildFolder::of(executable)?;
     raise_open_file_limit();
     let runtime = tokio::runtime::Builder::new_multi_thread()

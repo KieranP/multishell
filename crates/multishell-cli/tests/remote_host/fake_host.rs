@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use multishell_daemon::{
     BuildShelf, Client, HostStatus, LaunchCommand, RemoteHost, SessionLaunch, SessionUpdate,
-    TerminalSize,
+    TerminalRules, TerminalSize,
 };
 use multishell_test_support::scratch::write_script;
 use tempfile::TempDir;
@@ -146,6 +146,7 @@ pub fn launch(home: &Path, script: &str) -> SessionLaunch {
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

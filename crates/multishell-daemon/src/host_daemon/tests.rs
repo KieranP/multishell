@@ -4,7 +4,7 @@ use tokio::time::timeout;
 use super::*;
 use crate::SessionUpdate;
 use crate::client::Client;
-use crate::protocol::{LaunchCommand, SessionLaunch, TerminalSize};
+use crate::protocol::{LaunchCommand, SessionLaunch, TerminalRules, TerminalSize};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const LONG_IDLE: Duration = Duration::from_secs(600);
@@ -32,6 +32,7 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

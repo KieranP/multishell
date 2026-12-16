@@ -141,6 +141,8 @@ pub(crate) struct TerminalPane {
     keyboard: KeyboardState,
     find: PaneFind,
     blink: CursorBlink,
+    /// Until an animation on screen shows its next frame.
+    image_timer: Option<Task<()>>,
     /// Repaints at each change of a blinking cursor while the pane has the keyboard.
     blink_timer: Option<Task<()>>,
     is_starting: bool,
@@ -235,6 +237,7 @@ impl TerminalPane {
             keyboard: KeyboardState::default(),
             find: PaneFind::default(),
             blink: CursorBlink::new(Instant::now()),
+            image_timer: None,
             blink_timer: None,
             is_starting: false,
             summary: SessionSummary::default(),
@@ -291,6 +294,7 @@ impl TerminalPane {
             log_error("applying the terminal settings", &error);
         }
         self.settings = settings;
+        self.send_rules(cx);
         self.keyboard.keybinds = ActiveKeybinds::default();
         if self.keyboard.has_keyboard() {
             self.follow_pointer_hiding(cx);
@@ -352,6 +356,17 @@ impl TerminalPane {
                 pane.schedule_blink(cx);
             });
         }));
+    }
+
+    /// Called as the pane is drawn, so a hidden one plays nothing.
+    fn play_images(&mut self, cx: &mut Context<Self>) {
+        let next = self.screen.as_mut().and_then(Screen::advance_animations);
+        self.image_timer = next.map(|delay| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _pane_gone = this.update(cx, |_, cx| cx.notify());
+            })
+        });
     }
 
     /// What the shell last said of its title, directory and state.
@@ -419,6 +434,13 @@ impl TerminalPane {
         }
     }
 
+    fn send_rules(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            let sent = client.set_rules(session, self.settings.told_to_programs());
+            log_failure("telling a terminal its settings", sent, cx);
+        }
+    }
+
     pub(super) fn id(&self) -> Uuid {
         self.id
     }
@@ -438,6 +460,7 @@ impl TerminalPane {
             environment: session_environment(&self.home.environment, &self.settings),
             agent: self.agent.clone(),
             colors: Some(self.colors.told_to_programs()),
+            rules: self.settings.told_to_programs(),
         };
         cx.spawn(async move |this, cx| {
             let Some(mut client) = connecting.await else {
@@ -470,6 +493,7 @@ impl TerminalPane {
                 pane.session = Some(session);
                 pane.opened_at = Some(cx.background_executor().now());
                 pane.send_colors(cx);
+                pane.send_rules(cx);
                 if pane.is_seen {
                     pane.send_seen(cx);
                 }
@@ -493,6 +517,7 @@ impl TerminalPane {
                 let has_pane = this.update(cx, |pane, cx| {
                     pane.client = Some(client.clone());
                     pane.send_colors(cx);
+                    pane.send_rules(cx);
                     if pane.is_seen {
                         pane.send_seen(cx);
                     }

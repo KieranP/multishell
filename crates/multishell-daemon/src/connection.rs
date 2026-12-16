@@ -202,6 +202,9 @@ async fn answer(
         RequestBody::SetColors { session, colors } => sessions
             .send(session, SessionCommand::SetColors(colors))
             .map(|()| ReplyBody::Done),
+        RequestBody::SetRules { session, rules } => sessions
+            .send(session, SessionCommand::SetRules(rules))
+            .map(|()| ReplyBody::Done),
         RequestBody::ClearState { session } => sessions
             .send(session, SessionCommand::ClearState)
             .map(|()| ReplyBody::Done),
@@ -405,6 +408,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::protocol::TerminalRules;
 
     #[tokio::test]
     async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
@@ -529,6 +533,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = stalled.open_session(launch).await.unwrap();
         let never_read = stalled.attach(session).await.unwrap();
@@ -577,6 +582,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = closing.open_session(launch).await.unwrap();
         let _closers = closing.attach(session).await.unwrap();
@@ -648,6 +654,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = looking.open_session(launch).await.unwrap();
         let mut lookers = looking.attach(session).await.unwrap();

@@ -1,5 +1,7 @@
 mod clicks_in_text;
 mod drawn_cells;
+#[cfg(target_os = "macos")]
+mod drawn_pixels;
 mod dropped_files;
 mod find;
 mod helper_input;
@@ -13,6 +15,7 @@ mod program_clipboard;
 mod program_keys;
 
 use std::borrow::Cow;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
@@ -101,6 +104,33 @@ impl PlatformTextSystem for TwoFamilies {
     }
 }
 
+fn set_up_app(state_folder: &Path, ghostty_config: &str, font: (Option<&str>, f64), cx: &mut App) {
+    let config_folder = state_folder.join(".config/ghostty");
+    std::fs::create_dir_all(&config_folder).unwrap();
+    std::fs::write(config_folder.join("config"), ghostty_config).unwrap();
+    let state_file = StateFile::new(state_folder.join("state.json"));
+    let (mut store, _) = WorkspaceStore::restored_from(state_file);
+    store.set_terminal_font(font.0, font.1);
+    crate::workspace_state::set_store_for_test(store, cx);
+    crate::terminal::init_for_test(state_folder, cx);
+    cx.set_global(Appearance {
+        theme: default_theme(),
+        metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+        ui_font_family: NARROW_FAMILY.into(),
+    });
+}
+
+fn pane_of_its_own(window: &mut Window, cx: &mut Context<TerminalPane>) -> TerminalPane {
+    TerminalPane::new(
+        Uuid::new_v4(),
+        ShellHome::default(),
+        RunFirst::default(),
+        None,
+        window,
+        cx,
+    )
+}
+
 struct DrawnPane {
     cx: TestAppContext,
     window: WindowHandle<TerminalPane>,
@@ -119,33 +149,10 @@ impl DrawnPane {
         font: (Option<&str>, f64),
     ) -> DrawnPane {
         let state_folder = tempfile::tempdir().unwrap();
-        let config_folder = state_folder.path().join(".config/ghostty");
-        std::fs::create_dir_all(&config_folder).unwrap();
-        std::fs::write(config_folder.join("config"), ghostty_config).unwrap();
-        let state_file = StateFile::new(state_folder.path().join("state.json"));
-        let (mut store, _) = WorkspaceStore::restored_from(state_file);
-        store.set_terminal_font(font.0, font.1);
         let mut cx =
             TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system);
-        cx.update(|cx| {
-            crate::workspace_state::set_store_for_test(store, cx);
-            crate::terminal::init_for_test(state_folder.path(), cx);
-            cx.set_global(Appearance {
-                theme: default_theme(),
-                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
-                ui_font_family: NARROW_FAMILY.into(),
-            });
-        });
-        let window = cx.add_window(|window, cx| {
-            TerminalPane::new(
-                Uuid::new_v4(),
-                ShellHome::default(),
-                RunFirst::default(),
-                None,
-                window,
-                cx,
-            )
-        });
+        cx.update(|cx| set_up_app(state_folder.path(), ghostty_config, font, cx));
+        let window = cx.add_window(pane_of_its_own);
         cx.run_until_parked();
         DrawnPane {
             cx,
@@ -298,6 +305,31 @@ fn an_unsafe_paste_reaches_the_shell_only_once_return_answers_its_question() {
 
     let echoed = session.echoed_through("wanted");
     assert!(!echoed.contains("refused"), "{echoed}");
+}
+
+const CAN_YOU_SHOW_IMAGES: &str = "\x1b_Gi=31,a=q,f=24,s=1,v=1;AAAA\x1b\\";
+/// The daemon's answer as the pty echoes it on its way to `cat`.
+const YES: &str = "^[_Gi=31;OK";
+
+#[test]
+fn turning_images_off_in_the_ghostty_file_reaches_the_daemon_of_an_open_pane() {
+    let mut drawn = DrawnPane::new("", (None, 13.0));
+    let session = DaemonSession::opened_in(&mut drawn);
+    session.type_text(&format!("{CAN_YOU_SHOW_IMAGES}\n"));
+    session.echoed_through(YES);
+
+    drawn.cx.update(|cx| {
+        cx.global_mut::<LoadedSettings>()
+            .settings
+            .image_storage_limit = 0;
+    });
+    drawn.cx.run_until_parked();
+    session.type_text(&format!("\n{CAN_YOU_SHOW_IMAGES}\nasked\n"));
+    session.echoed_times(2, "asked");
+    session.type_text("answered\n");
+
+    let echoed = session.echoed_times(2, "answered");
+    assert_eq!(echoed.matches(YES).count(), 1, "{echoed:?}");
 }
 
 const LINK_LINE: &str = "see https://example.com now";

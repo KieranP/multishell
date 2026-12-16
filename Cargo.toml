@@ -13,7 +13,7 @@ base64 = "0.23"
 jiff = "0.2"
 libc = "0.2.191"
 # Main at this rev builds Ghostty's vt-1.0.2 (573c4a21) from source with Zig 0.17.
-libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c" }
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c", features = ["png"] }
 # std's setsid is unstable: process-wrap gives a program a session of its own,
 # pty-process gives a session's program its pty as controlling terminal.
 process-wrap = { version = "11.1", default-features = false, features = ["process-session", "std", "tokio1"] }

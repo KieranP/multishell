@@ -35,8 +35,8 @@ machines, reached over ssh through a daemon, with the whole app working on them
 As of 2026-12-16, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**: images in a pane, the Ghostty settings not acted on yet, and
-  secure keyboard entry.
+- **3. Terminals**: images named by a file or shared memory, images kept across
+  a reattach, the Ghostty settings not acted on yet, and secure keyboard entry.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h), started on
   2026-12-16.
 - **14. Services**: reads, row marks and Create Pull Request are in. The pull

@@ -26,8 +26,8 @@ use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::protocol::{
     ClipboardRequest, Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody,
     RequestFailure, RequestId, RequestMessage, SessionColors, SessionExit, SessionId,
-    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
-    read_frame, write_frame,
+    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalRules,
+    TerminalSize, WindowAsk, read_frame, write_frame,
 };
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{ServiceReadFailure, ServiceWebPage};
@@ -569,6 +569,16 @@ impl Client {
         colors: SessionColors,
     ) -> impl Future<Output = Result<(), ClientError>> + use<> {
         let reply = self.request(RequestBody::SetColors { session, colors });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// The user's Ghostty settings were read again.
+    pub fn set_rules(
+        &self,
+        session: SessionId,
+        rules: TerminalRules,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::SetRules { session, rules });
         async move { reply.await.map(|_| ()) }
     }
 

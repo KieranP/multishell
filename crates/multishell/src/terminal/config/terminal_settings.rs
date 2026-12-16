@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::key::OptionAsAlt;
+use multishell_daemon::{DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules};
 
 use super::allow_list;
 use super::bold_color::BoldColor;
@@ -83,7 +84,6 @@ pub(crate) struct TerminalSettings {
 
 const DEFAULT_ABNORMAL_EXIT_RUNTIME: Duration = Duration::from_millis(250);
 const DEFAULT_SCROLLBACK_BYTES: usize = 50_000_000;
-const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
 
 impl Default for TerminalSettings {
     /// Ghostty's defaults, except where this app picks its own: a blinking
@@ -162,6 +162,13 @@ impl TerminalSettings {
             result.apply(&setting.key, &setting.value);
         }
         result
+    }
+
+    /// What the daemon's terminal, which answers programs, is to go by.
+    pub(crate) fn told_to_programs(&self) -> TerminalRules {
+        TerminalRules {
+            image_storage_limit: self.image_storage_limit,
+        }
     }
 
     /// An empty value puts the key back to its default, as in Ghostty.

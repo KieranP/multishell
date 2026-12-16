@@ -28,6 +28,7 @@ impl Screen {
             render,
             row_iterator,
             cell_iterator,
+            image_reader,
             frame,
             colors: theme,
             settings,
@@ -71,6 +72,7 @@ impl Screen {
             }
             let _clean_already = snapshot.clean();
         }
+        image_reader.update(terminal, &snapshot, &mut frame.images);
         frame.cursor = snapshot.cursor().ok().and_then(|cursor| {
             let place = cursor.viewport?;
             if !cursor.visible && !*is_at_password_prompt {
@@ -118,7 +120,7 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
         grapheme.clear();
         let _blank = cell.graphemes_utf8(&mut grapheme);
         let start = row.text.len() as u32;
-        if !style.invisible {
+        if !style.invisible && !grapheme.starts_with(IMAGE_PLACEHOLDER) {
             row.text.push_str(&grapheme);
         }
         let end = row.text.len() as u32;
@@ -178,6 +180,10 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
     }
     row
 }
+
+/// The Kitty graphics protocol's, which says which piece of an image goes in
+/// its cell and is drawn as nothing itself.
+const IMAGE_PLACEHOLDER: char = '\u{10EEEE}';
 
 /// A character that draws a picture, whose colours `minimum-contrast` leaves
 /// alone, as in Ghostty: a Powerline arrow has to match the bar it ends.
