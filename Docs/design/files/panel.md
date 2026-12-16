@@ -95,8 +95,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   folder must be git's top for it. The Rust app reads an opened one again when
   the worktree's status moves, so an edit inside a nested clone, which moves
   no status of the worktree's, shows at the next move.
-- **A file a sparse checkout leaves off disk lists greyed and does not open**
-  (not yet in the Rust app, whose daemon does not read git's `S` tag).
+- **A file a sparse checkout leaves off disk lists greyed and does not open.**
 - **The pages are glyphs on the panel's header, which reaches the window's
   top**, as Orca draws them, so the worktree's header ends at the panel's edge
   and at the narrowest loses its names before its actions menu.

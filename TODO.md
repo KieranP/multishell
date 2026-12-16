@@ -895,7 +895,9 @@ capture.sh does.
         failing at its start, and the switcher behind another app.
   - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
         lights.
-  - [ ] What is left of panes and the switcher.
+  - [x] What is left of the switcher, and the Mac's editing keys in text fields.
+  - [ ] What is left of panes: characters an input method commits in two halves,
+        its window at the composed text, and mouse buttons past forward.
   - [ ] The stage pane, the header, the board and notifications.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.

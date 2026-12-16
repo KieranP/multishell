@@ -1,0 +1,249 @@
+use gpui::{EntityInputHandler, point, size};
+use multishell_core::model::settings::ShortcutCommand;
+
+use super::window_keybinds::Keyed;
+use super::*;
+use crate::metrics::STATE_DOT_DIAMETER;
+use crate::quick_switcher::SwitcherScope;
+
+const SCROLL_BAR: &str = "quick-switcher-scroll-bar";
+
+impl Keyed {
+    fn over_the_switcher(scope: SwitcherScope) -> Keyed {
+        let mut keyed = Keyed::over_named_tabs(&["One", "Two"]);
+        keyed.show_scope(scope);
+        keyed
+    }
+
+    fn show_scope(&mut self, scope: SwitcherScope) {
+        self.window
+            .update(&mut self.cx, |workspace, window, cx| {
+                workspace.show_quick_switcher(Some(scope), window, cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn scope(&mut self) -> SwitcherScope {
+        let scope = self.window.read_with(&self.cx, |workspace, cx| {
+            workspace.quick_switcher().unwrap().read(cx).scope()
+        });
+        scope.unwrap()
+    }
+
+    fn selected_row(&mut self) -> Option<SwitcherTarget> {
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| {
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                switcher.update(cx, |switcher, cx| switcher.results(cx).selection)
+            })
+            .unwrap()
+    }
+
+    fn compose(&mut self, text: &str) {
+        self.in_switcher_field(|field, window, cx| {
+            field.replace_and_mark_text_in_range(None, text, None, window, cx);
+        });
+    }
+
+    fn in_switcher_field(
+        &mut self,
+        act: impl FnOnce(
+            &mut crate::components::text_field::TextField,
+            &mut Window,
+            &mut Context<crate::components::text_field::TextField>,
+        ),
+    ) {
+        self.window
+            .update(&mut self.cx, |workspace, window, cx| {
+                let field = workspace
+                    .quick_switcher()
+                    .unwrap()
+                    .read(cx)
+                    .field_for_test();
+                field.update(cx, |field, cx| act(field, window, cx));
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn scroll_the_list(&mut self, distance: f32) {
+        let position = self.center("switcher-list");
+        self.cx.simulate_event(gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-distance))),
+            ..Default::default()
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn is_thumb_drawn(&mut self) -> bool {
+        let Some(edge) = self.cx.debug_bounds(SCROLL_BAR) else {
+            return false;
+        };
+        self.cx.update(|window, _| {
+            let edge = edge.scale(window.scale_factor());
+            window.painted_quads().iter().any(|quad| {
+                edge.contains(&quad.bounds.center()) && quad.bounds.size.width < edge.size.width
+            })
+        })
+    }
+
+    fn height_of(&mut self, selector: &str) -> gpui::Pixels {
+        self.bounds(selector).size.height
+    }
+}
+
+#[test]
+fn a_list_too_long_for_the_panel_draws_a_scroll_bar_as_it_scrolls_and_a_short_one_none() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::Commands);
+    keyed.scroll_the_list(60.0);
+    assert!(keyed.is_thumb_drawn());
+
+    keyed.show_scope(SwitcherScope::Tabs);
+    keyed.scroll_the_list(60.0);
+    assert!(!keyed.is_thumb_drawn());
+}
+
+#[test]
+fn a_short_window_shrinks_the_list_alone() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::Commands);
+    keyed.cx.simulate_resize(size(px(900.0), px(900.0)));
+    let (field, list, footer) = (
+        keyed.height_of("switcher-field"),
+        keyed.height_of("switcher-list"),
+        keyed.height_of("switcher-hints"),
+    );
+
+    keyed.cx.simulate_resize(size(px(900.0), px(420.0)));
+    keyed.cx.run_until_parked();
+
+    assert!(keyed.height_of("switcher-list") < list);
+    assert_eq!(keyed.height_of("switcher-field"), field);
+    assert_eq!(keyed.height_of("switcher-hints"), footer);
+    let window_bottom = px(420.0);
+    assert!(keyed.bounds("switcher-hints").bottom() <= window_bottom);
+}
+
+#[test]
+fn a_title_cut_for_room_leaves_the_rows_end_its_inset() {
+    for (scope, end) in [
+        (SwitcherScope::Commands, "switcher-row-end"),
+        (SwitcherScope::Worktrees, "switcher-row-spacer"),
+    ] {
+        let mut keyed = Keyed::over(|store| {
+            let name = "a name far too long for a panel this narrow to show whole";
+            store.set_custom_name(Path::new(FEATURE), Some(name));
+        });
+        keyed.show_scope(scope);
+        keyed.cx.simulate_resize(size(px(200.0), px(700.0)));
+        keyed.cx.run_until_parked();
+
+        let mut ends = 0;
+        for row in 0..12 {
+            let Some(drawn) = keyed.cx.debug_bounds(format!("{end} {row}").leak()) else {
+                continue;
+            };
+            let row = keyed.bounds(&format!("switcher-row {row}"));
+            let inset_less_pixel_rounding = px(7.0);
+            assert!(
+                drawn.right() <= row.right() - inset_less_pixel_rounding,
+                "{drawn:?} in {row:?}"
+            );
+            ends += 1;
+        }
+        assert!(ends > 0);
+    }
+}
+
+#[test]
+fn a_worktrees_dot_is_the_size_the_theme_gives_every_state_dot() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::Worktrees);
+    let side = STATE_DOT_DIAMETER * default_theme().state_dot_scale();
+    assert!(side > STATE_DOT_DIAMETER);
+    let row = keyed.bounds("switcher-row 0");
+
+    let is_drawn = keyed.cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let row = row.scale(scale);
+        window.painted_quads().iter().any(|quad| {
+            let width = quad.bounds.size.width - px(side).scale(scale);
+            let is_side = width < px(0.5).scale(scale) && width > px(-0.5).scale(scale);
+            is_side && row.contains(&quad.bounds.center())
+        })
+    });
+
+    assert!(is_drawn);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn control_n_and_control_p_step_the_selection_as_the_arrows_do() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::Commands);
+    let first = keyed.selected_row();
+
+    keyed.cx.simulate_keystrokes("ctrl-n");
+    let second = keyed.selected_row();
+    assert_ne!(second, first);
+    keyed.cx.simulate_keystrokes("down");
+    assert_ne!(keyed.selected_row(), second);
+
+    keyed.cx.simulate_keystrokes("ctrl-p ctrl-p");
+    assert_eq!(keyed.selected_row(), first);
+}
+
+#[test]
+fn each_way_to_delete_backward_in_the_empty_field_goes_back_to_all() {
+    let keys: &[&str] = match cfg!(target_os = "macos") {
+        true => &["backspace", "ctrl-h", "alt-backspace", "cmd-backspace"],
+        false => &["backspace", "ctrl-backspace"],
+    };
+    for key in keys {
+        let mut keyed = Keyed::over_the_switcher(SwitcherScope::Commands);
+        keyed.cx.simulate_input("a");
+        keyed.cx.simulate_keystrokes(key);
+        assert_eq!(keyed.switcher_text().as_deref(), Some(""), "{key}");
+        assert_eq!(keyed.scope(), SwitcherScope::Commands, "{key}");
+
+        keyed.cx.simulate_keystrokes(key);
+        assert_eq!(keyed.scope(), SwitcherScope::All, "{key}");
+    }
+}
+
+#[test]
+fn text_still_being_composed_filters_nothing_until_it_is_kept() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::Commands);
+
+    keyed.compose("ta");
+    assert_eq!(keyed.switcher_text().as_deref(), Some(""));
+    keyed.in_switcher_field(|field, window, cx| field.unmark_text(window, cx));
+    assert_eq!(keyed.switcher_text().as_deref(), Some("ta"));
+
+    keyed.compose("b");
+    assert_eq!(keyed.switcher_text().as_deref(), Some("ta"));
+    keyed.in_switcher_field(|field, window, cx| {
+        field.replace_text_in_range(None, "b", window, cx);
+    });
+    assert_eq!(keyed.switcher_text().as_deref(), Some("tab"));
+}
+
+#[test]
+fn a_prompt_typed_into_all_still_turns_it_to_commands_and_leaves_the_field() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::All);
+
+    keyed.cx.simulate_input(">new");
+
+    assert_eq!(keyed.scope(), SwitcherScope::Commands);
+    assert_eq!(keyed.switcher_text().as_deref(), Some("new"));
+}
+
+#[test]
+fn typing_in_the_switcher_is_not_undone() {
+    let mut keyed = Keyed::over_the_switcher(SwitcherScope::All);
+    keyed.cx.simulate_input("one");
+
+    keyed.cx.simulate_keystrokes("secondary-z");
+    keyed.run(ShortcutCommand::Undo);
+
+    assert_eq!(keyed.switcher_text().as_deref(), Some("one"));
+}

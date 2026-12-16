@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, Role,
-    ScrollHandle, SharedString, Subscription, Task, Window, actions, div, point, prelude::*, px,
-    svg,
+    App, Axis, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton,
+    Role, ScrollHandle, SharedString, Subscription, Task, Window, actions, div, point, prelude::*,
+    px, svg,
 };
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -17,10 +17,10 @@ use tokio::sync::oneshot;
 use super::files::SwitcherFiles;
 use super::gathering::AppRows;
 use super::layout::{
-    EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, LIST_PADDING, PANEL_BOTTOM_GAP, PANEL_CORNER_RADIUS,
-    PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET, SCOPE_BAR_PADDING, SCOPE_GAP, SCOPE_PADDING,
-    SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN, field_height, field_text_size, list_height,
-    top_inset,
+    EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, LIST_PADDING, PANEL_BORDER_WIDTH, PANEL_BOTTOM_GAP,
+    PANEL_CORNER_RADIUS, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET, SCOPE_BAR_PADDING,
+    SCOPE_GAP, SCOPE_PADDING, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN, field_height,
+    field_text_size, list_height, top_inset,
 };
 use super::query::SwitcherQuery;
 use super::results::{EmptyReason, ScrollTarget, SwitcherResults, SwitcherState};
@@ -32,10 +32,11 @@ use crate::agents::{ELAPSED_TICK, redraw_every};
 use crate::app::{Shortcut, log_error};
 use crate::appearance::Appearance;
 use crate::components::screen_reader::{ScreenReaderText, announcement, heading_text, read_text};
+use crate::components::scroll_bar::scroll_bar;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files_panel::{PanelPage, client_of, listing_key};
 use crate::icons::Icon;
-use crate::menus::ListedMenuItem;
+use crate::menus::{ListedMenuItem, choosable_items};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING,
 };
@@ -63,19 +64,33 @@ pub(crate) const KEY_CONTEXT: &str = "QuickSwitcher";
 /// The field's own keys the switcher takes over: Tab steps the scope.
 pub(crate) const FIELD_KEY_CONTEXT: &str = "QuickSwitcher > TextField";
 
+/// Every key the field deletes backward with.
+#[cfg(target_os = "macos")]
+const DELETE_BACKWARD_KEYS: &[&str] = &["backspace", "ctrl-h", "alt-backspace", "cmd-backspace"];
+#[cfg(not(target_os = "macos"))]
+const DELETE_BACKWARD_KEYS: &[&str] = &["backspace", "ctrl-backspace"];
+
 pub(crate) fn shortcuts() -> Vec<Shortcut> {
-    vec![
+    let mut shortcuts: Vec<Shortcut> = vec![
         ("down", Box::new(SelectNextRow)),
         ("up", Box::new(SelectPreviousRow)),
-    ]
+    ];
+    if cfg!(target_os = "macos") {
+        shortcuts.push(("ctrl-n", Box::new(SelectNextRow)));
+        shortcuts.push(("ctrl-p", Box::new(SelectPreviousRow)));
+    }
+    shortcuts
 }
 
 pub(crate) fn field_shortcuts() -> Vec<Shortcut> {
-    vec![
+    let mut shortcuts: Vec<Shortcut> = vec![
         ("tab", Box::new(NextScope)),
         ("shift-tab", Box::new(PreviousScope)),
-        ("backspace", Box::new(DeleteBackwardOrLeaveScope)),
-    ]
+    ];
+    for key in DELETE_BACKWARD_KEYS {
+        shortcuts.push((key, Box::new(DeleteBackwardOrLeaveScope)));
+    }
+    shortcuts
 }
 
 /// What the workspace does as the switcher asks.
@@ -127,16 +142,26 @@ impl QuickSwitcher {
     ) -> QuickSwitcher {
         let theme = cx.global::<Appearance>().theme;
         let field = cx.new(|cx| {
-            TextField::new(field_colors(theme), window, cx).with_placeholder(scope.prompt().into())
+            TextField::new(field_colors(theme), window, cx)
+                .with_placeholder(scope.prompt().into())
+                .without_undo()
         });
         let events = cx.subscribe(&field, |switcher, _, event, cx| match event {
-            TextFieldEvent::Changed(text) => switcher.apply_text(text, cx),
+            TextFieldEvent::Changed(_) => {}
             TextFieldEvent::Commit(_) => {
                 if let Some(target) = switcher.results(cx).selection {
                     cx.emit(QuickSwitcherEvent::Chose(target));
                 }
             }
             TextFieldEvent::Cancel => cx.emit(QuickSwitcherEvent::Closed),
+        });
+        // Kept text that is the composed text unchanged sends no `Changed`.
+        let typing = cx.observe(&field, |switcher, field, cx| {
+            let field = field.read(cx);
+            if !field.is_composing() && field.text() != switcher.state.text {
+                let text = field.text().to_owned();
+                switcher.apply_text(&text, cx);
+            }
         });
         let blur = cx.on_blur(
             &field.focus_handle(cx),
@@ -149,10 +174,7 @@ impl QuickSwitcher {
             field,
             panes,
             worktree_tabs: HashMap::new(),
-            commands: commands
-                .into_iter()
-                .filter(|item| item.can_act && item.is_for_switcher())
-                .collect(),
+            commands: choosable_items(commands),
             files: None,
             file_waiters: Vec::new(),
             drawn: None,
@@ -160,7 +182,7 @@ impl QuickSwitcher {
             scroll: ScrollHandle::new(),
             _reading: None,
             _ticking: redraw_every(ELAPSED_TICK, cx),
-            _subscriptions: vec![events, blur, activation],
+            _subscriptions: vec![events, typing, blur, activation],
         }
     }
 
@@ -182,6 +204,11 @@ impl QuickSwitcher {
 
     pub(crate) fn text(&self) -> &str {
         &self.state.text
+    }
+
+    #[cfg(test)]
+    pub(crate) fn field_for_test(&self) -> Entity<TextField> {
+        self.field.clone()
     }
 
     pub(crate) fn set_worktree_tabs(&mut self, tabs: HashMap<WorktreeId, WorktreeTabs>) {
@@ -255,7 +282,7 @@ impl QuickSwitcher {
         let listed = sections(self.state.scope, query, &rows);
         let is_reading = self.state.lists_files(query.is_empty())
             && self.files.as_ref().is_some_and(|files| {
-                files.is_reading()
+                files.is_first_read()
                     && workspace.selected_worktree_id.as_ref() == Some(files.worktree())
             });
         let reason = match (is_reading, query.is_empty()) {
@@ -266,26 +293,42 @@ impl QuickSwitcher {
         self.state.results(listed, reason)
     }
 
-    /// Once the Files scope or text in All lists them, once an opening: a read
-    /// that failed would fail again on every key.
+    /// Once the Files scope or text in All lists them, once an opening and again
+    /// as Show Hidden Files turns: a read that failed would fail on every key.
     fn read_files_if_listed(&mut self, query: &SwitcherQuery, cx: &mut Context<QuickSwitcher>) {
         if !self.state.lists_files(query.is_empty()) {
             return;
         }
-        let Some(selected) = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone())
-        else {
+        let Some(workspace) = saved_workspace(cx) else {
             return;
         };
-        if self.files.as_ref().map(SwitcherFiles::worktree) != Some(&selected) {
-            self.read_files(selected, cx);
+        let lists_ignored = workspace.shows_ignored_files;
+        let Some(selected) = workspace.selected_worktree_id.clone() else {
+            return;
+        };
+        if !self
+            .files
+            .as_ref()
+            .is_some_and(|files| files.answers(&selected, lists_ignored))
+        {
+            self.read_files(selected, lists_ignored, cx);
         }
         if let Some(files) = &mut self.files {
             files.search(query);
         }
     }
 
-    fn read_files(&mut self, worktree: WorktreeId, cx: &mut Context<QuickSwitcher>) {
-        let mut files = SwitcherFiles::reading(worktree.clone());
+    fn read_files(
+        &mut self,
+        worktree: WorktreeId,
+        lists_ignored: bool,
+        cx: &mut Context<QuickSwitcher>,
+    ) {
+        let held = self.files.take();
+        let mut files = match held.filter(|files| *files.worktree() == worktree) {
+            Some(files) => files.reading_again(lists_ignored),
+            None => SwitcherFiles::reading(worktree.clone(), lists_ignored),
+        };
         let order = listing_key(&worktree, PanelPage::Files, cx).map(|key| key.order);
         let (Some(order), Some(client)) = (order, client_of(&worktree, cx)) else {
             files.land(None);
@@ -445,6 +488,8 @@ impl Render for QuickSwitcher {
             .max(0.0);
 
         let field = div()
+            .debug_selector(|| "switcher-field".to_owned())
+            .flex_none()
             .mx(px(WELL_MARGIN))
             .mt(px(WELL_MARGIN))
             .h(px(field_height(metrics)))
@@ -494,6 +539,7 @@ impl Render for QuickSwitcher {
                 .on_click(cx.listener(move |switcher, _, _, cx| switcher.set_scope(candidate, cx)))
         });
         let scope_bar = div()
+            .flex_none()
             .flex()
             .flex_row()
             .gap(px(SCOPE_GAP))
@@ -504,11 +550,13 @@ impl Render for QuickSwitcher {
 
         let hairline = || {
             div()
+                .flex_none()
                 .h(px(HAIRLINE_THICKNESS))
                 .bg(color(InterfaceColorKey::Border))
         };
         let list = match results.empty_reason {
             Some(reason) => read_text("switcher-empty", empty_text(reason, &self.state.text))
+                .flex_none()
                 .p(px(EMPTY_TEXT_PADDING))
                 .text_size(px(metrics.secondary()))
                 .text_color(color(InterfaceColorKey::TextTertiary))
@@ -516,7 +564,7 @@ impl Render for QuickSwitcher {
             None => {
                 let look = RowLook {
                     is_selected: false,
-                    width: panel_width - 2.0 * LIST_PADDING,
+                    width: panel_width - 2.0 * (PANEL_BORDER_WIDTH + LIST_PADDING),
                     now: Instant::now(),
                     theme,
                     metrics,
@@ -566,16 +614,31 @@ impl Render for QuickSwitcher {
                         row_index += 1;
                     }
                 }
-                div()
+                let rows = div()
                     .id("switcher-list")
-                    .h(px(list_height(metrics, results.sections.len(), row_count)))
+                    .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .p(px(LIST_PADDING))
                     .flex()
                     .flex_col()
                     .gap(px(SIDEBAR_ROW_SPACING))
-                    .children(children)
+                    .children(children);
+                let bar = scroll_bar(
+                    "quick-switcher-scroll-bar",
+                    Axis::Vertical,
+                    self.scroll.clone(),
+                    color(InterfaceColorKey::TextTertiary),
+                    window,
+                    cx,
+                );
+                div()
+                    .debug_selector(|| "switcher-list".to_owned())
+                    .relative()
+                    .min_h_0()
+                    .h(px(list_height(metrics, results.sections.len(), row_count)))
+                    .child(rows)
+                    .child(bar)
                     .into_any_element()
             }
         };
@@ -588,6 +651,8 @@ impl Render for QuickSwitcher {
         let close_hint = t!("switcher-hint-close");
         let footer = div()
             .id("switcher-hints")
+            .debug_selector(|| "switcher-hints".to_owned())
+            .flex_none()
             .reads_as(format!("{}, {close_hint}", hints.join(", ")))
             .h(px(metrics.pane_row_height()))
             .px(px(SIDE_INSET))
@@ -612,7 +677,7 @@ impl Render for QuickSwitcher {
             .overflow_hidden()
             .rounded(px(PANEL_CORNER_RADIUS))
             .bg(color(InterfaceColorKey::Background))
-            .border_1()
+            .border(px(PANEL_BORDER_WIDTH))
             .border_color(color(InterfaceColorKey::Border))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(field)

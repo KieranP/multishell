@@ -20,7 +20,7 @@ use crate::workspace::Workspace;
 pub(crate) use command::{MenuCommand, keys_in_parentheses, shortcuts_in_force};
 pub(crate) use facts::{FindState, MenuFacts, TabInView};
 pub(crate) use performing::{menu_items_now, perform, show_tab_at};
-pub(crate) use table::{ListedMenuItem, listed_items, menu_item_at};
+pub(crate) use table::{ListedMenuItem, choosable_items, listed_items, menu_item_at};
 use table::{MenuEntry, MenuTable, menu_bar};
 
 /// What a menu item or its keys run, wherever the keyboard is.

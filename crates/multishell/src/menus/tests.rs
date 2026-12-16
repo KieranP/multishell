@@ -784,6 +784,27 @@ fn the_switcher_lists_no_command_whose_menu_item_is_greyed() {
 }
 
 #[test]
+fn the_switcher_lists_one_of_two_items_whose_titles_differ_by_an_ellipsis_alone() {
+    let item = |title: &str, can_act| ListedMenuItem {
+        path: path(&["Terminal", "Actions", title]),
+        command: MenuCommand::Settings,
+        shortcut: None,
+        can_act,
+        is_checked: false,
+        is_in_app_menu: false,
+    };
+
+    let listed = choosable_items(vec![
+        item("Build…", true),
+        item("Build", true),
+        item("Test", false),
+        item("Test…", true),
+    ]);
+
+    assert_eq!(paths(&listed), ["Terminal > Actions > Build…"]);
+}
+
+#[test]
 fn about_tells_the_version_in_the_window_in_front() {
     let mut opened = opened(open_terminal);
     opened.cx.dispatch_action(RunMenuCommand {

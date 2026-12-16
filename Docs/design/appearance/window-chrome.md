@@ -172,8 +172,8 @@ pointer. Newest at the bottom.
   a choice there the app cannot carry out (lower, shade, window menu) does
   nothing, and a desktop that does not offer the key maximizes. The Settings
   window, neither resized nor minimised, stays as it is.
-- **The Files panel's lists, search results, file tabs and All changes draw a
-  scroll bar of our own**, GPUI having none. It lies over the rows and takes no
+- **The Files panel's lists, search results, file tabs, All changes and the
+  quick switcher draw a scroll bar of our own**, GPUI having none. It lies over the rows and takes no
   width, shows for a second after a scroll, and stays up where the desktop is
   set to always show them. Beside the thumb a click goes to the row under it.
 - **A list that measures rows as it draws them counts the rest as one row tall**,

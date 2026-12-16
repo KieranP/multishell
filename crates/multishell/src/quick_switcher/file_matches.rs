@@ -32,12 +32,16 @@ pub(crate) struct ListedFiles {
 }
 
 impl ListedFiles {
-    /// A submodule's files are its own repository's, and an ignored folder
-    /// is one entry, so neither is a file to open.
+    /// Less what is no file to open: a submodule, an ignored folder listed as
+    /// one entry, and a file a sparse checkout leaves off disk.
     pub(crate) fn new(listing: &FileListing) -> ListedFiles {
         let submodules: HashSet<&str> = listing.submodules.iter().map(String::as_str).collect();
+        let off_disk: HashSet<&str> = listing.not_checked_out.iter().map(String::as_str).collect();
         let is_file = |path: &&String| {
-            !path.ends_with('/') && !submodules.contains(path.as_str()) && is_openable(path)
+            !path.ends_with('/')
+                && !submodules.contains(path.as_str())
+                && !off_disk.contains(path.as_str())
+                && is_openable(path)
         };
         let searched_path = |is_ignored| {
             move |path: &String| SearchedPath {
@@ -213,6 +217,15 @@ mod tests {
     fn a_path_that_is_not_utf8_is_never_listed() {
         let listed = listing(&["src/bad\u{FFFD}.rs", "src/good.rs"]);
         assert_eq!(matching(&listed, "src"), ["src/good.rs"]);
+    }
+
+    #[test]
+    fn a_file_a_sparse_checkout_left_off_disk_is_never_listed() {
+        let listed = FileListing {
+            not_checked_out: vec!["src/far.rs".to_owned()],
+            ..listing(&["src/far.rs", "src/near.rs"])
+        };
+        assert_eq!(matching(&listed, "src"), ["src/near.rs"]);
     }
 
     #[test]

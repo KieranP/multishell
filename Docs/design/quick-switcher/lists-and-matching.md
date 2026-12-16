@@ -39,9 +39,15 @@ The code is `crates/multishell/src/quick_switcher/`. Newest at the bottom, above
   repository's read is not worth paying for Commands or an empty box. It is read
   once an opening: one that failed, a broken index or a folder git refuses,
   would otherwise run again on every key, and nothing re-reads it on a checkout
-  while the box is up.
+  while the box is up. Show Hidden Files turned while it is up reads them again,
+  what was listed staying until the new read lands.
+- **A file a sparse checkout leaves off disk is not listed**, as it would not
+  open.
 - **Empty, Files lists what changed, a hundred at most**, from that same read's
   changes, kept in one pass as a search keeps them.
+- **Two menu items whose titles differ by an ellipsis alone list once**, two
+  actions named so, say: a path chooses the first of them, so a second row would
+  run the wrong one.
 - **Commands are the menu bar's enabled items, read from the menus as the box
   opens**, so the list never drifts from them, with their keys as the menu draws
   them. Left out: the switcher's own two, Cut, Copy, Paste and Select All, the
@@ -75,6 +81,9 @@ The code is `crates/multishell/src/quick_switcher/`. Newest at the bottom, above
 
 Raised by reviews and settled; a review need not raise these again.
 
+- **A failed read listing nothing that changed.** Swift fell back to its status's
+  paths. The Rust status holds counts alone, its changes being part of the read
+  that failed, and what breaks the one, a bad index, breaks the other.
 - **Places rebuilt and ranked on each render.** A few hundred rows, each title
   folded once, take well under a millisecond; only the file search, over up to
   200,000 paths, is kept between renders.

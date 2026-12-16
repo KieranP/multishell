@@ -283,6 +283,21 @@ fn a_modified_file_past_the_tracked_cap_still_lists() {
 }
 
 #[test]
+fn a_file_a_sparse_checkout_left_off_disk_lists_but_does_not_open() {
+    let listing = FileListing {
+        tracked: strings(&["far.txt", "near.txt"]),
+        not_checked_out: strings(&["far.txt"]),
+        ..FileListing::default()
+    };
+    for filter in ["", "txt"] {
+        let mut panel = Panel::new(listing.clone(), FilesPage::Files);
+        panel.filter = filter.to_owned();
+        let openable: Vec<bool> = panel.rows().iter().map(|it| it.is_openable).collect();
+        assert_eq!(openable, [false, true], "{filter}");
+    }
+}
+
+#[test]
 fn a_path_that_is_not_utf8_lists_but_does_not_open() {
     let listing = FileListing {
         tracked: strings(&["caf\u{FFFD}.txt", "plain.txt"]),
