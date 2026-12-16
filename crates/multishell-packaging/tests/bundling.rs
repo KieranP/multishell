@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -170,7 +171,7 @@ fn a_template_is_filled_verbatim_and_refused_while_a_placeholder_is_left() {
 }
 
 #[test]
-fn installing_replaces_the_bundle_whole_and_touches_nothing_beside_it() {
+fn installing_replaces_the_folder_whole_and_touches_nothing_beside_it() {
     let root = scratch_dir("bundle");
     let built = root.path().join("built/Multishell.app");
     let applications = root.path().join("Applications");
@@ -185,7 +186,7 @@ fn installing_replaces_the_bundle_whole_and_touches_nothing_beside_it() {
     }
     let install = |from: &Path, into: &Path| {
         let (from, into) = (from.display().to_string(), into.display().to_string());
-        library("install_bundle \"$@\"", &[&from, &into])
+        library("install_folder \"$@\"", &[&from, &into])
     };
     let names = |folder: &Path| {
         let mut names: Vec<String> = fs::read_dir(folder)
@@ -249,7 +250,7 @@ fn clean_removes_the_build_output_of_the_makefiles_own_tree_from_any_folder() {
 }
 
 #[test]
-fn install_goes_where_it_is_told_and_to_applications_untold() {
+fn install_goes_where_it_is_told_and_to_the_systems_own_place_untold() {
     let printed = |arguments: &[&str]| {
         let output = Command::new("make")
             .arg("--dry-run")
@@ -257,14 +258,57 @@ fn install_goes_where_it_is_told_and_to_applications_untold() {
             .arg(repository())
             .args(arguments)
             .env_remove("INSTALL_DIR")
+            .env_remove("PREFIX")
+            .env("HOME", "/home/someone")
             .output()
             .unwrap();
         said(&output)
     };
 
-    assert!(printed(&["install"]).contains("make-app.sh\" release \"/Applications\""));
-    let told = printed(&["install", "INSTALL_DIR=/tmp/my apps"]);
-    assert!(told.contains("make-app.sh\" release \"/tmp/my apps\""));
+    for (arguments, destination) in [
+        (&["SYSTEM=Darwin"][..], "/Applications"),
+        (
+            &["SYSTEM=Darwin", "INSTALL_DIR=/tmp/my apps"],
+            "/tmp/my apps",
+        ),
+        (&["SYSTEM=Linux"], "/home/someone/.local"),
+        (&["SYSTEM=Linux", "PREFIX=/tmp/my prefix"], "/tmp/my prefix"),
+    ] {
+        let install = printed(&[&["install"], arguments].concat());
+        let expected = format!("make-app.sh\" release \"{destination}\"");
+        assert!(install.contains(&expected), "{install}");
+    }
     let identity = printed(&["signing-identity"]);
     assert!(identity.contains("Scripts/make-signing-identity.sh"));
+}
+
+#[test]
+fn two_builds_of_one_tree_run_one_after_the_other() {
+    let root = scratch_dir("bundle");
+    let script = root.path().join("build.sh");
+    let log = root.path().join("log");
+    fs::write(
+        &script,
+        "#!/bin/bash\nset -euo pipefail\nsource \"$1\"\n\
+         rerun_holding_lock \"$2/bundle/.lock\" SCRATCH_BUILD_LOCKED \"$0\" \"$@\"\n\
+         echo start >> \"$2/log\"\nsleep 0.3\necho end >> \"$2/log\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let build = || {
+        Command::new("bash")
+            .arg(&script)
+            .arg(repository().join("Scripts/build-lib.sh"))
+            .arg(root.path())
+            .env_remove("SCRATCH_BUILD_LOCKED")
+            .spawn()
+            .unwrap()
+    };
+
+    let mut builds = [build(), build()];
+
+    for build in &mut builds {
+        assert!(build.wait().unwrap().success());
+    }
+    assert_eq!(fs::read_to_string(log).unwrap(), "start\nend\nstart\nend\n");
 }

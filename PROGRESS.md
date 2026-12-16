@@ -1536,6 +1536,15 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
+
+- make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given
+- The install adds a menu entry, the icon and a link to the helper in bin
+- Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
+
+</details>
+
+<details>
 <summary>74c581f3 The helper's review commands (13e)</summary>
 
 - multishell review list, add, send and clear act on a worktree's review comments, the one their pane is in unless another is named
