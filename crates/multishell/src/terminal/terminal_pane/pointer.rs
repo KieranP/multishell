@@ -4,15 +4,16 @@
 use std::time::Duration;
 
 use gpui::{
-    App, ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Task, Window,
+    App, ClipboardItem, Context, CursorHideMode, CursorStyle, EntityId, Global, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollEvent, Task, Window,
 };
 use libghostty_vt::mouse::{Action, Button};
 
-use super::TerminalPane;
 use super::keyboard::InputSource;
+use super::{KEY_CONTEXT, TerminalPane};
 use crate::platform::selection_clipboard;
-use crate::terminal::config::MiddleClickAction;
+use crate::terminal::config::{KeybindAction, MiddleClickAction, RightClickAction};
 use crate::terminal::input::ghostty_mods;
 use crate::terminal::link_clicks::{ClickedPane, follow_click};
 use crate::terminal::links::{LinkTarget, PaneLink};
@@ -20,7 +21,8 @@ use crate::terminal::pointer_routing::{
     MouseCapture, WheelRoute, asks_for_link, first_held, program_button, released_unheard,
     wheel_arrow, wheel_route,
 };
-use crate::terminal::screen::{PasteOrigin, PointerReport};
+use crate::terminal::pointer_style::{selects_rectangle, style_for_keys, style_for_shape};
+use crate::terminal::screen::{GridPoint, PasteOrigin, PointerReport};
 use crate::terminal::wheel_scroll::{
     WheelDelta, WheelRule, WheelScroll, sideways_wheel_button, viewport_scroll, wheel_button,
 };
@@ -37,6 +39,8 @@ pub(super) struct PointerState {
     /// Where the pointer last was, in the window.
     position: Option<Point<Pixels>>,
     is_selecting: bool,
+    /// The keys held at the drag's last move make it a block of columns.
+    is_rectangle: bool,
     /// The column and row the left button went down on, while it is held: a
     /// link is clicked only where it was pressed.
     pressed_cell: Option<(u16, u16)>,
@@ -45,6 +49,9 @@ pub(super) struct PointerState {
     is_press_kept_from_program: bool,
     /// The link last painted as hovered.
     shown_link: Option<PaneLink>,
+    /// The pointer last drawn for the program, kept over a shape with no cursor.
+    program_style: Option<CursorStyle>,
+    shown_style: Option<CursorStyle>,
     rows: WheelScroll,
     columns: WheelScroll,
     autoscroll: Option<Task<()>>,
@@ -58,6 +65,20 @@ impl PointerState {
     #[cfg(test)]
     pub(super) fn shown_link_for_test(&self) -> Option<&PaneLink> {
         self.shown_link.as_ref()
+    }
+}
+
+/// The pane whose setting the app's pointer follows. The pane losing the
+/// keyboard may hear of it after the one getting it.
+struct PointerHidingPane(Option<EntityId>);
+
+impl Global for PointerHidingPane {}
+
+pub(super) fn give_up_pointer_hiding(pane: EntityId, cx: &mut App) {
+    let holder = cx.try_global::<PointerHidingPane>().and_then(|it| it.0);
+    if holder == Some(pane) {
+        cx.set_global(PointerHidingPane(None));
+        cx.set_cursor_hide_mode(CursorHideMode::default());
     }
 }
 
@@ -120,7 +141,8 @@ impl TerminalPane {
                 }
             }
             MouseButton::Middle => self.paste_on_middle_click(cx),
-            MouseButton::Right | MouseButton::Navigate(_) => {}
+            MouseButton::Right => self.act_on_right_click(point, cx),
+            MouseButton::Navigate(_) => {}
         }
         cx.notify();
     }
@@ -139,8 +161,103 @@ impl TerminalPane {
         let _nothing_to_paste = self.paste_copied(text, origin, cx);
     }
 
+    fn act_on_right_click(&mut self, point: GridPoint, cx: &mut Context<Self>) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let has_selection = screen.selected_text().is_some();
+        match self.settings.right_click_action {
+            RightClickAction::ContextMenu => {
+                if !screen.is_selected(point) {
+                    screen.select_word_at(point);
+                    self.copy_on_select(cx);
+                }
+            }
+            RightClickAction::Copy => self.copy_and_clear_selection(cx),
+            RightClickAction::CopyOrPaste if has_selection => self.copy_and_clear_selection(cx),
+            RightClickAction::Paste | RightClickAction::CopyOrPaste => {
+                screen.clear_selection();
+                self.run_keybind(KeybindAction::PasteFromClipboard, InputSource::User, cx);
+            }
+            RightClickAction::Ignore => {}
+        }
+    }
+
+    fn copy_and_clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.run_keybind(KeybindAction::CopyToClipboard, InputSource::User, cx);
+        if let Some(screen) = &mut self.screen {
+            screen.clear_selection();
+        }
+    }
+
+    /// Ghostty's `focus-follows-mouse`, which moves the keyboard between
+    /// panes and never out of a field being typed in.
+    fn take_keyboard_under_mouse(
+        &self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.focus_follows_mouse
+            || event.pressed_button.is_some()
+            || !window.is_window_active()
+            || self.focus_handle.is_focused(window)
+        {
+            return;
+        }
+        let is_held_by_pane = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains(KEY_CONTEXT));
+        if is_held_by_pane || window.focused(cx).is_none() {
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
+    /// GPUI hides the pointer at every key typed, which over a pane is
+    /// Ghostty's `mouse-hide-while-typing` to say.
+    pub(super) fn follow_pointer_hiding(&self, cx: &mut Context<Self>) {
+        let pane = cx.entity_id();
+        if !self.keyboard.has_keyboard() {
+            return give_up_pointer_hiding(pane, cx);
+        }
+        cx.set_global(PointerHidingPane(Some(pane)));
+        cx.set_cursor_hide_mode(match self.settings.mouse_hide_while_typing {
+            true => CursorHideMode::OnTyping,
+            false => CursorHideMode::Never,
+        });
+    }
+
+    /// The pointer to draw while `held` is down, with no link under it.
+    fn pointer_style(&self, held: Modifiers) -> CursorStyle {
+        let program_tracks_mouse = self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.program_tracks_mouse());
+        style_for_keys(held, program_tracks_mouse)
+            .or(self.pointer.program_style)
+            .unwrap_or(CursorStyle::IBeam)
+    }
+
+    pub(super) fn pointer_to_show(&mut self, held: Modifiers) -> CursorStyle {
+        let program_style = self
+            .screen
+            .as_ref()
+            .and_then(|screen| style_for_shape(screen.pointer_shape()));
+        self.pointer.program_style = program_style.or(self.pointer.program_style);
+        let style = self.pointer_style(held);
+        self.pointer.shown_style = Some(style);
+        style
+    }
+
     /// A move over the pane with no button of its held.
-    pub(super) fn hover(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hover(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.take_keyboard_under_mouse(event, window, cx);
         self.take_unheard_releases(event, cx);
         if !self.pointer.is_holding_a_button() {
             self.pointer_moved(event, cx);
@@ -192,8 +309,9 @@ impl TerminalPane {
         let Some(point) = self.grid_point(event.position) else {
             return;
         };
+        self.pointer.is_rectangle = selects_rectangle(event.modifiers);
         if let Some(screen) = &mut self.screen {
-            screen.selection_drag(point);
+            screen.selection_drag(point, self.pointer.is_rectangle);
         }
         self.follow_autoscroll(cx);
         cx.notify();
@@ -284,7 +402,9 @@ impl TerminalPane {
         held: Modifiers,
         cx: &mut Context<Self>,
     ) {
-        if self.link_under(position, held, cx) != self.pointer.shown_link {
+        if self.link_under(position, held, cx) != self.pointer.shown_link
+            || Some(self.pointer_style(held)) != self.pointer.shown_style
+        {
             cx.notify();
         }
     }
@@ -354,7 +474,7 @@ impl TerminalPane {
         if let Some(screen) = &mut self.screen
             && screen.is_selection_autoscrolling()
         {
-            screen.selection_autoscroll_step(point);
+            screen.selection_autoscroll_step(point, self.pointer.is_rectangle);
             cx.notify();
         }
     }

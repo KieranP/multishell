@@ -1,0 +1,261 @@
+use gpui::{Capslock, KeyDownEvent, KeyUpEvent, Keystroke, ModifiersChangedEvent};
+
+use super::*;
+
+const REPORT_ALL_KEYS: &str = "\x1b[>31u";
+const REPORT_FOCUS: &str = "\x1b[?1004h";
+
+struct ListeningProgram {
+    pane: PointedPane,
+    session: DaemonSession,
+}
+
+impl ListeningProgram {
+    fn printing(output: &str) -> ListeningProgram {
+        let mut pane = PointedPane::printing("");
+        let session = DaemonSession::opened_in(&mut pane.pane);
+        pane.focus();
+        pane.print(output);
+        ListeningProgram { pane, session }
+    }
+
+    fn key_down(&mut self, key: &'static str, is_held: bool) {
+        self.pane.visual.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+    }
+
+    fn key_up(&mut self, key: &'static str) {
+        self.pane.visual.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+        });
+    }
+
+    fn hold(&mut self, modifiers: Modifiers) {
+        self.pane.visual.simulate_modifiers_change(modifiers);
+    }
+
+    fn heard(&mut self) -> String {
+        self.pane
+            .pane
+            .window
+            .update(&mut self.pane.pane.cx, |pane, _, _| {
+                pane.send(b"the end".to_vec());
+            })
+            .unwrap();
+        let echoed = self.session.echoed_through("the end");
+        let typed = echoed.replace("\r\n", "").replace("^[", "ESC");
+        without_drawing(&typed)
+    }
+}
+
+fn without_drawing(output: &str) -> String {
+    let mut pieces = output.split('\u{1b}');
+    let first = pieces.next().unwrap_or_default().to_owned();
+    pieces.fold(first, |typed, piece| {
+        let end = piece
+            .char_indices()
+            .skip(1)
+            .find(|(_, character)| ('@'..='~').contains(character))
+            .map_or(piece.len(), |(index, _)| index + 1);
+        typed + &piece[end..]
+    })
+}
+
+#[test]
+fn a_program_that_asks_for_key_releases_hears_each_once() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.pane.visual.simulate_keystrokes("a");
+    program.key_up("a");
+    program.key_up("a");
+
+    let heard = program.heard();
+    assert!(heard.contains("ESC[97;;97uESC[97;1:3u"), "{heard}");
+    assert_eq!(heard.matches(":3u").count(), 1, "{heard}");
+}
+
+#[test]
+fn a_held_arrow_is_heard_as_a_repeat() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.key_down("up", false);
+    program.key_down("up", true);
+    program.key_up("up");
+
+    let heard = program.heard();
+    assert!(heard.contains("ESC[1;1:1AESC[1;1:2AESC[1;1:3A"), "{heard}");
+}
+
+#[test]
+fn a_release_is_heard_even_when_shift_went_up_first() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.pane.visual.simulate_keystrokes("!");
+    program.key_up("1");
+
+    let heard = program.heard();
+    assert_eq!(heard.matches(":3u").count(), 1, "{heard}");
+}
+
+#[test]
+fn a_program_that_did_not_ask_hears_no_release_or_lone_modifier() {
+    let mut program = ListeningProgram::printing("");
+
+    program.hold(Modifiers::shift());
+    program.pane.visual.simulate_keystrokes("shift-a");
+    program.key_up("shift-a");
+    program.hold(Modifiers::none());
+
+    let heard = program.heard();
+    assert!(heard.contains("Athe end"), "{heard}");
+    assert!(!heard.contains("ESC"), "{heard}");
+}
+
+#[test]
+fn a_lone_modifier_is_heard_going_down_and_up() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.hold(Modifiers::shift());
+    program.hold(Modifiers::none());
+
+    let heard = program.heard();
+    assert!(heard.contains("ESC[57441;2uESC[57441;1:3u"), "{heard}");
+}
+
+#[test]
+fn caps_lock_is_heard_turning_on_and_off_and_marks_the_keys_between() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+    let caps_lock = |on| ModifiersChangedEvent {
+        modifiers: Modifiers::none(),
+        capslock: Capslock { on },
+    };
+
+    program.pane.visual.simulate_event(caps_lock(true));
+    program.key_down("up", false);
+    program.key_up("up");
+    program.pane.visual.simulate_event(caps_lock(false));
+
+    let heard = program.heard();
+    let expected = "ESC[57358;65uESC[1;65:1AESC[1;65:3AESC[57358;1:3u";
+    assert!(heard.contains(expected), "{heard}");
+}
+
+#[test]
+fn a_key_pressed_with_command_is_released_as_command_goes_up() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.hold(Modifiers::command());
+    program.key_down("cmd-y", false);
+    program.hold(Modifiers::none());
+
+    let heard = program.heard();
+    let released = heard.find("ESC[121;1:3u");
+    let command_up = heard.find("ESC[57444;1:3u");
+    assert!(released.is_some() && released < command_up, "{heard}");
+}
+
+#[test]
+fn a_key_a_keybind_took_is_not_heard_going_up() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+    program
+        .pane
+        .pane
+        .window
+        .update(&mut program.pane.pane.cx, |pane, _, _| {
+            pane.settings.keybinds.apply("f5=ignore").unwrap();
+        })
+        .unwrap();
+
+    program.key_down("f5", false);
+    program.key_up("f5");
+
+    let heard = program.heard();
+    assert!(!heard.contains("ESC"), "{heard}");
+}
+
+#[test]
+fn keys_still_down_are_let_go_as_the_pane_loses_the_keyboard() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.hold(Modifiers::control());
+    program.key_down("ctrl-up", false);
+    program.pane.visual.deactivate_window();
+
+    let heard = program.heard();
+    assert!(heard.contains("ESC[1;5:3AESC[57442;1:3u"), "{heard}");
+}
+
+#[test]
+fn letting_a_key_go_keeps_the_selection() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+    program.key_down("up", false);
+    program.pane.print("some text");
+    program.pane.pane.press(KeybindAction::SelectAll);
+
+    program.key_up("up");
+    program.hold(Modifiers::shift());
+
+    let selected = program
+        .pane
+        .pane
+        .window
+        .update(&mut program.pane.pane.cx, |pane, _, _| {
+            pane.screen.as_ref().unwrap().selected_text()
+        })
+        .unwrap();
+    assert_eq!(selected.as_deref(), Some("some text"));
+}
+
+#[test]
+fn a_program_that_asks_hears_the_pane_lose_the_keyboard_and_get_it_back() {
+    let mut program = ListeningProgram::printing(REPORT_FOCUS);
+
+    program.pane.visual.deactivate_window();
+    program.pane.focus();
+
+    let heard = program.heard();
+    assert!(heard.contains("ESC[IESC[OESC[Ithe end"), "{heard}");
+}
+
+#[test]
+fn a_program_that_did_not_ask_hears_nothing_of_the_keyboard() {
+    let mut program = ListeningProgram::printing("");
+
+    program.pane.visual.deactivate_window();
+    program.pane.focus();
+
+    let heard = program.heard();
+    assert!(!heard.contains("ESC"), "{heard}");
+}
+
+#[test]
+fn a_program_asking_again_without_turning_focus_reports_off_is_told_once() {
+    let mut program = ListeningProgram::printing(REPORT_FOCUS);
+
+    program.pane.print(REPORT_FOCUS);
+
+    let heard = program.heard();
+    assert_eq!(heard.matches("ESC[I").count(), 1, "{heard}");
+}
+
+#[test]
+fn a_key_from_the_helper_goes_up_again_with_its_modifiers_around_it() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+    let key = multishell_daemon::control::ControlKey::parse("ctrl-up").unwrap();
+
+    program
+        .pane
+        .pane
+        .window
+        .update(&mut program.pane.pane.cx, |pane, _, cx| {
+            pane.press_from_helper(&[key], cx)
+        })
+        .unwrap();
+
+    let heard = program.heard();
+    let expected = "ESC[57442;5uESC[1;5:1AESC[1;5:3AESC[57442;1:3u";
+    assert!(heard.contains(expected), "{heard}");
+}

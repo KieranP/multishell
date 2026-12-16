@@ -87,17 +87,29 @@ it reads. Newest at the bottom.
   The event's timestamp is the identity, events comparing no other way. A key
   libghostty binds goes to the pane first, which is why the menus' keys are
   unbound.
-- **The app has no context menu over a pane**; a right click goes to the
-  program. Right and middle clicks take the keyboard as a left one does, or a
-  paste landed in one pane and the typing stayed in another.
+- **The app has no context menu over a pane.** A right click goes to a program
+  that holds the mouse. Elsewhere Ghostty's `right-click-action` decides, and
+  its default, the context menu, only selects the word under it. Right and
+  middle clicks take the keyboard as a left one does, or a paste landed in one
+  pane and the typing stayed in another.
+- **`focus-follows-mouse` moves the keyboard between panes only**, so a pointer
+  crossing a pane never ends a rename or a find being typed.
+- **The pointer is the one the program names** (OSC 22). Shift shows a text
+  pointer and the rectangle keys a crosshair, over any program, as those are
+  what a drag would do. A shape GPUI has no cursor for, such as `wait`, leaves
+  the one before it.
 - **A click on a pane in a window not in front takes the keyboard too.** AppKit
   spends that click on bringing the window forward and never delivers it, so a
   split's other pane kept the keyboard.
-- **A command key's release is caught on its way through the app**, AppKit
-  delivering it to no view.
-- **One monitor for the app catches both**, and Cmd's changes over a pane
-  without the keyboard (terminals/links.md). A monitor per pane ran every click
-  past every pane's hit test.
+- **A key pressed with Cmd is reported released as Cmd goes up**, AppKit handing
+  its own release to no view. Catching it takes an event monitor, which no crate
+  wraps safely. Cost: a program hears that release late when Cmd is held on.
+- **Keys still down as a pane loses the keyboard are released then**, before the
+  focus report, as their releases go to whatever has it next.
+- **Costs of hearing keys through GPUI.** The second of two like modifiers, both
+  Shifts say, is not heard while the first is down. On Linux a lone modifier is
+  always the left one. A symbol typed with Shift is named by itself, `!` and not
+  Shift with `1`, under the Kitty protocol's report of all keys.
 - **A program asking whether the terminal is light or dark is told the theme's
   answer**, not the system's, and one that asked to hear of it (mode 2031) is
   told as the theme turns. One asking for the colours themselves gets those its
@@ -118,7 +130,8 @@ it reads. Newest at the bottom.
   is one switch for the whole Mac, so every enable is balanced and it is let go
   while another app is in front.
 - **The right-hand Option key is told apart**, so `macos-option-as-alt = left`
-  leaves the right one typing accents.
+  leaves the right one typing accents. One already down as the pane takes the
+  keyboard counts as the left.
 - **An astral character an input method commits in two UTF-16 halves is joined
   before it is sent**, as Ghostty's app does. The lead half commits as empty
   text, and that empty commit let the key type its own character ahead of the

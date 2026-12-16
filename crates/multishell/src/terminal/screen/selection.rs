@@ -74,7 +74,7 @@ impl Screen {
         self.is_frame_stale = true;
     }
 
-    pub(crate) fn selection_drag(&mut self, point: GridPoint) {
+    pub(crate) fn selection_drag(&mut self, point: GridPoint, is_rectangle: bool) {
         let geometry = self.geometry();
         let Ok(grid_ref) = self.terminal.grid_ref(point.viewport()) else {
             return;
@@ -82,12 +82,13 @@ impl Screen {
         let Ok(mut drag) = DragEvent::new() else {
             return;
         };
-        let configured = drag.set_position(point.x, point.y).and_then(|drag| {
-            match &self.settings.selection_word_chars {
+        let configured = drag
+            .set_position(point.x, point.y)
+            .and_then(|drag| drag.set_rectangle(is_rectangle))
+            .and_then(|drag| match &self.settings.selection_word_chars {
                 Some(chars) => drag.set_word_boundary_codepoints(chars),
                 None => Ok(drag),
-            }
-        });
+            });
         if configured.is_err() {
             return;
         }
@@ -109,17 +110,18 @@ impl Screen {
     }
 
     /// The viewport moves a row toward the drag and the selection follows it.
-    pub(crate) fn selection_autoscroll_step(&mut self, point: GridPoint) {
+    pub(crate) fn selection_autoscroll_step(&mut self, point: GridPoint, is_rectangle: bool) {
         let geometry = self.geometry();
         let Ok(mut tick) = AutoscrollTickEvent::new() else {
             return;
         };
-        let configured = tick.set_position(point.x, point.y).and_then(|tick| {
-            match &self.settings.selection_word_chars {
+        let configured = tick
+            .set_position(point.x, point.y)
+            .and_then(|tick| tick.set_rectangle(is_rectangle))
+            .and_then(|tick| match &self.settings.selection_word_chars {
                 Some(chars) => tick.set_word_boundary_codepoints(chars),
                 None => Ok(tick),
-            }
-        });
+            });
         if configured.is_err() {
             return;
         }
@@ -144,6 +146,28 @@ impl Screen {
         let grid_ref = self.terminal.grid_ref(point.viewport()).ok();
         if let Ok(mut release) = ReleaseEvent::new() {
             let _gesture_ends_anyway = release.apply(&mut self.gesture, &self.terminal, grid_ref);
+        }
+    }
+
+    pub(crate) fn is_selected(&self, point: GridPoint) -> bool {
+        match self.terminal.selection() {
+            Ok(Some(selection)) => selection.contains(point.viewport()).unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn select_word_at(&mut self, point: GridPoint) {
+        let Ok(grid_ref) = self.terminal.grid_ref(point.viewport()) else {
+            return;
+        };
+        let word = self.terminal.select_word(grid_ref);
+        let word = match &self.settings.selection_word_chars {
+            Some(chars) => word.with_boundary_codepoints(chars),
+            None => word,
+        };
+        if let Ok(Some(selection)) = word.finish() {
+            let _unchanged_on_error = self.terminal.set_selection(Some(selection));
+            self.is_frame_stale = true;
         }
     }
 
@@ -197,7 +221,7 @@ mod tests {
         let mut screen = screen_of(20, 3, &TerminalSettings::default());
         screen.write(b"hello world");
         screen.selection_press(at(0, 0, 0.1));
-        screen.selection_drag(at(4, 0, 0.9));
+        screen.selection_drag(at(4, 0, 0.9), false);
         screen.selection_release(at(4, 0, 0.9));
         assert_eq!(screen.selected_text().as_deref(), Some("hello"));
         assert!(screen.frame().rows[0].cells[2].background.is_some());
@@ -224,10 +248,10 @@ mod tests {
             y: -20.0,
             ..at(2, 0, 0.5)
         };
-        screen.selection_drag(above);
+        screen.selection_drag(above, false);
         assert!(screen.is_selection_autoscrolling());
-        screen.selection_autoscroll_step(above);
-        screen.selection_autoscroll_step(above);
+        screen.selection_autoscroll_step(above, false);
+        screen.selection_autoscroll_step(above, false);
         assert_eq!(top_row_text(&mut screen), "line 6");
         assert_eq!(
             screen.selected_text().as_deref(),
@@ -240,12 +264,13 @@ mod tests {
         let mut screen = screen_of(20, 3, &TerminalSettings::default());
         numbered_lines(&mut screen, 10);
         screen.selection_press(at(2, 1, 0.5));
-        screen.selection_drag(GridPoint {
+        let below = GridPoint {
             y: 100.0,
             ..at(2, 2, 0.5)
-        });
+        };
+        screen.selection_drag(below, false);
         assert!(screen.is_selection_autoscrolling());
-        screen.selection_drag(at(3, 1, 0.5));
+        screen.selection_drag(at(3, 1, 0.5), false);
         assert!(!screen.is_selection_autoscrolling());
     }
 

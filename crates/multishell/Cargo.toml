@@ -41,10 +41,10 @@ uuid.workspace = true
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
 # Banners with a sound, which GPUI's play without, and their permission.
 mac-usernotifications = { version = "0.3", default-features = false }
-# The Dock icon's badge, Reduce Motion, number grouping and every copied image,
-# none of which GPUI reads.
+# The Dock icon's badge, Reduce Motion, number grouping, every copied image and
+# which Shift or Option key moved, none of which GPUI reads.
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSEvent", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSLocale", "NSString", "NSURL"] }
 
 # Without a display backend, gpui_platform_linux runs headless and opens no window.

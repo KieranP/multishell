@@ -190,12 +190,13 @@ capture.sh does.
   - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
         `DisableSecureEventInput`, so it waits for the owner to allow one
         `unsafe` file, or for a crate with a safe API.
-  - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
+  - [x] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
-  - [ ] Pointer shapes, hiding while typing, right-click actions, and
+  - [x] Pointer shapes, hiding while typing, right-click actions, and
         focus-follows-mouse.
-  - [ ] A click at the prompt moving the cursor there, Shift-click extending a
-        selection and Option-drag selecting a rectangle.
+  - [x] Option-drag selecting a rectangle.
+  - [ ] A click at the prompt moving the cursor there, and Shift-click extending
+        a selection.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.
 - [x] 3k. A pane's environment:

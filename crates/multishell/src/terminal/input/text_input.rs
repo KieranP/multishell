@@ -30,6 +30,8 @@ pub(crate) fn committed_key(let_through: Option<KeyInput>, text: &str) -> KeyInp
             modifiers: gpui::Modifiers::default(),
             text: Some(text.to_owned()),
             unshifted: None,
+            is_caps_locked: false,
+            is_right_option: false,
         },
     }
 }
