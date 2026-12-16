@@ -58,7 +58,6 @@ impl OpenPanes {
         Some(self.pane(id)?.read(cx).summary())
     }
 
-    /// Whether the pane's shell has started, which its first layout does.
     pub(crate) fn has_shell(&self, id: SessionId, cx: &App) -> bool {
         self.pane(id).is_some_and(|pane| pane.read(cx).has_shell())
     }
@@ -136,8 +135,8 @@ impl OpenPanes {
         (has_gone || !launches.is_empty()).then_some((saved, launches))
     }
 
-    /// Opens a pane for each launch, which starts its shell once drawn, and
-    /// drops each pane whose session the store no longer has.
+    /// Opens a pane for each launch, which starts its own shell, and drops
+    /// each pane whose session the store no longer has.
     pub(crate) fn reconcile(
         &mut self,
         saved: &HashSet<SessionId>,
@@ -178,6 +177,7 @@ impl OpenPanes {
             let own_window = window.window_handle();
             // `subscribe_in` would hold the window an alert has to open in.
             let events = cx.subscribe(&pane, move |panes, pane, event, cx| match event {
+                TerminalPaneEvent::Started => {}
                 TerminalPaneEvent::CouldNotStart(words) => {
                     panes.alert_not_started(words, cx);
                     change(cx, |store| store.close_session(id));

@@ -13,10 +13,9 @@ use multishell_daemon::control::{ControlRefusal, ControlReply, SplitPaneOrder, w
 use serde_json::json;
 use uuid::Uuid;
 
+use super::shell_start::OpenedPane;
 use super::tab_descriptions::show_tab;
-use super::{
-    alert_answer, json_reply, main_window, no_window, not_ready, requested_agent, shown_reply,
-};
+use super::{alert_answer, main_window, no_window, not_ready, requested_agent, shown_reply};
 use crate::agent_launch;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
@@ -88,16 +87,16 @@ fn splittable_tab(
 
 /// The new pane takes the focus only in the tab in view, so a user coming
 /// back to another keeps theirs.
-pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
+pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> Result<OpenedPane, ControlReply> {
     let Some(workspace) = saved_workspace(cx) else {
-        return no_window();
+        return Err(no_window());
     };
     let tab = match splittable_tab(order, workspace, |id| worktrees::stage_of(id, cx).is_some()) {
         Ok(tab) => tab,
-        Err(refusal) => return refused(refusal),
+        Err(refusal) => return Err(refused(refusal)),
     };
     if let Some(words) = worktrees::folder_refusal(&tab.worktree_id, cx) {
-        return refused(alert_answer(words));
+        return Err(refused(alert_answer(words)));
     }
     let agent = match requested_agent(
         order.command.is_some(),
@@ -107,16 +106,16 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         cx,
     ) {
         Ok(agent) => agent,
-        Err(refusal) => return refused(refusal),
+        Err(refusal) => return Err(refused(refusal)),
     };
     let Some(workspace) = saved_workspace(cx) else {
-        return no_window();
+        return Err(no_window());
     };
     let is_in_view = workspace.selected_worktree_id.as_ref() == Some(&tab.worktree_id)
         && workspace.active_tab(&tab.worktree_id).map(|it| it.id) == Some(tab.id);
     let target = calling_pane(order, workspace).unwrap_or(tab.focused_session_id);
     let Some(handle) = main_window(cx) else {
-        return no_window();
+        return Err(no_window());
     };
     let command = order.command.clone();
     let task = order.task.clone();
@@ -134,9 +133,12 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         }
     });
     match split {
-        Ok(Some(pane)) => json_reply(&json!({ "pane": wire_uuid::text(pane.uuid()) })),
-        Ok(None) => refused(ControlRefusal::NoTab { id: tab.id.uuid() }),
-        Err(_) => no_window(),
+        Ok(Some(pane)) => Ok(OpenedPane {
+            pane,
+            printed: json!({ "pane": wire_uuid::text(pane.uuid()) }),
+        }),
+        Ok(None) => Err(refused(ControlRefusal::NoTab { id: tab.id.uuid() })),
+        Err(_) => Err(no_window()),
     }
 }
 

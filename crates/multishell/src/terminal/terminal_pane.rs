@@ -16,12 +16,12 @@ mod tests;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
-    MouseButton, NavigationDirection, Pixels, Point, Render, Subscription, Task, WeakEntity,
-    Window, div, prelude::*,
+    MouseButton, NavigationDirection, Pixels, Point, Render, Size, Subscription, Task, WeakEntity,
+    Window, div, prelude::*, px,
 };
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -90,6 +90,7 @@ impl RunFirst {
 }
 
 pub(crate) enum TerminalPaneEvent {
+    Started,
     /// Its host could not start its program, in the host's words.
     CouldNotStart(AlertWords),
     /// The program ended, or a key was pressed over the notice of one that
@@ -147,6 +148,7 @@ pub(crate) struct TerminalPane {
     /// Repaints at each change of a blinking cursor while the pane has the keyboard.
     blink_timer: Option<Task<()>>,
     is_starting: bool,
+    _undrawn_start: Task<()>,
     summary: SessionSummary,
     /// Where the agent at the prompt says it runs, which its mentions are
     /// relative to.
@@ -155,6 +157,20 @@ pub(crate) struct TerminalPane {
     is_seen: bool,
     _subscriptions: [Subscription; 7],
 }
+
+/// Long enough for a pane in view to be laid out first.
+const UNDRAWN_START_DELAY: Duration = Duration::from_millis(100);
+/// The Swift app's panes took this size until they were shown.
+const UNDRAWN_BOUNDS: Bounds<Pixels> = Bounds {
+    origin: Point {
+        x: px(0.0),
+        y: px(0.0),
+    },
+    size: Size {
+        width: px(800.0),
+        height: px(600.0),
+    },
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct PaneLayout {
@@ -175,8 +191,8 @@ impl TerminalPane {
 }
 
 impl TerminalPane {
-    /// The session opens at the first layout, so the shell starts at the
-    /// pane's real size rather than redrawing its prompt on a resize.
+    /// The session opens at the first layout, so the shell starts at the pane's real
+    /// size rather than redrawing its prompt on a resize; one left undrawn at a set size.
     pub(crate) fn new(
         id: Uuid,
         home: ShellHome,
@@ -244,11 +260,27 @@ impl TerminalPane {
             image_timer: None,
             blink_timer: None,
             is_starting: false,
+            _undrawn_start: Self::start_once_left_undrawn(window, cx),
             summary: SessionSummary::default(),
             agent_directory: None,
             is_seen: false,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// A command opened out of sight runs at once, not when its pane is first looked at.
+    fn start_once_left_undrawn(window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |pane, cx| {
+            cx.background_executor().timer(UNDRAWN_START_DELAY).await;
+            let _pane_gone = pane.update_in(cx, |pane, window, cx| {
+                if pane.session.is_some() || pane.is_starting {
+                    return;
+                }
+                if let Some(grid) = pane_element::laid_out(pane, UNDRAWN_BOUNDS, window) {
+                    pane.start(grid.size, cx);
+                }
+            });
+        })
     }
 
     fn intercept_keys(window: &Window, cx: &mut Context<Self>) -> Subscription {
@@ -504,6 +536,7 @@ impl TerminalPane {
                 pane.client = Some(client.clone());
                 pane.session = Some(session);
                 pane.opened_at = Some(cx.background_executor().now());
+                cx.emit(TerminalPaneEvent::Started);
                 pane.send_colors(cx);
                 pane.send_rules(cx);
                 if pane.is_seen {

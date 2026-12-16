@@ -100,6 +100,9 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 - **Sessions warm up when visited**, a saved workspace implying dozens of shells
   at launch. A create is asked about separately from a select. Cost: four
   settings where there were two.
+- **A pane opened out of sight starts its shell at once**, at 800 by 600 points
+  until it is first shown, so a command given to a tab nobody is looking at
+  runs. `tabs open` and `panes split` answer once that shell is up.
 - **Notifications are for reports, not bells**, and nothing short: a listing is
   not news, a build is. A bell in a background tab is a dot.
 - **A terminal editor opens as a tab**, one run in the background failing

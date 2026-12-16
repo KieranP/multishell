@@ -896,6 +896,7 @@ capture.sh does.
         failing at its start, and the switcher behind another app.
   - [x] A board card's git counts, project name and border, and the play menu's
         place and its runs' words.
+  - [x] A pane opened out of sight starts its shell at once.
   - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
         lights.
   - [ ] What is left of panes and the switcher.

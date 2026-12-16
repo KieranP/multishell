@@ -67,9 +67,9 @@ as `PermissionRequest`, report their states the same way.
 
 ## Starting a tab
 
-The program starts at the pane's first layout, because it needs a size. A
-worktree's saved tabs start when it is first selected, or when something opens a
-tab in it. When an agent quits, the shell takes the pane.
+The program starts at the pane's first layout, because it needs a size, or at
+800 by 600 points where the pane is out of sight. A worktree's saved tabs start
+when it is first selected, or when something opens a tab in it. When an agent quits, the shell takes the pane.
 
 ![Starting a tab](diagrams/starting-a-tab.svg)
 

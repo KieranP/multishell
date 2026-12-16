@@ -62,9 +62,12 @@ mod project_requests;
 mod project_settings_requests;
 mod review_requests;
 mod service_requests;
+mod shell_start;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
+
+use shell_start::{OpenedPane, answer_once_shell_is_up};
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
@@ -108,7 +111,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             main_window_requests::set_panel_width(panel, width, cx)
         }
         ControlRequest::Screenshot { pane } => return screenshot(pane, ask, client, cx),
-        ControlRequest::NewTab { order } => new_tab(&order, cx),
+        ControlRequest::NewTab { order } => {
+            return answer_once_shell_is_up(new_tab(&order, cx), ask, client, cx);
+        }
         ControlRequest::SelectTab { id } => select_tab(id, cx),
         ControlRequest::ListTabs { worktree } => {
             tab_descriptions::list_tabs(worktree.as_deref(), cx)
@@ -207,7 +212,10 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             };
             action_requests::run_action(&worktree, &name, consent, cx)
         }
-        ControlRequest::SplitPane { order } => pane_requests::split_pane(&order, cx),
+        ControlRequest::SplitPane { order } => {
+            let split = pane_requests::split_pane(&order, cx);
+            return answer_once_shell_is_up(split, ask, client, cx);
+        }
         ControlRequest::SelectPane { id } => pane_requests::select_pane(id, cx),
         ControlRequest::ClosePane { id, force } => pane_requests::close_pane(id, force, cx),
         ControlRequest::CloseTab { id, force } => pane_requests::close_tab(id, force, cx),
@@ -499,10 +507,10 @@ fn requested_agent(
 }
 
 /// In its worktree's tabs, which need not be the ones shown.
-fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
+fn new_tab(order: &NewTabOrder, cx: &mut App) -> Result<OpenedPane, ControlReply> {
     let worktree = match ready_worktree(&order.worktree_id, cx) {
         Ok(worktree) => worktree,
-        Err(refusal) => return ControlReply::refused(refusal),
+        Err(refusal) => return Err(ControlReply::refused(refusal)),
     };
     let agent = match requested_agent(
         order.command.is_some(),
@@ -512,10 +520,10 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
         cx,
     ) {
         Ok(agent) => agent,
-        Err(refusal) => return ControlReply::refused(refusal),
+        Err(refusal) => return Err(ControlReply::refused(refusal)),
     };
     let Some(handle) = main_window(cx) else {
-        return no_window();
+        return Err(no_window());
     };
     let command = order.command.clone();
     let task = order.task.clone();
@@ -529,14 +537,17 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
         }
     });
     match opened {
-        Ok(Some(tab)) => json_reply(&json!({
-            "pane": wire_uuid::text(tab.focused_session_id.uuid()),
-            "tab": wire_uuid::text(tab.id.uuid()),
-        })),
-        Ok(None) => ControlReply::refused(ControlRefusal::NoWorktree {
-            id: order.worktree_id.clone(),
+        Ok(Some(tab)) => Ok(OpenedPane {
+            pane: tab.focused_session_id,
+            printed: json!({
+                "pane": wire_uuid::text(tab.focused_session_id.uuid()),
+                "tab": wire_uuid::text(tab.id.uuid()),
+            }),
         }),
-        Err(_) => no_window(),
+        Ok(None) => Err(ControlReply::refused(ControlRefusal::NoWorktree {
+            id: order.worktree_id.clone(),
+        })),
+        Err(_) => Err(no_window()),
     }
 }
 
@@ -1109,14 +1120,17 @@ mod tests {
             worktrees::lose_folder_for_test("/repos/feature", cx);
             [
                 ("worktrees select", select_worktree(&id, cx)),
-                ("tabs open", new_tab(&new_tab_there, cx)),
+                ("tabs open", new_tab(&new_tab_there, cx).unwrap_err()),
                 ("tabs select", select_tab(there, cx)),
                 (
                     "tabs move",
                     pane_requests::move_tab_to_worktree(here, &id, cx),
                 ),
                 ("panes select", pane_requests::select_pane(pane, cx)),
-                ("panes split", pane_requests::split_pane(&split_there, cx)),
+                (
+                    "panes split",
+                    pane_requests::split_pane(&split_there, cx).unwrap_err(),
+                ),
             ]
         });
         cx.run_until_parked();

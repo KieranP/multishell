@@ -16,6 +16,7 @@ use gpui::{
 use libghostty_vt::color::Rgb;
 use libghostty_vt::render::ImageLayer;
 use libghostty_vt::style::Underline;
+use multishell_daemon::TerminalSize;
 
 use self::grid_painter::GridPainter;
 use self::image_painter::paint_images;
@@ -138,6 +139,58 @@ fn show_link(
     }
 }
 
+pub(super) struct LaidOutGrid {
+    layout: PaneLayout,
+    pub(super) size: TerminalSize,
+    /// The font's own advance, in points.
+    advance: f32,
+}
+
+pub(super) fn laid_out(
+    pane: &TerminalPane,
+    bounds: Bounds<Pixels>,
+    window: &Window,
+) -> Option<LaidOutGrid> {
+    let font_size = px(pane.font_size());
+    let scale = window.scale_factor();
+    let text_system = window.text_system();
+    let font_id = text_system.resolve_font(&pane.font);
+    let advance = match text_system.em_advance(font_id, font_size) {
+        Ok(advance) => f32::from(advance),
+        Err(error) => {
+            log_error("measuring the terminal font", &error);
+            return None;
+        }
+    };
+    let ascent = f32::from(text_system.ascent(font_id, font_size));
+    let descent = f32::from(text_system.descent(font_id, font_size)).abs();
+    let face = FaceMetrics {
+        advance: advance * scale,
+        ascent: ascent * scale,
+        descent: descent * scale,
+    };
+    let cell = CellMetrics::new(face, scale);
+    let insets = GridInsets {
+        left: pane.settings.padding_x.start,
+        right: pane.settings.padding_x.end,
+        top: pane.settings.padding_y.start,
+        bottom: pane.settings.padding_y.end,
+    };
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let layout = PaneLayout {
+        bounds,
+        insets,
+        cell,
+        surface: surface_size(width, height, insets, cell),
+    };
+    Some(LaidOutGrid {
+        layout,
+        size: grid_size(width, height, insets, cell),
+        advance,
+    })
+}
+
 fn prepaint(
     pane: &Entity<TerminalPane>,
     bounds: Bounds<Pixels>,
@@ -145,27 +198,16 @@ fn prepaint(
     cx: &mut App,
 ) -> Option<PaintState> {
     pane.update(cx, |pane, cx| {
+        let LaidOutGrid {
+            layout,
+            size,
+            advance,
+        } = laid_out(pane, bounds, window)?;
+        let cell = layout.cell;
         let font_size = px(pane.font_size());
         let scale = window.scale_factor();
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&pane.font);
-        let advance = match text_system.em_advance(font_id, font_size) {
-            Ok(advance) => f32::from(advance),
-            Err(error) => {
-                log_error("measuring the terminal font", &error);
-                return None;
-            }
-        };
-        let ascent = f32::from(text_system.ascent(font_id, font_size));
-        let descent = f32::from(text_system.descent(font_id, font_size)).abs();
-        let cell = CellMetrics::new(
-            FaceMetrics {
-                advance: advance * scale,
-                ascent: ascent * scale,
-                descent: descent * scale,
-            },
-            scale,
-        );
         let x_height = f32::from(text_system.x_height(font_id, font_size));
         let lines = LineMetrics::new(
             font_lines(&pane.font.family, cx),
@@ -173,21 +215,7 @@ fn prepaint(
             x_height * scale,
             cell,
         );
-        let insets = GridInsets {
-            left: pane.settings.padding_x.start,
-            right: pane.settings.padding_x.end,
-            top: pane.settings.padding_y.start,
-            bottom: pane.settings.padding_y.end,
-        };
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height);
-        let layout = PaneLayout {
-            bounds,
-            insets,
-            cell,
-            surface: surface_size(width, height, insets, cell),
-        };
-        pane.fit(layout, grid_size(width, height, insets, cell), cx);
+        pane.fit(layout, size, cx);
         let sprites = pane.sprites_at(lines.sprites(cell));
         let is_focused = pane.is_focused(window);
         let is_lit = pane.blink.is_lit(Instant::now());

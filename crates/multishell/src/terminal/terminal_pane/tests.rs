@@ -14,6 +14,7 @@ mod pasted_images;
 mod program_clipboard;
 mod program_keys;
 mod secure_entry;
+mod undrawn_panes;
 
 use std::borrow::Cow;
 use std::path::Path;
