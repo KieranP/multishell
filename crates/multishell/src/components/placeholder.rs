@@ -1,12 +1,12 @@
-//! What the detail area shows with nothing to show: a symbol, a title, a
-//! caption, and the buttons that get out of it.
+//! The detail area with no terminal in it: a symbol, a title and a caption,
+//! then whatever the caller puts under them.
 
-use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
+use gpui::{Div, FontWeight, SharedString, Svg, div, prelude::*, px, relative, svg};
 
 use super::block_button::BlockButtonColors;
 use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
-use crate::metrics::PLACEHOLDER_FOOTER_GAP;
+use crate::metrics::TEXT_LINE_HEIGHT;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 // The placeholder's sizes are fixed, not the UI font's.
@@ -19,17 +19,26 @@ const CAPTION_MAX_WIDTH: f32 = 380.0;
 pub(crate) const PADDING: f32 = 48.0;
 
 /// `aspect_ratio` is the symbol's width over its height.
+pub(crate) fn placeholder_symbol(symbol: Icon, aspect_ratio: f32, theme: &Theme) -> Svg {
+    svg()
+        .path(symbol.path())
+        .flex_none()
+        .w(px(SYMBOL_SIZE * aspect_ratio))
+        .h(px(SYMBOL_SIZE))
+        .text_color(
+            theme.interface_color(InterfaceColorKey::TextTertiary, InterfaceSection::Detail),
+        )
+}
+
 pub(crate) fn placeholder(
-    symbol: Icon,
-    aspect_ratio: f32,
+    symbol: impl IntoElement,
     title: String,
     caption: String,
-    buttons: Option<Div>,
     theme: &Theme,
 ) -> Div {
     let color = |key| theme.interface_color(key, InterfaceSection::Detail);
     div()
-        .flex_1()
+        .size_full()
         .min_w_0()
         .overflow_hidden()
         .flex()
@@ -37,18 +46,14 @@ pub(crate) fn placeholder(
         .items_center()
         .justify_center()
         .p(px(PADDING))
+        .line_height(relative(TEXT_LINE_HEIGHT))
         .bg(color(InterfaceColorKey::Background))
-        .child(
-            svg()
-                .path(symbol.path())
-                .flex_none()
-                .w(px(SYMBOL_SIZE * aspect_ratio))
-                .h(px(SYMBOL_SIZE))
-                .text_color(color(InterfaceColorKey::TextTertiary)),
-        )
+        .child(symbol)
         .child(
             div()
                 .id("placeholder-title")
+                .debug_selector(|| "placeholder-title".to_owned())
+                .flex_none()
                 .reads_as(title.clone())
                 .mt(px(SYMBOL_GAP))
                 .max_w_full()
@@ -61,6 +66,7 @@ pub(crate) fn placeholder(
         .child(
             div()
                 .id("placeholder-caption")
+                .flex_none()
                 .reads_as(caption.clone())
                 .mt(px(CAPTION_GAP))
                 .max_w(px(CAPTION_MAX_WIDTH))
@@ -69,7 +75,6 @@ pub(crate) fn placeholder(
                 .text_color(color(InterfaceColorKey::TextSecondary))
                 .child(SharedString::from(caption)),
         )
-        .children(buttons.map(|buttons| buttons.mt(px(PLACEHOLDER_FOOTER_GAP))))
 }
 
 pub(crate) fn placeholder_button_colors(theme: &Theme) -> BlockButtonColors {

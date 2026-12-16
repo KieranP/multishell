@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{Modifiers, VisualTestContext, WindowHandle};
+use gpui::{Modifiers, VisualTestContext, WindowHandle, px};
 use multishell_core::model::settings::{
     ConfinedPaths, KeyCombination, ProjectAction, ProjectSettings, ShortcutCommand,
     ShortcutOverride, ShortcutOverrides, ShortcutPlatform,
@@ -12,7 +12,7 @@ use multishell_daemon::SharedSettingsReading;
 
 use super::*;
 use crate::components::drawn_alert;
-use crate::menus::{self, MenuFacts, listed_items};
+use crate::menus::{self, ListedMenuItem, MenuFacts, listed_items};
 use crate::presentations::presented;
 use crate::quick_switcher::{SwitcherRow, SwitcherRowKind};
 use crate::shared_settings::hear_reading;
@@ -20,7 +20,7 @@ use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::terminal::RunFirst;
 use crate::workspace::Workspace;
 use crate::workspace::tests::{store_with_one_project, window_over};
-use crate::worktrees::show_running_creation_for_test;
+use crate::worktrees::{Stage, begin_stage_for_test, show_running_creation_for_test};
 
 const REPOSITORY: &str = "/repos/demo";
 const SERVE_KEYS: &str = "ctrl-alt-s";
@@ -194,16 +194,20 @@ impl Opened {
             .unwrap()
     }
 
-    fn menu_paths(&mut self) -> Vec<String> {
+    /// The Terminal menu's Actions.
+    fn menu_items(&mut self) -> Vec<ListedMenuItem> {
         self.window
             .read_with(&self.cx, |workspace, cx| {
-                listed_items(&MenuFacts::of(workspace, cx))
-                    .iter()
-                    .map(|item| item.path.join(" > "))
-                    .filter(|path| path.starts_with("Terminal > Actions"))
-                    .collect()
+                let mut items = listed_items(&MenuFacts::of(workspace, cx));
+                items.retain(|item| item.path.join(" > ").starts_with("Terminal > Actions"));
+                items
             })
             .unwrap()
+    }
+
+    fn menu_paths(&mut self) -> Vec<String> {
+        let items = self.menu_items();
+        items.iter().map(|item| item.path.join(" > ")).collect()
     }
 
     fn switcher_lists(&mut self, title: &str) -> bool {
@@ -519,7 +523,55 @@ fn an_action_not_filled_in_or_in_a_worktree_being_made_starts_nothing() {
     });
     opened.run("Serve");
     assert!(opened.tabs().is_empty());
-    assert!(opened.menu_paths().is_empty());
+}
+
+#[test]
+fn a_worktree_mid_stage_keeps_its_headers_two_buttons_and_lists_its_actions_greyed() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    let can_act = |opened: &mut Opened| {
+        let listed = opened.menu_items();
+        let found: Vec<_> = listed
+            .iter()
+            .map(|it| (it.path.join(" > "), it.can_act))
+            .collect();
+        found
+    };
+    let serve = |can_act| [("Terminal > Actions > Serve".to_owned(), can_act)];
+    assert_eq!(can_act(&mut opened), serve(true));
+
+    opened.cx.update(|_, cx| {
+        let repository = PathBuf::from(REPOSITORY);
+        begin_stage_for_test(&repository, &repository, "main", Stage::PostCreateHook, cx);
+    });
+    opened.cx.run_until_parked();
+
+    assert_eq!(can_act(&mut opened), serve(false));
+    assert!(opened.cx.debug_bounds("worktree-actions").is_some());
+    assert_eq!(opened.cx.debug_bounds("files-panel-toggle"), None);
+    opened.click(crate::workspace::PLAY_BUTTON);
+    opened.click("context-menu-item 0");
+    assert!(opened.tabs().is_empty());
+    assert!(opened.cx.debug_bounds("context-menu-item 0").is_some());
+}
+
+#[test]
+fn the_play_menu_opens_4_points_under_its_button_with_a_runs_words_under_the_actions_name() {
+    let mut opened = opened_with(&[("Serve", "npm run dev"), ("Test", "make test")]);
+    opened.run("Serve");
+    let age = Duration::from_secs(60);
+    opened.hear(ActionRun::Running { age });
+
+    opened.click(crate::workspace::PLAY_BUTTON);
+
+    let mut bounds = |selector| opened.cx.debug_bounds(selector).unwrap();
+    let button = bounds(crate::workspace::PLAY_BUTTON);
+    assert_eq!(bounds("context-menu").top(), button.bottom() + px(4.0));
+    let running = bounds("context-menu-item 0");
+    let idle = bounds("context-menu-item 1");
+    assert_eq!(running.size.height, idle.size.height + px(12.0));
+    let words = bounds("context-menu-subtitle");
+    assert!(words.top() > running.center().y, "{words:?} {running:?}");
+    assert!(words.bottom() <= running.bottom(), "{words:?} {running:?}");
 }
 
 #[test]

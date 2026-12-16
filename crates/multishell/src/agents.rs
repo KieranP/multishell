@@ -5,6 +5,7 @@ mod activity;
 mod board;
 mod board_layout;
 mod board_view;
+mod card_location;
 mod cards;
 mod clock;
 mod elapsed;

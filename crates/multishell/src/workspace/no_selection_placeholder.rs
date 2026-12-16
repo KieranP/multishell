@@ -1,52 +1,48 @@
 //! The detail area with no worktree selected: where to click, or, with no
 //! project yet, a button that adds one.
 
-use gpui::{Context, IntoElement, div, prelude::*, px, svg};
+use gpui::{Context, IntoElement, Window, prelude::*, px};
 
 use super::Workspace;
 use crate::appearance::Appearance;
-use crate::components::block_button::{BUTTON_TEXT_SIZE, block_button};
-use crate::components::placeholder::{placeholder, placeholder_button_colors};
+use crate::components::placeholder::{placeholder, placeholder_symbol};
+use crate::components::system_button::{SystemButtonStyle, system_button};
 use crate::icons::Icon;
+use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
-pub(super) fn render(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+pub(super) fn render(window: &Window, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
     let theme = cx.global::<Appearance>().theme;
     let has_projects = saved_workspace(cx).is_some_and(|saved| !saved.projects.is_empty());
+    let symbol = placeholder_symbol(Icon::Branch, 1.0, theme);
     if has_projects {
         return placeholder(
-            Icon::Branch,
-            1.0,
+            symbol,
             t!("empty-select-worktree"),
             t!("empty-select-worktree-detail"),
-            None,
             theme,
         );
     }
-    let colors = placeholder_button_colors(theme);
-    let plus = svg()
-        .path(Icon::Plus.path())
-        .size(px(BUTTON_TEXT_SIZE))
-        .text_color(colors.text)
-        .into_any_element();
-    let new_project = block_button(
+    let new_project = system_button(
         "placeholder-new-project",
         t!("menu-new-project"),
-        Some(plus),
-        colors,
+        Some(Icon::Plus),
+        SystemButtonStyle::Prominent,
+        theme,
+        window,
     )
+    .mt(px(PLACEHOLDER_FOOTER_GAP))
     .on_click(cx.listener(|workspace, _, window, cx| {
         workspace
             .sidebar
             .update(cx, |sidebar, cx| sidebar.new_project(window, cx));
     }));
     placeholder(
-        Icon::Branch,
-        1.0,
+        symbol,
         t!("empty-add-project"),
         t!("empty-add-project-detail"),
-        Some(div().child(new_project)),
         theme,
     )
+    .child(new_project)
 }

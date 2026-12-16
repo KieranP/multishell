@@ -24,7 +24,8 @@ use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
 use crate::metrics::HEADER_GLYPH_SIDE;
 use crate::project_actions::{
-    ActionRunState, OfferedAction, OfferedActions, actions_offered_in, run_action, run_state,
+    ActionRunState, OfferedAction, OfferedActions, actions_of, can_run_actions_in, run_action,
+    run_state,
 };
 use crate::settings::show_project_actions;
 use crate::spoken::state_name;
@@ -35,6 +36,7 @@ use crate::workspace_state::saved_workspace;
 
 pub(crate) const PLAY_BUTTON: &str = "play-actions";
 const MARK_DOT_SIZE: f32 = 7.0;
+const MENU_GAP: f32 = 4.0;
 
 #[derive(Debug, PartialEq)]
 enum PlayMenuRow {
@@ -104,7 +106,7 @@ fn run_mark(state: ActionRunState, now: Instant) -> Option<(SessionState, String
 impl Workspace {
     fn play_menu_rows(&self, worktree: &WorktreeId, cx: &App) -> Vec<PlayMenuRow> {
         let panes = self.panes.read(cx);
-        play_menu_rows(actions_offered_in(worktree, cx), |name| {
+        play_menu_rows(actions_of(worktree, cx), |name| {
             run_state(name, worktree, panes, cx)
         })
     }
@@ -168,13 +170,15 @@ impl Workspace {
                 .into_iter()
                 .map(|row| play_menu_item(row, worktree, cx).closing(close.clone()))
                 .collect();
-            div().absolute().top_full().left_0().child(context_menu(
+            let menu = context_menu(
                 MenuPlacement::InPlace,
                 items,
                 ContextMenuColors::of(theme),
                 appearance.metrics.body_size(),
                 move |window, cx| close(window, cx),
-            ))
+            );
+            let below_button = div().absolute().top_full().left_0().pt(px(MENU_GAP));
+            below_button.child(menu)
         });
         div().relative().child(button).children(menu)
     }
@@ -206,6 +210,7 @@ fn action_item(
     cx: &App,
 ) -> ContextMenuItem {
     let label = name.clone();
+    let can_run = can_run_actions_in(&worktree, cx);
     let mut item = ContextMenuItem::new(label, move |_, _, cx| {
         let (name, worktree) = (name.clone(), worktree.clone());
         cx.defer(move |cx| run_action(&name, &worktree, cx));
@@ -217,12 +222,12 @@ fn action_item(
             .interface_color(dot_color_key(dot), InterfaceSection::States);
         item = item
             .with_mark(state_dot(dot_kind(dot), color, MARK_DOT_SIZE))
-            .with_detail(words);
+            .with_subtitle(words);
     }
     if let Some(keys) = keys {
         item = item.with_keys(keys.label(platform));
     }
-    item
+    item.disabled(!can_run)
 }
 
 /// Review and Trust… opens the page too, where the yes is given beside what

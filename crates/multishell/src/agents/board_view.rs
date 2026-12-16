@@ -7,7 +7,7 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
     IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString, Stateful,
-    Subscription, Task, Window, div, prelude::*, px, relative, svg,
+    Subscription, Task, Window, div, prelude::*, px, relative,
 };
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
@@ -15,10 +15,11 @@ use multishell_daemon::SessionState;
 use super::activity::{BoardCover, is_board_shown};
 use super::board::{AgentBoard, BoardCard, BoardColumn};
 use super::board_layout::{BoardLayout, columns_room};
+use super::card_location::{ITEM_GAP, SPACER_MINIMUM, location_line};
 use super::cards::shell_name_in;
 use super::clock::{ELAPSED_TICK, redraw_every};
 use super::elapsed::short_elapsed_since;
-use super::mark::{PaneMark, pane_mark};
+use super::mark::PaneMark;
 use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
 use super::workers::worker_count_text;
@@ -32,19 +33,16 @@ use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
-use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
-use crate::icons::Icon;
+use crate::git_state::status_summary;
 use crate::metrics::{
-    HAIRLINE_THICKNESS, HEADER_HEIGHT, INLINE_STATE_DOT_DIAMETER, Metrics, PANEL_SIDE_INSET,
-    STATE_DOT_DIAMETER, TEXT_LINE_HEIGHT,
+    HAIRLINE_THICKNESS, HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET, STATE_DOT_DIAMETER,
+    TEXT_LINE_HEIGHT,
 };
-use crate::sidebar::{
-    BranchNameForm, Sidebar, branch_name_form, branch_name_text, git_counts, git_counts_width,
-};
+use crate::sidebar::Sidebar;
 use crate::spoken::{self, SpokenCard};
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::text_width::{TextFace, TextWidth, line_width_in};
+use crate::text_width::{TextWidth, line_width_in, tabular_digits};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::change;
@@ -60,8 +58,7 @@ const CARD_CORNER_RADIUS: f32 = 6.0;
 const CARD_SIDE_PADDING: f32 = 9.0;
 const CARD_END_PADDING: f32 = 8.0;
 const CARD_LINE_GAP: f32 = 5.0;
-const CARD_ITEM_GAP: f32 = 4.0;
-const CARD_SPACER_MINIMUM: f32 = 6.0;
+const CARD_BORDER: f32 = 1.0;
 const CARD_HOVERED_BORDER: f32 = 1.5;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_LEFT_PADDING: f32 = 6.0;
@@ -115,11 +112,11 @@ impl EventEmitter<AgentBoardEvent> for AgentBoardView {}
 
 /// What every column and card is drawn with.
 #[derive(Clone, Copy)]
-struct BoardLook<'a> {
+pub(super) struct BoardLook<'a> {
     now: Instant,
-    theme: &'a Theme,
-    metrics: Metrics,
-    width_of: TextWidth<'a>,
+    pub(super) theme: &'a Theme,
+    pub(super) metrics: Metrics,
+    pub(super) width_of: TextWidth<'a>,
     is_screen_reader_on: bool,
 }
 
@@ -259,12 +256,12 @@ impl AgentBoardView {
             .child(
                 div()
                     .flex_none()
+                    .font_features(tabular_digits())
                     .text_color(color(InterfaceColorKey::TextTertiary))
                     .child(SharedString::from(count.to_string())),
             );
         let cards = column.cards.iter().map(|card| {
-            let branch = card_branch(card, card_line_width(width), look);
-            self.card(card, branch, look, cx)
+            self.card(card, card_line_width(width), look, cx)
                 .when(look.is_screen_reader_on, |drawn| {
                     drawn.aria_label(spoken_card(card, look.now, cx))
                 })
@@ -301,7 +298,7 @@ impl AgentBoardView {
     fn card(
         &self,
         card: &BoardCard,
-        branch: BranchNameForm,
+        line_width: f32,
         look: BoardLook<'_>,
         cx: &Context<AgentBoardView>,
     ) -> Stateful<Div> {
@@ -313,45 +310,11 @@ impl AgentBoardView {
                 theme.interface_color(dot_color_key(state), InterfaceSection::States)
             });
         let pane = card.pane;
-        let location = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(CARD_ITEM_GAP))
-            .text_size(px(metrics.badge()))
-            .when_some(card.dot_state(), |line, state| {
-                line.child(state_dot(
-                    dot_kind(state),
-                    state_color,
-                    INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale(),
-                ))
-            })
-            .child(pane_mark(
-                PaneMark::of(card.agent.as_deref(), card.is_action),
-                metrics.card_pane_glyph_size(),
-                color(InterfaceColorKey::TextSecondary),
-                theme,
-            ))
-            .child(breadcrumb(card, branch, theme, metrics))
-            .when_some(
-                card.status
-                    .as_ref()
-                    .and_then(|status| GitBadge::of(status, GitBadgeForm::Full)),
-                |line, badge| {
-                    line.child(div().flex_1().min_w(px(CARD_SPACER_MINIMUM)))
-                        .child(git_counts(
-                            badge,
-                            color(InterfaceColorKey::TextTertiary),
-                            theme,
-                            metrics,
-                        ))
-                },
-            );
         let title = div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(CARD_ITEM_GAP))
+            .gap(px(ITEM_GAP))
             .when_some(card.number, |line, number| {
                 line.child(position_badge(
                     number,
@@ -367,7 +330,7 @@ impl AgentBoardView {
                     .text_color(color(InterfaceColorKey::Text))
                     .child(SharedString::from(card.title.clone())),
             )
-            .child(div().flex_1().min_w(px(CARD_SPACER_MINIMUM)))
+            .child(div().flex_1().min_w(px(SPACER_MINIMUM)))
             .children(worker_chip(
                 SharedString::from(format!("card-workers-{}", pane.uuid())),
                 pane,
@@ -407,8 +370,24 @@ impl AgentBoardView {
                         .child(SharedString::from(message)),
                 )
         });
+        let id = SharedString::from(format!("board-card-{}", pane.uuid()));
+        // Drawn over the card, so neither width of it takes room from the lines.
+        let border = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(CARD_CORNER_RADIUS))
+            .border(px(CARD_BORDER))
+            .border_color(color(InterfaceColorKey::Border))
+            .group_hover(id.clone(), move |border| {
+                border
+                    .border(px(CARD_HOVERED_BORDER))
+                    .border_color(state_color)
+            });
         div()
-            .id(SharedString::from(format!("board-card-{}", pane.uuid())))
+            .id(id.clone())
+            .group(id)
+            .relative()
+            .debug_selector(|| "board-card".to_owned())
             .role(Role::Button)
             .flex()
             .flex_col()
@@ -417,12 +396,6 @@ impl AgentBoardView {
             .py(px(CARD_END_PADDING))
             .rounded(px(CARD_CORNER_RADIUS))
             .bg(color(InterfaceColorKey::Background))
-            .border(px(1.0))
-            .border_color(color(InterfaceColorKey::Border))
-            .hover(move |card| {
-                card.border(px(CARD_HOVERED_BORDER))
-                    .border_color(state_color)
-            })
             .cursor_pointer()
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(AgentBoardEvent::ShowPane(pane))))
             .on_mouse_down(
@@ -435,9 +408,10 @@ impl AgentBoardView {
                     cx.notify();
                 }),
             )
-            .child(location)
+            .child(location_line(card, line_width, look))
             .child(title)
             .children(message)
+            .child(border)
     }
 
     fn menu(
@@ -535,105 +509,9 @@ fn header_dot_kind(state: SessionState, is_animated: bool) -> StateDotKind {
     }
 }
 
-/// What a card in a column of `column_width` gives its location line.
+/// What a card in a column of `column_width` gives each of its lines.
 fn card_line_width(column_width: f32) -> f32 {
-    column_width - 2.0 * (COLUMN_PADDING + CARD_SIDE_PADDING + CARD_HOVERED_BORDER)
-}
-
-/// What the location line leaves its branch: `beside` are the items before
-/// it, and the counts sit after a spacer, a gap between each item.
-fn location_branch_room(line_width: f32, beside: &[f32], counts_width: Option<f32>) -> f32 {
-    let after = counts_width.map_or(0.0, |counts| CARD_SPACER_MINIMUM + counts);
-    let items = beside.len() + 1 + if counts_width.is_some() { 2 } else { 0 };
-    let gaps = items.saturating_sub(1) as f32 * CARD_ITEM_GAP;
-    line_width - beside.iter().sum::<f32>() - after - gaps
-}
-
-/// The widest form of the card's branch its line fits, `…/leaf` before the
-/// leaf alone, as the sidebar's row gives it up; a custom name is whole.
-fn card_branch(card: &BoardCard, line_width: f32, look: BoardLook<'_>) -> BranchNameForm {
-    let BoardLook {
-        theme,
-        metrics,
-        width_of,
-        ..
-    } = look;
-    if card.has_custom_name {
-        return BranchNameForm::Leaf {
-            leaf: card.worktree_name.clone(),
-        };
-    }
-    let mut beside = Vec::new();
-    if card.dot_state().is_some() {
-        beside.push(INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale());
-    }
-    beside.push(metrics.card_pane_glyph_size());
-    beside.push(width_of(
-        &card.project_name,
-        TextFace::Interface(FontWeight::NORMAL),
-        metrics.badge(),
-    ));
-    beside.push(metrics.card_breadcrumb_chevron_size());
-    let counts = card
-        .status
-        .as_ref()
-        .and_then(|status| GitBadge::of(status, GitBadgeForm::Full))
-        .map(|badge| git_counts_width(&badge, metrics, width_of));
-    let room = location_branch_room(line_width, &beside, counts);
-    let name_width = |text: &str| width_of(text, TextFace::Monospaced, metrics.badge());
-    branch_name_form(&card.worktree_name, room, &name_width)
-}
-
-/// Project › worktree, the worktree's leaf after a `/` brought out.
-fn breadcrumb(
-    card: &BoardCard,
-    branch: BranchNameForm,
-    theme: &Theme,
-    metrics: Metrics,
-) -> AnyElement {
-    let color = |key| theme.interface_color(key, InterfaceSection::AgentsCard);
-    let chevron = metrics.card_breadcrumb_chevron_size();
-    let name = if card.has_custom_name {
-        div()
-            .min_w_0()
-            .truncate()
-            .font_family(MONOSPACED_FAMILY)
-            .text_color(color(InterfaceColorKey::Highlight))
-            .child(SharedString::from(branch.into_drawn().1))
-            .into_any_element()
-    } else {
-        branch_name_text(
-            branch,
-            color(InterfaceColorKey::TextTertiary),
-            color(InterfaceColorKey::Highlight),
-        )
-        .id("card-branch")
-        .with_tooltip(card.worktree_name.clone())
-        .into_any_element()
-    };
-    div()
-        .min_w_0()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(CARD_ITEM_GAP))
-        .overflow_hidden()
-        .child(
-            div()
-                .flex_none()
-                .whitespace_nowrap()
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(card.project_name.clone())),
-        )
-        .child(
-            svg()
-                .flex_none()
-                .path(Icon::ChevronRight.path())
-                .size(px(chevron))
-                .text_color(color(InterfaceColorKey::TextTertiary)),
-        )
-        .child(name)
-        .into_any_element()
+    column_width - 2.0 * (COLUMN_PADDING + CARD_SIDE_PADDING)
 }
 
 impl Focusable for AgentBoardView {
@@ -729,18 +607,6 @@ impl AgentBoardView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_branch_gets_the_line_less_what_sits_beside_it_and_a_gap_between_each() {
-        assert_eq!(
-            location_branch_room(200.0, &[10.0, 40.0], None),
-            200.0 - 50.0 - 8.0
-        );
-        assert_eq!(
-            location_branch_room(200.0, &[10.0, 40.0], Some(30.0)),
-            200.0 - 50.0 - 30.0 - CARD_SPACER_MINIMUM - 16.0
-        );
-    }
 
     #[test]
     fn a_cards_menu_offers_clear_status_only_while_its_pane_has_one() {
