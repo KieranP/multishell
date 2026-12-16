@@ -9,6 +9,7 @@ auto-rename-agent-exited = { $agent } stopped with exit status { $status } and s
 auto-rename-agent-said = { $agent } said: { $said }
 auto-rename-banner-subject = Auto Rename failed
 auto-rename-could-not-start = { $agent } could not be started: { $reason }
+auto-rename-no-default-branch = This project has no default branch, so there is nothing to compare this branch with.
 auto-rename-no-name = { $agent } answered with no name.
 auto-rename-no-shared-history = This branch shares no history with { $base }, so there is nothing to compare it with.
 auto-rename-not-installed = { $agent } is not on your PATH. Settings > Agents says which agent Auto Rename runs.

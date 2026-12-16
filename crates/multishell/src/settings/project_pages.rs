@@ -1600,16 +1600,13 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
 
 #[cfg(test)]
 mod tests {
-    use multishell_daemon::DefaultBranchName;
+    use crate::git_state::default_branch_for_test;
 
     use super::*;
 
     #[test]
     fn the_default_branch_is_looked_for_until_a_scan_names_it_or_finds_none() {
-        let main = DefaultBranchName {
-            short_name: "origin/main".to_owned(),
-            name_without_remote: "main".to_owned(),
-        };
+        let main = default_branch_for_test("origin/main");
         let words = |search| {
             (
                 detected_default_branch(search),

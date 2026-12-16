@@ -38,8 +38,9 @@ use crate::process::{
 use crate::protocol::SessionExit;
 
 pub use branch_name::is_valid_branch_name;
+pub use branch_scan::DefaultBranch;
 pub(crate) use branch_scan::{
-    BranchScan, DefaultBranch, LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches, scan_refs,
+    BranchScan, LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches, scan_refs,
 };
 pub use branch_upstreams::BranchUpstream;
 pub(crate) use branch_upstreams::PublishedBranches;
@@ -61,7 +62,7 @@ pub use file_listing::{
 pub(crate) use file_listing::{folder_entries, list_files};
 pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
-pub use merges::{MergeEvidence, MergeState};
+pub use merges::{MergeEvidence, MergeState, MergeVerdict};
 pub(crate) use merges::{merge_read_slots, read_merges};
 pub(crate) use push::{commits_past, configured_push_remote, push_branch, remote_has_branch};
 pub(crate) use reflog::{start_point, tips_held};
@@ -69,7 +70,7 @@ pub(crate) use remotes::{GitRemote, remotes};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{FileLines, FileMarks, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
-pub use stopped_operation::UpdateMethod;
+pub use stopped_operation::{UnfinishedUpdate, UpdateMethod};
 pub(crate) use stopped_operation::{
     held_index_lock, is_picking_commits, is_stop_from, unfinished_update, update_stop,
 };

@@ -62,9 +62,14 @@ bottom.
   `diff`, git computing a large branch's once. Cost: git's whole diff is read
   before the cut, so a branch adding a large generated text file holds it in
   memory for the run.
-- **Whether there is anything to name is the run's first read, on the host**:
-  the app holds no count of a branch's commits to judge it by. Cost: a branch
-  with nothing on it is offered the run, and says so on the row after git.
+- **Whether there is anything to name is read from what the status read and the
+  branch scan already hold**, so a menu costs no git: nothing staged, and the
+  branch at its base's tip, landed on it, or the trunk with nothing unpushed.
+  The scan's tip, not the worktree's listed `HEAD`, which waits for the next
+  list. The run reads it again first.
+- **A merge verdict counts there only for the tip and base it was read at**: a
+  read may wait rounds, and a new commit or another Default Branch left the item
+  grey until then.
 - **A bare repository's row is never offered**: its empty index reads as a
   branch deleting every file.
 - **Before the login shell has answered, a run says the agent is still being

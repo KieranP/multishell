@@ -105,6 +105,8 @@
 - **The base goes by refname too**: a tag ties with a local trunk and with a
   remote-tracking one alike, a tag named `origin/main` included. The short form
   stays for what a badge says it was merged into.
+- **A branch whose ref is gone has no verdict**: its last one kept the badge of
+  a branch no longer there, and it was asked about again every round.
 - **Every project's per-branch merge reads share one width of eight**, a
   watch's projects all drawing on one set of slots. The poll
   scans four projects at once, and each project reading eight branches at once

@@ -107,19 +107,20 @@ impl GitDirectory {
     }
 }
 
-/// Which merge or rebase is stopped in a checkout, and on what branch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct UpdateStop {
-    pub(crate) method: UpdateMethod,
+/// A merge or rebase stopped partway, whoever began it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnfinishedUpdate {
+    pub method: UpdateMethod,
     /// What tells it from a later one of its kind.
-    pub(crate) mark: String,
-    pub(crate) rebased_branch: Option<String>,
+    pub mark: String,
+    /// The branch a rebase will put back, which git lists the worktree without.
+    pub rebased_branch: Option<String>,
 }
 
-pub(crate) async fn update_stop(checkout: &Path) -> Option<UpdateStop> {
+pub(crate) async fn update_stop(checkout: &Path) -> Option<UnfinishedUpdate> {
     read_git_directory(checkout, |directory| {
         let method = directory.unfinished_update()?;
-        Some(UpdateStop {
+        Some(UnfinishedUpdate {
             method,
             mark: directory.mark_of(method),
             rebased_branch: directory.rebased_branch(),

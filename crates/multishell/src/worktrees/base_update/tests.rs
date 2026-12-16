@@ -190,6 +190,34 @@ fn a_conflict_stops_it_and_the_next_update_is_refused_over_that_stop() {
     assert!(behind.is_idle());
 }
 
+fn stop_hearing_the_watch(cx: &mut App) {
+    cx.remove_global::<git_state::GitState>();
+}
+
+#[test]
+fn a_branch_switched_since_the_menu_named_it_is_on_its_row_once_the_update_is_refused() {
+    let mut behind = behind("from feature\n");
+    let (feature, window) = (behind.feature.clone(), behind.window);
+    let updating = behind.scratch.cx.update(|cx| {
+        let asked = AskedUpdate::of(&feature, UpdateMethod::Merge, cx).unwrap();
+        stop_hearing_the_watch(cx);
+        git(&feature, &["checkout", "-q", "-b", "other"]);
+        cx.spawn(async move |cx| asked.update_asking_first(window, cx).await)
+    });
+
+    let refused = behind.scratch.finish(updating);
+
+    assert!(
+        matches!(&refused, Err(NotUpdated::Refused(BaseUpdateRefusal::BranchMoved { to })) if to == "other"),
+        "{refused:?}"
+    );
+    let listed = behind.scratch.cx.update(|cx| {
+        let workspace = saved_workspace(cx).unwrap();
+        workspace.worktree(&feature).unwrap().branch.clone()
+    });
+    assert_eq!(listed.as_deref(), Some("other"));
+}
+
 #[test]
 fn a_worktree_being_updated_cannot_be_removed_nor_updated_again() {
     let mut behind = behind("from feature\n");
@@ -242,10 +270,7 @@ fn a_bare_or_detached_worktree_and_one_on_the_base_have_no_base_to_update_from()
     let cx = gpui::TestAppContext::single();
     let mut worktree = Worktree::new(Path::new("/repos/feat"), project.clone(), "a1".to_owned());
     cx.update(|cx| {
-        let base = DefaultBranchName {
-            short_name: "origin/main".to_owned(),
-            name_without_remote: "main".to_owned(),
-        };
+        let base = git_state::default_branch_for_test("origin/main");
         git_state::hear_default_branch_for_test(project, Some(base.clone()), cx);
 
         assert_eq!(updatable_base(&worktree, cx), None);

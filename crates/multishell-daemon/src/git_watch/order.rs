@@ -8,7 +8,7 @@ use multishell_core::shared::files_panel::ServicePage;
 use serde::{Deserialize, Serialize};
 
 use super::shared_settings::SharedSettingsReading;
-use crate::git::{MergeState, StatusCounting, WorktreeStatus};
+use crate::git::{DefaultBranch, MergeVerdict, StatusCounting, WorktreeStatus};
 use crate::services::{CiPageReading, ProjectServices, PullRequestPageReading};
 
 /// Every project and worktree the app shows from this host; each order
@@ -75,15 +75,6 @@ pub struct WatchedWorktree {
     pub is_in_worktree_folder: bool,
 }
 
-/// The default branch a project's merges are measured against.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DefaultBranchName {
-    /// As git prints it short: `origin/main`.
-    pub short_name: String,
-    /// What a worktree on it has as its own branch: `main`.
-    pub name_without_remote: String,
-}
-
 /// What a watch tells the app, each only when it changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,15 +87,17 @@ pub enum GitStateEvent {
     Branches {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
-        default_branch: Option<DefaultBranchName>,
+        default_branch: Option<DefaultBranch>,
         /// Seconds since the epoch, by local branch name.
         last_commits: HashMap<String, i64>,
+        /// The commit each worktree's branch is at, by branch.
+        tips: HashMap<String, String>,
     },
     /// Every verdict the project has, by branch; a branch absent is unknown.
     Merges {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
-        states: HashMap<String, MergeState>,
+        verdicts: HashMap<String, MergeVerdict>,
     },
     /// Paths changed in a worktree, relative to it, a folder standing for
     /// what is under it; `None` where its git changed, which may move any file's diff.

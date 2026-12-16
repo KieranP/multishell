@@ -33,12 +33,10 @@ mod tests {
     use std::time::Duration;
 
     use multishell_core::model::settings::ServiceIntegration;
-    use multishell_daemon::{
-        DefaultBranchName, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
-    };
+    use multishell_daemon::{ServiceReadFailure, ServiceReadProblem, ServiceReadSource};
 
     use super::*;
-    use crate::git_state::hear_default_branch_for_test;
+    use crate::git_state::{default_branch_for_test, hear_default_branch_for_test};
     use crate::services::{hear_branch_for_test, samples};
 
     fn merged_at_its_tip() -> BranchServices {
@@ -126,10 +124,7 @@ mod tests {
             assert!(!is_proven(&feat, cx));
             hear_branch_for_test(&feat, merged_at_its_tip(), cx);
             assert!(!is_proven(&feat, cx));
-            let trunk = DefaultBranchName {
-                short_name: "origin/main".to_owned(),
-                name_without_remote: "main".to_owned(),
-            };
+            let trunk = default_branch_for_test("origin/main");
             hear_default_branch_for_test(project, Some(trunk), cx);
             assert!(is_proven(&feat, cx));
             hear_branch_for_test(&main, merged_at_its_tip(), cx);

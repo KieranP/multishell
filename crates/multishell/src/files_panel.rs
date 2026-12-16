@@ -1201,7 +1201,7 @@ fn counted_since(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<Cha
         return Some(ChangesSince::Head);
     }
     let base = git_state::default_branch_of(project, cx)?;
-    Some(ChangesSince::BranchedFrom(base.short_name.clone()))
+    Some(ChangesSince::BranchedFrom(base.full_name.clone()))
 }
 
 /// Whether git has looked for the project's base branch and found none.

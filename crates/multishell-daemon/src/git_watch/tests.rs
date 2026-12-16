@@ -4,7 +4,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
 use crate::git::test_repository::{git_in, repository, try_git};
-use crate::git::{MergeEvidence, StatusCounting, UpdateMethod, git_on_path};
+use crate::git::{
+    MergeEvidence, StatusCounting, UpdateMethod, git_on_path, record_directory_from_git_file,
+};
 use crate::worktrees::{UpdateAbort, UpdateAbortOutcome};
 use crate::{Client, DaemonSetup, connect_in_process};
 
@@ -145,6 +147,23 @@ async fn a_watched_worktree_reports_its_status_branches_and_presence_at_once() {
         base.flatten().map(|it| it.short_name).as_deref(),
         Some("main")
     );
+}
+
+#[tokio::test]
+async fn a_scan_tells_the_tip_of_each_worktrees_branch_and_of_no_other() {
+    let (_scratch, top) = repository();
+    git_in(&top, &["branch", "checked-out-nowhere"]);
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+
+    let tips = watch
+        .until(|event| match event {
+            GitStateEvent::Branches { tips, .. } => Some(tips),
+            _ => None,
+        })
+        .await;
+
+    let head = git_in(&top, &["rev-parse", "HEAD"]);
+    assert_eq!(tips, HashMap::from([("main".to_owned(), head)]));
 }
 
 #[tokio::test]
@@ -485,17 +504,51 @@ async fn a_branch_merged_into_the_trunk_is_reported_merged() {
 
     let mut watch = watching(order_of(&top, worktrees, true)).await;
 
-    let states = watch
+    let verdicts = watch
         .until(|event| match event {
-            GitStateEvent::Merges { states, .. } => Some(states),
+            GitStateEvent::Merges { verdicts, .. } => Some(verdicts),
             _ => None,
         })
         .await;
-    let merged = MergeState::Merged {
+    let merged = MergeVerdict {
+        state: merged_into_main(),
+        branch_tip: git_in(&tree, &["rev-parse", "HEAD"]),
+    };
+    assert_eq!(verdicts, HashMap::from([("work".to_owned(), merged)]));
+}
+
+fn merged_into_main() -> MergeState {
+    MergeState::Merged {
         evidence: MergeEvidence::Ancestor,
         into: "main".to_owned(),
-    };
-    assert_eq!(states, HashMap::from([("work".to_owned(), merged)]));
+    }
+}
+
+#[tokio::test]
+async fn a_branch_whose_ref_is_gone_loses_its_verdict_and_is_asked_about_no_more() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
+    let worktrees = vec![
+        worktree(&top, "main", true),
+        worktree(&top.join("a"), "a", false),
+    ];
+    watch.apply_order(order_of(&top, worktrees, true)).await;
+    let (scan, published) = scan_with_branches(&["a"]);
+    let basis = merge_bases(&watch.projects[&top].order, &scan)["a"].clone();
+    watch.finish_scan(&top, Some((scan, published)));
+    let landed = HashMap::from([("a".to_owned(), (merged_into_main(), basis))]);
+    watch.finish_merges(&top, landed, HashMap::new());
+    watch.outbox.clear();
+
+    watch.finish_scan(&top, Some(scan_with_branches(&[])));
+
+    let verdicts = watch.outbox.iter().find_map(|event| match event {
+        GitStateEvent::Merges { verdicts, .. } => Some(verdicts),
+        _ => None,
+    });
+    assert_eq!(verdicts, Some(&HashMap::new()));
+    assert!(!watch.projects[&top].is_reading_merges);
 }
 
 #[tokio::test]
@@ -547,9 +600,10 @@ async fn a_stop_is_read_and_aborted_over_the_connection() {
     try_git(&tree, &["rebase", "main"]);
     let client = connect_in_process(DaemonSetup::default()).await.unwrap();
 
+    let conflicts = client.read_update_conflicts(tree.clone()).await.unwrap();
+    assert_eq!(conflicts.unwrap().paths, ["clash.txt"]);
     let stop = client.read_unfinished_update(tree.clone()).await.unwrap();
     let stop = stop.unwrap();
-    assert_eq!(stop.conflicted_paths, ["clash.txt"]);
     let abort = UpdateAbort {
         worktree: tree.clone(),
         method: stop.method,
@@ -561,6 +615,21 @@ async fn a_stop_is_read_and_aborted_over_the_connection() {
         UpdateAbortOutcome::Aborted
     );
     assert_eq!(client.read_unfinished_update(tree).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_stop_is_read_though_its_conflicts_cannot_be_listed() {
+    let (_scratch, top) = repository();
+    let tree = worktree_clashing_with_main(&top);
+    try_git(&tree, &["merge", "main"]);
+    let record = record_directory_from_git_file(&tree).unwrap();
+    std::fs::write(record.join("index"), "not an index").unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+
+    let stop = client.read_unfinished_update(tree.clone()).await.unwrap();
+
+    assert_eq!(stop.map(|it| it.method), Some(UpdateMethod::Merge));
+    assert!(client.read_update_conflicts(tree).await.is_err());
 }
 
 #[tokio::test]
@@ -943,6 +1012,51 @@ async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
     watch.status_where(&top, |it| it.untracked == 1).await;
 }
 
+fn relists(watch: &mut GitWatch) -> usize {
+    std::mem::take(&mut watch.outbox)
+        .into_iter()
+        .filter(|event| matches!(event, GitStateEvent::WorktreesChanged { .. }))
+        .count()
+}
+
+#[tokio::test]
+async fn a_round_in_front_asks_for_a_list_where_a_worktree_was_added_or_locked_with_no_event() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], true))
+        .await;
+    let mut relists_at_a_round = async || {
+        relists(&mut watch);
+        watch.ticks = TICKS_PER_ROUND - 1;
+        watch.tick().await;
+        relists(&mut watch)
+    };
+    assert_eq!(relists_at_a_round().await, 0);
+
+    let tree = linked_worktree(&top, "feature");
+    assert_eq!(relists_at_a_round().await, 1);
+    git_in(&top, &["worktree", "lock", tree.to_str().unwrap()]);
+    assert_eq!(relists_at_a_round().await, 1);
+    assert_eq!(relists_at_a_round().await, 0);
+}
+
+#[tokio::test]
+async fn a_return_to_the_front_asks_for_a_list_where_a_worktree_was_added_behind_with_no_event() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
+    let order = |is_frontmost| order_of(&top, vec![worktree(&top, "main", true)], is_frontmost);
+    watch.apply_order(order(false)).await;
+    linked_worktree(&top, "feature");
+    relists(&mut watch);
+
+    watch.apply_order(order(true)).await;
+
+    assert_eq!(relists(&mut watch), 1);
+}
+
 #[tokio::test]
 async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_its_return() {
     let (_scratch, top) = repository();
@@ -952,12 +1066,6 @@ async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_i
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
-    let relists = |watch: &mut GitWatch| {
-        std::mem::take(&mut watch.outbox)
-            .into_iter()
-            .filter(|event| matches!(event, GitStateEvent::WorktreesChanged { .. }))
-            .count()
-    };
     let aside = top.join("git-aside");
     std::fs::rename(top.join(".git"), &aside).unwrap();
     relists(&mut watch);

@@ -11,12 +11,12 @@ use multishell_core::on_disk::is_known_absent;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::git::{self, GitRefusal, git_executable, list_worktrees};
+use crate::git::{self, GitRefusal, git_executable, list_worktrees, update_stop};
 use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
     AddFailure, abort_update, add_worktree, check_base_update, check_branch_push, fetch_base,
-    hook_shell, judge_removal, place_files, read_unfinished_update, removal_facts, remove_branch,
+    hook_shell, judge_removal, place_files, read_update_conflicts, removal_facts, remove_branch,
     remove_worktree, run_hook, update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
@@ -174,9 +174,17 @@ pub(crate) fn answer_later(
         RequestBody::ReadUnfinishedUpdate { worktree } => {
             let worktree = worktree.clone();
             Box::pin(async move {
-                read_unfinished_update(&git().await?, &worktree)
+                // The helper says by this refusal that the host has no git.
+                git().await?;
+                Ok(ReplyBody::UnfinishedUpdate(update_stop(&worktree).await))
+            })
+        }
+        RequestBody::ReadUpdateConflicts { worktree } => {
+            let worktree = worktree.clone();
+            Box::pin(async move {
+                read_update_conflicts(&git().await?, &worktree)
                     .await
-                    .map(ReplyBody::UnfinishedUpdate)
+                    .map(ReplyBody::UpdateConflicts)
             })
         }
         RequestBody::AbortUpdate(abort) => {

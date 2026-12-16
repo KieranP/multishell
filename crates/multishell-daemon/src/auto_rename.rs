@@ -70,6 +70,7 @@ pub enum RenameFailure {
     CouldNotStart {
         reason: String,
     },
+    NoDefaultBranch,
     NoName,
     NoSharedHistory {
         base: String,
@@ -116,8 +117,7 @@ pub(crate) async fn auto_rename(
     };
     let scanned = scan_branches(git, &run.project, run.default_branch_override.as_deref()).await;
     let Some(base) = scanned.and_then(|scan| scan.default_branch) else {
-        let reason = "the project has no default branch to compare with".to_owned();
-        return failed(None, RenameFailure::UnreadableBranch { reason });
+        return failed(None, RenameFailure::NoDefaultBranch);
     };
     let material = match rename_material(git, &run.worktree, &base, DIFF_BYTE_LIMIT).await {
         Err(refusal) => {
@@ -398,6 +398,17 @@ mod tests {
 
         assert_eq!(outcome.result, Err(RenameFailure::NothingToName));
         assert_eq!(outcome.branch.as_deref(), Some("empty"));
+        assert!(!scene.heard.exists());
+    }
+
+    #[tokio::test]
+    async fn a_project_with_no_default_branch_is_said_to_have_none() {
+        let scene = scene("echo 'Should not run'");
+        git_in(&scene.top, &["branch", "-m", "main", "trunk"]);
+
+        let outcome = outcome(&scene, RUN_BOUND).await.unwrap();
+
+        assert_eq!(outcome.result, Err(RenameFailure::NoDefaultBranch));
         assert!(!scene.heard.exists());
     }
 

@@ -7,7 +7,8 @@ did. Newest at the bottom.
   committed or not, new files whole: once an agent commits, Modified empties
   while Branch still shows its work. The base is the merged badge's
   (merged-branch.md); the count is `diff-index` against
-  `git merge-base HEAD <base>`, the working tree included.
+  `git merge-base HEAD <base>`, the working tree included and the base by its
+  full ref, as a tag of its short name would be counted from instead.
 - **Modified or Branch is one choice for the Changes list, every file tab and
   the All changes tab**, so a tab never counts from somewhere other than the
   list it was opened from. Files counts against `HEAD` whatever it says, being

@@ -40,7 +40,7 @@ use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
     BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
     FilePlacing, FoundAtPath, HookRun, RemovalFacts, UnfinishedUpdate, UpdateAbort,
-    UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
+    UpdateAbortOutcome, UpdateConflicts, WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -423,7 +423,7 @@ impl Client {
         }
     }
 
-    /// Asked before an abort, and before the conflicts are handed to an agent.
+    /// Leaves its conflicts out, so it can be aborted where git cannot list them.
     pub async fn read_unfinished_update(
         &self,
         worktree: PathBuf,
@@ -431,6 +431,18 @@ impl Client {
         let body = RequestBody::ReadUnfinishedUpdate { worktree };
         match self.request(body).await? {
             ReplyBody::UnfinishedUpdate(stop) => Ok(stop),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// Asked before the conflicts are handed to an agent.
+    pub async fn read_update_conflicts(
+        &self,
+        worktree: PathBuf,
+    ) -> Result<Option<UpdateConflicts>, ClientError> {
+        let body = RequestBody::ReadUpdateConflicts { worktree };
+        match self.request(body).await? {
+            ReplyBody::UpdateConflicts(conflicts) => Ok(conflicts),
             _ => Err(ClientError::UnexpectedReply),
         }
     }

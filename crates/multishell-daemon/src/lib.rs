@@ -63,15 +63,15 @@ pub use file_reading::{
     opens_in_default_application,
 };
 pub use git::{
-    BranchDeletion, BranchUpstream, ChangeKind, ChangesSince, FileChange, FileLines, FileListing,
-    FileListingOrder, FileMarks, FolderEntry, FolderKind, ListedComparison, ListedWorktree,
-    MATCH_LIMIT, MergeEvidence, MergeState, NewWorktreeBranches, StatusCounting,
-    TRACKED_PATH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
-    TextSearchResults, WorktreeStatus, is_valid_branch_name,
+    BranchDeletion, BranchUpstream, ChangeKind, ChangesSince, DefaultBranch, FileChange, FileLines,
+    FileListing, FileListingOrder, FileMarks, FolderEntry, FolderKind, ListedComparison,
+    ListedWorktree, MATCH_LIMIT, MergeEvidence, MergeState, MergeVerdict, NewWorktreeBranches,
+    StatusCounting, TRACKED_PATH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit,
+    TextSearchQuery, TextSearchResults, WorktreeStatus, is_valid_branch_name,
 };
 pub use git_watch::{
-    DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,
-    WatchedPanel, WatchedProject, WatchedWorktree, WatcherBatch,
+    FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading, WatchedPanel,
+    WatchedProject, WatchedWorktree, WatcherBatch,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;

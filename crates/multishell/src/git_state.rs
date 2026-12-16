@@ -17,8 +17,8 @@ use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::{
-    Client, DefaultBranchName, FileMarks, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
-    StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
+    Client, DefaultBranch, FileMarks, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
+    MergeVerdict, StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
 };
 
 pub(crate) use badge::{
@@ -47,9 +47,11 @@ const RELIST_INTERVAL: Duration = Duration::from_secs(60);
 pub(crate) struct GitState {
     statuses: HashMap<PathBuf, WorktreeStatus>,
     /// `None` where a scan found none, absent until the first scan.
-    default_branches: HashMap<ProjectId, Option<DefaultBranchName>>,
+    default_branches: HashMap<ProjectId, Option<DefaultBranch>>,
     last_commits: HashMap<ProjectId, HashMap<String, i64>>,
-    merges: HashMap<ProjectId, HashMap<String, MergeState>>,
+    /// The commit each worktree's branch is at, by branch.
+    tips: HashMap<ProjectId, HashMap<String, String>>,
+    merges: HashMap<ProjectId, HashMap<String, MergeVerdict>>,
     is_frontmost: bool,
     /// The workspace window is on screen, another app's in front of it or not.
     is_window_visible: bool,
@@ -180,15 +182,17 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
             project,
             default_branch,
             last_commits,
+            tips,
         } => {
             let state = cx.global_mut::<GitState>();
             state
                 .default_branches
                 .insert(project.clone(), default_branch);
-            state.last_commits.insert(project, last_commits);
+            state.last_commits.insert(project.clone(), last_commits);
+            state.tips.insert(project, tips);
         }
-        GitStateEvent::Merges { project, states } => {
-            cx.global_mut::<GitState>().merges.insert(project, states);
+        GitStateEvent::Merges { project, verdicts } => {
+            cx.global_mut::<GitState>().merges.insert(project, verdicts);
         }
         GitStateEvent::ProjectPresence {
             project,
@@ -310,6 +314,7 @@ fn forget_gone(cx: &mut App) {
     state
         .last_commits
         .retain(|project, _| projects.contains(project));
+    state.tips.retain(|project, _| projects.contains(project));
     state.merges.retain(|project, _| projects.contains(project));
     services::forget_projects_but(|project| projects.contains(project), cx);
     services::forget_pages_but(|worktree| worktrees.contains(worktree), cx);
@@ -507,7 +512,7 @@ pub(crate) fn trunk_of<'a>(project: &Path, cx: &'a App) -> Option<&'a str> {
 }
 
 /// The base the project's merges are measured against; `None` until a scan finds one.
-pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a DefaultBranchName> {
+pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a DefaultBranch> {
     match default_branch_search(project, cx) {
         DefaultBranchSearch::Found(branch) => Some(branch),
         DefaultBranchSearch::Looking | DefaultBranchSearch::NoneFound => None,
@@ -518,7 +523,7 @@ pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a D
 pub(crate) enum DefaultBranchSearch<'a> {
     Looking,
     NoneFound,
-    Found(&'a DefaultBranchName),
+    Found(&'a DefaultBranch),
 }
 
 /// A project whose folder is gone is never scanned, so it is not being looked for.
@@ -537,7 +542,7 @@ pub(crate) fn default_branch_search<'a>(project: &Path, cx: &'a App) -> DefaultB
 /// Its verdict, for a worktree the badge could ever apply to. git's own proof
 /// stands; a merged pull request is proof where git has none.
 pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<Cow<'a, MergeState>> {
-    let by_git = merge_state_by_git(worktree, cx);
+    let by_git = merge_verdict_of(worktree, cx).map(|it| &it.state);
     if is_certainly_merged(by_git) {
         return by_git.map(Cow::Borrowed);
     }
@@ -554,7 +559,8 @@ pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<Cow
     }
 }
 
-fn merge_state_by_git<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
+/// git's own, whatever its branch or base has moved to since.
+pub(crate) fn merge_verdict_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeVerdict> {
     if !merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
         return None;
     }
@@ -562,6 +568,13 @@ fn merge_state_by_git<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeS
         .merges
         .get(&worktree.project_id)?
         .get(worktree.branch.as_ref()?)
+}
+
+/// Where its branch is now, which its listed `HEAD` says only at the next listing.
+pub(crate) fn branch_tip_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a str> {
+    let state = cx.try_global::<GitState>()?;
+    let tips = state.tips.get(&worktree.project_id)?;
+    Some(tips.get(worktree.branch.as_ref()?)?)
 }
 
 /// Seconds since the epoch of its branch's last commit.
@@ -619,15 +632,32 @@ pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx
     take_event(GitStateEvent::Status { worktree, status }, cx);
 }
 
+/// `short_name` as git prints it: `origin/main`, or `main` where no remote holds it.
+#[cfg(test)]
+pub(crate) fn default_branch_for_test(short_name: &str) -> DefaultBranch {
+    let (folder, name_without_remote) = match short_name.split_once('/') {
+        Some((_, branch)) => ("remotes", branch),
+        None => ("heads", short_name),
+    };
+    DefaultBranch {
+        short_name: short_name.to_owned(),
+        name_without_remote: name_without_remote.to_owned(),
+        tip: format!("tip-of-{short_name}"),
+        full_name: format!("refs/{folder}/{short_name}"),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn hear_merge_for_test(worktree: &Worktree, state: MergeState, cx: &mut App) {
+    let branch_tip = branch_tip_of(worktree, cx).unwrap_or_default().to_owned();
     cx.default_global::<GitState>();
+    let verdict = MergeVerdict { state, branch_tip };
     let event = GitStateEvent::Merges {
         project: worktree.project_id.clone(),
-        states: worktree
+        verdicts: worktree
             .branch
             .clone()
-            .map(|it| (it, state))
+            .map(|it| (it, verdict))
             .into_iter()
             .collect(),
     };
@@ -637,7 +667,17 @@ pub(crate) fn hear_merge_for_test(worktree: &Worktree, state: MergeState, cx: &m
 #[cfg(test)]
 pub(crate) fn hear_default_branch_for_test(
     project: PathBuf,
-    default_branch: Option<DefaultBranchName>,
+    default_branch: Option<DefaultBranch>,
+    cx: &mut App,
+) {
+    hear_branches_for_test(project, default_branch, &[], cx);
+}
+
+#[cfg(test)]
+pub(crate) fn hear_branches_for_test(
+    project: PathBuf,
+    default_branch: Option<DefaultBranch>,
+    tips: &[(&str, &str)],
     cx: &mut App,
 ) {
     cx.default_global::<GitState>();
@@ -645,6 +685,10 @@ pub(crate) fn hear_default_branch_for_test(
         project,
         default_branch,
         last_commits: HashMap::new(),
+        tips: tips
+            .iter()
+            .map(|(branch, tip)| ((*branch).to_owned(), (*tip).to_owned()))
+            .collect(),
     };
     take_event(event, cx);
 }
@@ -722,10 +766,7 @@ mod tests {
             local_tip: Some("def5678".to_owned()),
             ..at_its_head.clone()
         };
-        let trunk = DefaultBranchName {
-            short_name: "origin/main".to_owned(),
-            name_without_remote: "main".to_owned(),
-        };
+        let trunk = default_branch_for_test("origin/main");
         let merged_by = |evidence| MergeState::Merged {
             evidence,
             into: "origin/main".to_owned(),
@@ -1165,10 +1206,7 @@ mod tests {
     #[test]
     fn a_default_branch_is_looked_for_until_a_scan_answers_with_one_or_none() {
         let project = PathBuf::from("/repos/acme");
-        let main = DefaultBranchName {
-            short_name: "origin/main".to_owned(),
-            name_without_remote: "main".to_owned(),
-        };
+        let main = default_branch_for_test("origin/main");
         let cx = gpui::TestAppContext::single();
         cx.update(|cx| {
             assert_eq!(

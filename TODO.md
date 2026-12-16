@@ -942,7 +942,7 @@ capture.sh does.
         clone.
   - [x] What launch selects, ports kept from a hook still running, and nested
         projects.
-  - [ ] Worktrees added from another machine on a share, a tag named like the
+  - [x] Worktrees added from another machine on a share, a tag named like the
         base, an abort past a failing conflict read, the list after a branch
         moved, and merge verdicts gone stale.
   - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's

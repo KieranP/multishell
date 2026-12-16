@@ -354,6 +354,7 @@ async fn answer(
         | RequestBody::FetchBase { .. }
         | RequestBody::UpdateFromBase(_)
         | RequestBody::ReadUnfinishedUpdate { .. }
+        | RequestBody::ReadUpdateConflicts { .. }
         | RequestBody::AbortUpdate(_)
         | RequestBody::CheckBranchPush(_)
         | RequestBody::PushBranch(_)
