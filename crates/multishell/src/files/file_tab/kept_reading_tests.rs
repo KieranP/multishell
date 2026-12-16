@@ -4,6 +4,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use image::ImageFormat;
 use multishell_daemon::{ImageBytes, LineKind, TEXT_SIZE_LIMIT};
 
+use super::super::sideways_scroll::ColumnsLook;
 use super::tests::{boxed_row, show_deleted, show_rows, shown_tab, step};
 use super::*;
 
@@ -277,11 +278,16 @@ fn rust_text(text: &str) -> FileContent {
     }
 }
 
-fn coloured_ranges(view: &FileTab) -> Option<usize> {
+fn text_shown(view: &FileTab) -> Option<Arc<FileRows>> {
     match &view.shown {
-        Shown::Text(rows) => Some(rows.unified.iter().map(|row| row.spans.len()).sum()),
+        Shown::Text(rows) => Some(rows.clone()),
         _ => None,
     }
+}
+
+fn coloured_ranges(view: &FileTab) -> Option<usize> {
+    let rows = text_shown(view)?;
+    Some(rows.unified.iter().map(|row| row.spans.len()).sum())
 }
 
 #[gpui::test]
@@ -311,6 +317,37 @@ fn a_first_read_shows_its_text_before_its_colours_and_a_later_one_comes_with_the
         view.land(later, false, cx);
         assert!(coloured_ranges(view) > Some(0));
         assert!(lines.is_none());
+    });
+}
+
+#[gpui::test]
+fn colours_land_in_the_columns_already_measured_for_their_text(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    let lines = vec![DiffLine::new(
+        LineKind::Context,
+        Some(1),
+        Some(1),
+        "fn a() {}",
+    )];
+    let (rows, _) = read_rows(lines.clone(), false, false, "notes", true);
+    view.update(cx, |view, cx| {
+        view.land(Built::Text(rows.clone()), false, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| {
+        let look = ColumnsLook {
+            font_family: file_font(cx).0,
+            font_size: file_font(cx).1,
+            is_split: false,
+        };
+        let uncoloured = text_shown(view).unwrap();
+        view.land_colours(&uncoloured, coloured_rows(rows, &lines, "a.rs"), cx);
+
+        let measured = view.measured_columns.as_ref().unwrap();
+        assert!(measured.are_of(&text_shown(view).unwrap(), &look));
+        assert!(!measured.columns[0].rows[0].spans.is_empty());
     });
 }
 

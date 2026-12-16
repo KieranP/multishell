@@ -636,17 +636,30 @@ impl AllChangesTab {
             cx.background_spawn(async move { coloured_rows(to_colour, &lines, &of_path) });
         cx.spawn(async move |view, cx| {
             let coloured = colouring.await;
-            let _gone = view.update(cx, |view, cx| {
-                let file = view.files.iter_mut().find(|it| it.change.path == path);
-                if let Some(Content::Rows(shown)) = file.map(|file| &mut file.content)
-                    && Arc::ptr_eq(shown, &rows)
-                {
-                    *shown = Arc::new(coloured);
-                    cx.notify();
-                }
-            });
+            let _gone = view.update(cx, |view, cx| view.land_colours(&path, &rows, coloured, cx));
         })
         .detach();
+    }
+
+    fn land_colours(
+        &mut self,
+        path: &str,
+        uncoloured: &Arc<FileRows>,
+        coloured: FileRows,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let file = self.files.iter_mut().find(|it| it.change.path == path);
+        let Some(Content::Rows(shown)) = file.map(|file| &mut file.content) else {
+            return;
+        };
+        if !Arc::ptr_eq(shown, uncoloured) {
+            return;
+        }
+        *shown = Arc::new(coloured);
+        if let Some(measured) = self.column_cache.get_mut(path) {
+            measured.take_colours(uncoloured, shown);
+        }
+        cx.notify();
     }
 
     fn land_file(

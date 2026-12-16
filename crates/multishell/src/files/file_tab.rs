@@ -564,14 +564,26 @@ impl FileTab {
         let colouring = cx.background_spawn(async move { coloured_rows(to_colour, &lines, &path) });
         cx.spawn(async move |view, cx| {
             let coloured = colouring.await;
-            let _gone = view.update(cx, |view, cx| {
-                if matches!(&view.shown, Shown::Text(shown) if Arc::ptr_eq(shown, &rows)) {
-                    view.shown = Shown::Text(Arc::new(coloured));
-                    cx.notify();
-                }
-            });
+            let _gone = view.update(cx, |view, cx| view.land_colours(&rows, coloured, cx));
         })
         .detach();
+    }
+
+    fn land_colours(
+        &mut self,
+        uncoloured: &Arc<FileRows>,
+        coloured: FileRows,
+        cx: &mut Context<FileTab>,
+    ) {
+        if !matches!(&self.shown, Shown::Text(shown) if Arc::ptr_eq(shown, uncoloured)) {
+            return;
+        }
+        let coloured = Arc::new(coloured);
+        if let Some(measured) = &mut self.measured_columns {
+            measured.take_colours(uncoloured, &coloured);
+        }
+        self.shown = Shown::Text(coloured);
+        cx.notify();
     }
 
     /// Comments and the composer stay on the lines they quote, a gone file's on

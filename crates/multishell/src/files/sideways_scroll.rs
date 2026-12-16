@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{SharedString, Window, px};
 
 use super::diff_rows::FileRows;
-use super::diff_view::{Column, SPLIT_DIVIDER_WIDTH, columns, row_height};
+use super::diff_view::{Column, SPLIT_DIVIDER_WIDTH, column_rows, columns, row_height};
 use super::file_tab_view::{measured_width, shaped_line};
 use super::text_selection::{SelectedColumn, TextPoint, side_past};
 
@@ -16,6 +16,8 @@ const ROOM_AFTER_TEXT: f32 = 24.0;
 const FIXED_PITCH_TOLERANCE: f32 = 0.01;
 /// The widest glyph measured, U+FDFD, is 5.3 monospaced advances in one UTF-16 unit.
 const WIDEST_UNIT_IN_ASCII_ADVANCES: f32 = 6.0;
+/// Shaping rounds, so lines of as many wide characters differ by less than this.
+const TOO_NEAR_TO_MEASURE: f32 = 1.0;
 
 /// What a file's columns are built for.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,7 +59,7 @@ impl MeasuredColumns {
         let (family, size) = (&look.font_family, look.font_size);
         let width_of = |text: &str| measured_width(window, family, size, text);
         let columns = columns(rows, look.is_split, width_of("0"), row_height(size));
-        let advances = AsciiAdvances::of(family, size, window);
+        let advances = Advances::of(family, size, window);
         let text_widths = columns
             .iter()
             .map(|column| {
@@ -75,6 +77,19 @@ impl MeasuredColumns {
 
     pub(super) fn are_of(&self, rows: &Arc<FileRows>, look: &ColumnsLook) -> bool {
         Arc::ptr_eq(&self.rows, rows) && self.look == *look
+    }
+
+    /// Colours move no text, so only the rows are taken, where these columns
+    /// are of `uncoloured`.
+    pub(super) fn take_colours(&mut self, uncoloured: &Arc<FileRows>, coloured: &Arc<FileRows>) {
+        if !Arc::ptr_eq(&self.rows, uncoloured) {
+            return;
+        }
+        self.rows = coloured.clone();
+        let rows = column_rows(coloured, self.look.is_split);
+        for (column, rows) in self.columns.iter_mut().zip(rows) {
+            column.rows = Arc::new(rows.clone());
+        }
     }
 
     /// The furthest the columns scroll, together, with `width` between them.
@@ -150,15 +165,21 @@ impl MeasuredColumns {
     }
 }
 
-/// How wide a font's printable ASCII characters are.
+/// How wide a font draws the characters that make up most lines. An ideograph
+/// comes from a fallback font, 0.94 of the size beside the system's own face
+/// and the whole of it beside Menlo.
 #[derive(Clone, Copy)]
-struct AsciiAdvances {
-    widest: f32,
+struct Advances {
+    widest_ascii: f32,
     is_fixed_pitch: bool,
+    ideograph: f32,
+    hangul: f32,
 }
 
-impl AsciiAdvances {
-    fn of(family: &SharedString, size: f32, window: &Window) -> AsciiAdvances {
+impl Advances {
+    fn of(family: &SharedString, size: f32, window: &Window) -> Advances {
+        let ideograph = measured_width(window, family, size, "\u{6F22}");
+        let hangul = measured_width(window, family, size, "\u{AC00}");
         let text_system = window.text_system();
         let font = text_system.resolve_font(&gpui::font(family.clone()));
         let advances: Option<Vec<f32>> = (' '..='~')
@@ -168,16 +189,35 @@ impl AsciiAdvances {
             })
             .collect();
         let Some(advances) = advances else {
-            return AsciiAdvances {
-                widest: size,
+            return Advances {
+                widest_ascii: size,
                 is_fixed_pitch: false,
+                ideograph,
+                hangul,
             };
         };
         let widest = advances.iter().copied().fold(0.0, f32::max);
         let narrowest = advances.iter().copied().fold(f32::INFINITY, f32::min);
-        AsciiAdvances {
-            widest,
+        Advances {
+            widest_ascii: widest,
             is_fixed_pitch: widest - narrowest < FIXED_PITCH_TOLERANCE,
+            ideograph,
+            hangul,
+        }
+    }
+
+    /// No less than `character` is drawn across.
+    fn bound_of(self, character: char) -> f32 {
+        match character {
+            ' '..='~' => self.widest_ascii,
+            '\u{3000}'..='\u{3029}'
+            | '\u{3041}'..='\u{3096}'
+            | '\u{30A0}'..='\u{30FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{FF01}'..='\u{FF60}' => self.ideograph,
+            '\u{AC00}'..='\u{D7A3}' => self.hangul,
+            other => other.len_utf16() as f32 * WIDEST_UNIT_IN_ASCII_ADVANCES * self.widest_ascii,
         }
     }
 }
@@ -186,29 +226,27 @@ impl AsciiAdvances {
 /// in a fixed-pitch font is counted, and one that could not be widest is skipped.
 fn widest_line<'a>(
     lines: impl Iterator<Item = &'a str>,
-    advances: AsciiAdvances,
+    advances: Advances,
     width_of: impl Fn(&str) -> f32,
 ) -> f32 {
     let mut widest: f32 = 0.0;
     let mut unmeasured: Vec<(f32, &str)> = Vec::new();
     for line in lines {
-        let plain_count = line.bytes().filter(|it| matches!(it, b' '..=b'~')).count();
-        let is_plain = plain_count == line.len();
-        if is_plain && advances.is_fixed_pitch {
-            widest = widest.max(plain_count as f32 * advances.widest);
+        if line.bytes().all(|it| matches!(it, b' '..=b'~')) {
+            let width = line.len() as f32 * advances.widest_ascii;
+            if advances.is_fixed_pitch {
+                widest = widest.max(width);
+            } else {
+                unmeasured.push((width, line));
+            }
             continue;
         }
-        let other_count = if is_plain {
-            0
-        } else {
-            line.encode_utf16().count() - plain_count
-        };
-        let bound = plain_count as f32 + other_count as f32 * WIDEST_UNIT_IN_ASCII_ADVANCES;
-        unmeasured.push((bound * advances.widest, line));
+        let bound = line.chars().map(|it| advances.bound_of(it)).sum();
+        unmeasured.push((bound, line));
     }
     unmeasured.sort_by(|(one, _), (other, _)| other.total_cmp(one));
     for (bound, line) in unmeasured {
-        if bound <= widest {
+        if bound <= widest + TOO_NEAR_TO_MEASURE {
             break;
         }
         widest = widest.max(width_of(line));
@@ -231,6 +269,7 @@ mod tests {
     use super::super::find_matches::LineMatch;
     use super::super::wheel_axis::tests::swipe;
     use super::*;
+    use crate::appearance::MONOSPACED_FAMILY;
     use crate::terminal::AUTOSCROLL_INTERVAL;
 
     const FONT_SIZE: f32 = 12.0;
@@ -484,7 +523,16 @@ mod tests {
 
     const WIDE: &str = "\u{6F22}";
 
-    fn measured(lines: &[&str], advances: AsciiAdvances) -> (f32, Vec<String>) {
+    fn advances(widest_ascii: f32, is_fixed_pitch: bool) -> Advances {
+        Advances {
+            widest_ascii,
+            is_fixed_pitch,
+            ideograph: 20.0,
+            hangul: 18.0,
+        }
+    }
+
+    fn measured(lines: &[&str], advances: Advances) -> (f32, Vec<String>) {
         let asked = RefCell::new(Vec::new());
         let widest = widest_line(lines.iter().copied(), advances, |text| {
             asked.borrow_mut().push(text.to_owned());
@@ -495,27 +543,55 @@ mod tests {
 
     #[test]
     fn only_a_line_that_could_be_the_widest_is_measured() {
-        let fixed = AsciiAdvances {
-            widest: 10.0,
-            is_fixed_pitch: true,
-        };
-        let (two_wide, three_wide) = (WIDE.repeat(2), WIDE.repeat(3));
+        let fixed = advances(10.0, true);
+        let (two_accents, three_accents) = ("\u{E9}".repeat(2), "\u{E9}".repeat(3));
 
-        let (widest, asked) = measured(&["abcdefghijkl", &two_wide, &three_wide], fixed);
-        assert_eq!((widest, asked), (120.0, vec![three_wide]));
+        let (widest, asked) = measured(&["abcdefghijkl", &two_accents, &three_accents], fixed);
+        assert_eq!((widest, asked), (120.0, vec![three_accents]));
 
-        let (widest, _) = measured(&["abc", &two_wide], fixed);
+        let (widest, _) = measured(&["abc", &WIDE.repeat(2)], fixed);
         assert_eq!(widest, 40.0);
     }
 
     #[test]
-    fn a_proportional_fonts_plain_lines_are_measured_too() {
-        let proportional = AsciiAdvances {
-            widest: 15.0,
-            is_fixed_pitch: false,
-        };
+    fn of_many_lines_of_wide_characters_one_of_the_widest_is_measured() {
+        let lines: Vec<String> = (0..9).map(|line| WIDE.repeat(4 + line % 3)).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
 
-        let (widest, asked) = measured(&["abcd", "ab"], proportional);
+        let (widest, asked) = measured(&lines, advances(10.0, true));
+
+        assert_eq!((widest, asked), (120.0, vec![WIDE.repeat(6)]));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_wide_character_is_drawn_wider_than_its_bound_in_a_macs_fonts() {
+        let text_system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+        let dispatcher = gpui::TestDispatcher::new(0);
+        let mut cx = TestAppContext::build_with_text_system(dispatcher, None, text_system);
+        let window = cx.add_window(|_, _| gpui::Empty);
+        for family in [MONOSPACED_FAMILY, "Menlo", "Monaco"] {
+            let family = SharedString::from(family);
+            let wider: Vec<char> = window
+                .update(&mut cx, |_, window, _| {
+                    let advances = Advances::of(&family, FONT_SIZE, window);
+                    ('\u{3000}'..='\u{FF60}')
+                        .step_by(11)
+                        .filter(|character| {
+                            let text = character.to_string();
+                            let width = measured_width(window, &family, FONT_SIZE, &text);
+                            width > advances.bound_of(*character) + FIXED_PITCH_TOLERANCE
+                        })
+                        .collect()
+                })
+                .unwrap();
+            assert!(wider.is_empty(), "{family}: {wider:?}");
+        }
+    }
+
+    #[test]
+    fn a_proportional_fonts_plain_lines_are_measured_too() {
+        let (widest, asked) = measured(&["abcd", "ab"], advances(15.0, false));
 
         assert_eq!((widest, asked), (40.0, vec!["abcd".to_owned()]));
     }

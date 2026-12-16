@@ -686,6 +686,14 @@ fn gutter(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> imp
         .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
 }
 
+/// The rows of each column, left to right.
+pub(super) fn column_rows(rows: &FileRows, shows_split: bool) -> Vec<&Vec<DiffRow>> {
+    match (&rows.split, shows_split) {
+        (Some(split), true) => vec![&split.committed, &split.on_disk],
+        _ => vec![&rows.unified],
+    }
+}
+
 /// The columns a file's rows draw in: one for Unified, two for Split, the last
 /// the one find searches.
 pub(super) fn columns(
@@ -707,12 +715,15 @@ pub(super) fn columns(
             selected: None,
         }
     };
-    match (&rows.split, shows_split) {
-        (Some(split), true) => vec![
-            column(&split.committed, DiffSide::Committed),
-            column(&split.on_disk, DiffSide::OnDisk),
+    match column_rows(rows, shows_split).as_slice() {
+        [committed, on_disk] => vec![
+            column(committed, DiffSide::Committed),
+            column(on_disk, DiffSide::OnDisk),
         ],
-        _ => vec![column(&rows.unified, DiffSide::OnDisk)],
+        unified => unified
+            .iter()
+            .map(|lines| column(lines, DiffSide::OnDisk))
+            .collect(),
     }
 }
 
