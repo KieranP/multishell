@@ -82,18 +82,22 @@ To run once:
         them are kept while it is away.
   - [ ] Pushing a branch and asking git what came after a merge stay on the
         host.
-- [ ] Two crates taken out of the app's, which is 167,000 lines with its tests
+- [ ] Three crates taken out of the app's, which is 167,000 lines with its tests
       and compiles whole at any edit (owner's yes, 2026-12-17). Time a rebuild
       after a one-line edit first and again after each.
   - [ ] The shared controls: `components` with `theme`, 10,700 lines, so the
         compiler holds the rule that a control knows no feature. They use 11
         other modules, such as text sizes and wording, which move along or are
         passed in.
+  - [ ] `platform`, 2,900 lines: one crate with the macOS and Linux code side by
+        side, so each call has one signature (owner's yes, 2026-12-17). It holds
+        all the app's `unsafe`, which the app's crate can then forbid. Wording
+        and error logging are passed in. After the controls.
   - [ ] The window's terminal whole, parsing and drawing (owner's wish): the
         screen, selection, links, keys, fonts, Ghostty's settings and the grid's
         painters, 21,800 lines. The app keeps what ties a pane to its session,
         host, tab, alerts and menus, and passes in colours and sizes. After step
-        3 and the controls, which it draws with.
+        3 and the two above, which it uses.
   - The daemon's own screen stays in the daemon: a host with no display runs it,
     so it can link nothing that draws.
   - `multishell-rendered-page` stays a crate: it alone may reach the network.
