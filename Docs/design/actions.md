@@ -7,7 +7,7 @@ bottom.
 The Rust app has the Actions page and runs an action from the play menu, the
 Terminal menu, the quick switcher and its keys. Until it has the restart
 question, a pick of an action whose tab is still in use shows that tab and
-starts nothing. It has no `actions` commands and no play mark on tabs and rows.
+starts nothing. It has no `actions` commands.
 GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
 Move Down on a row until it does.
 

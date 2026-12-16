@@ -19,7 +19,7 @@ use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use crate::agent_launch::agent_display_name;
-use crate::agents::{agent_at_prompt, pane_mark};
+use crate::agents::{PaneMark, agent_at_prompt, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
@@ -426,8 +426,9 @@ impl TabArea {
                     agent_name: agent_name.as_deref(),
                 });
                 let ground = GlyphGround { ring, wash };
+                let mark = PaneMark::of(agent.as_deref(), is_action_tab(&terminal, cx));
                 let glyph = state_glyph(
-                    terminal, state, agent, ground, theme, metrics, text_color, cx,
+                    terminal, state, mark, ground, theme, metrics, text_color, cx,
                 );
                 (glyph, spoken)
             }
@@ -863,19 +864,26 @@ struct GlyphGround {
     wash: Option<Hsla>,
 }
 
-/// A split tab's own symbol, its panes being more than one, gives way to the
-/// mark of an agent in the focused pane.
-fn shows_split_symbol(agent: Option<&str>, tab: &TerminalTab) -> bool {
-    agent.is_none() && !tab.root.is_leaf()
+/// Whether its focused pane is an action's, as its agent is that pane's.
+fn is_action_tab(tab: &TerminalTab, cx: &App) -> bool {
+    saved_workspace(cx)
+        .and_then(|workspace| workspace.session(tab.focused_session_id))
+        .is_some_and(|session| session.action_name.is_some())
 }
 
-/// The focused pane's agent mark, else the split or terminal glyph, its state badged on
-/// the corner; while there is a state it is a button that clears it.
+/// A split tab's own symbol, its panes being more than one, gives way to the
+/// mark of an agent in the focused pane.
+fn shows_split_symbol(mark: PaneMark<'_>, tab: &TerminalTab) -> bool {
+    !matches!(mark, PaneMark::Agent(_)) && !tab.root.is_leaf()
+}
+
+/// The focused pane's mark or the split symbol, its state badged on the corner;
+/// while there is a state it is a button that clears it.
 #[allow(clippy::too_many_arguments)]
 fn state_glyph(
     tab: TerminalTab,
     state: Option<SessionState>,
-    agent: Option<String>,
+    mark: PaneMark<'_>,
     ground: GlyphGround,
     theme: &Theme,
     metrics: Metrics,
@@ -888,10 +896,10 @@ fn state_glyph(
         let color = theme.interface_color(dot_color_key(state), InterfaceSection::States);
         state_dot(dot_kind(state), color, layout.diameter)
     });
-    let mark = if shows_split_symbol(agent.as_deref(), &tab) {
+    let mark = if shows_split_symbol(mark, &tab) {
         glyph(Icon::SplitRight, size, SPLIT_ASPECT_RATIO, text_color).into_any_element()
     } else {
-        pane_mark(agent.as_deref(), size, text_color, theme)
+        pane_mark(mark, size, text_color, theme)
     };
     let badged = with_corner_badge(mark, badge, layout, ground.ring, ground.wash);
     if state.is_none() {
@@ -1022,8 +1030,10 @@ mod tests {
         store.split_focused_pane(whole.id, SplitAxis::Horizontal);
         let split = store.workspace().tab(whole.id).unwrap();
 
-        assert!(!shows_split_symbol(None, &whole));
-        assert!(shows_split_symbol(None, split));
-        assert!(!shows_split_symbol(Some("claude"), split));
+        assert!(!shows_split_symbol(PaneMark::Shell, &whole));
+        assert!(!shows_split_symbol(PaneMark::Action, &whole));
+        assert!(shows_split_symbol(PaneMark::Shell, split));
+        assert!(shows_split_symbol(PaneMark::Action, split));
+        assert!(!shows_split_symbol(PaneMark::Agent("claude"), split));
     }
 }

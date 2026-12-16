@@ -321,6 +321,7 @@ mod tests {
             state: Some(SessionState::Running),
             is_focused: true,
             agent: Some("claude".to_owned()),
+            is_action: false,
             since: Some(Instant::now()),
             workers: vec![sample_worker("a"), sample_worker("b")],
         };
@@ -333,7 +334,11 @@ mod tests {
             workers: Vec::new(),
             ..busy.clone()
         };
-        for row in [busy, plain] {
+        let action = PaneRow {
+            is_action: true,
+            ..plain.clone()
+        };
+        for row in [busy, plain, action] {
             let drawn = row.clone();
             assert_measured_as_laid_out(laid_out_and_measured(
                 move |measure, cx| {

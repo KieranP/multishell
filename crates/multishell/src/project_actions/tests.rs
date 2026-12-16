@@ -4,7 +4,7 @@ use std::time::Duration;
 use gpui::{Modifiers, VisualTestContext, WindowHandle};
 use multishell_core::model::settings::{
     ConfinedPaths, KeyCombination, ProjectAction, ProjectSettings, ShortcutCommand,
-    ShortcutOverrides, ShortcutPlatform,
+    ShortcutOverride, ShortcutOverrides, ShortcutPlatform,
 };
 use multishell_core::model::tabs::TerminalTab;
 use multishell_core::shared::hex_digest::sha256_hex;
@@ -12,6 +12,7 @@ use multishell_daemon::SharedSettingsReading;
 
 use super::*;
 use crate::menus::{self, MenuFacts, listed_items};
+use crate::quick_switcher::{SwitcherRow, SwitcherRowKind};
 use crate::shared_settings::hear_reading;
 use crate::terminal::RunFirst;
 use crate::workspace::Workspace;
@@ -145,15 +146,23 @@ impl Opened {
     }
 
     fn switcher_lists(&mut self, title: &str) -> bool {
+        self.switcher_row(ShortcutCommand::QuickSwitcherCommands, title)
+            .is_some()
+    }
+
+    fn switcher_row(&mut self, scope: ShortcutCommand, title: &str) -> Option<SwitcherRow> {
         self.window
             .update(&mut self.cx, |workspace, window, cx| {
-                workspace.run_menu_command(ShortcutCommand::QuickSwitcherCommands, window, cx);
+                workspace.run_menu_command(scope, window, cx);
                 let switcher = workspace.quick_switcher().unwrap().clone();
-                let results = switcher.update(cx, |switcher, cx| switcher.results(cx));
+                let results = switcher.update(cx, |switcher, cx| {
+                    switcher.type_text(title, cx);
+                    switcher.results(cx)
+                });
                 let mut rows = results.sections.into_iter().flat_map(|it| it.rows);
-                let is_listed = rows.any(|row| row.title.ends_with(title));
-                workspace.run_menu_command(ShortcutCommand::QuickSwitcherCommands, window, cx);
-                is_listed
+                let found = rows.find(|row| row.title.ends_with(title));
+                workspace.run_menu_command(scope, window, cx);
+                found
             })
             .unwrap()
     }
@@ -250,6 +259,43 @@ fn the_play_menu_runs_the_action_clicked() {
     opened.click("context-menu-item 1");
     assert_eq!(opened.run_first(), RunFirst::Action("npm run dev".into()));
     assert!(opened.cx.debug_bounds("context-menu-item 1").is_none());
+}
+
+#[test]
+fn a_menu_command_given_an_actions_keys_wins_them() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    let keys = KeyCombination::from_spelling("ctrl+alt+s").unwrap();
+    opened.change_settings(|settings| settings.action_shortcuts.set(Some(keys), "Serve"));
+    opened.cx.update(|_, cx| {
+        let mut shortcuts = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        shortcuts.set(Some(ShortcutOverride::Keys(keys)), ShortcutCommand::NewTab);
+        change(cx, |store| store.set_shortcut_overrides(shortcuts));
+    });
+    opened.cx.run_until_parked();
+
+    opened.press_serve_keys();
+
+    assert_eq!(opened.run_first(), RunFirst::Nothing);
+}
+
+#[test]
+fn an_actions_pane_is_told_from_a_shells_in_the_sidebar_and_the_switcher() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.run("Serve");
+
+    let rows = opened
+        .window
+        .read_with(&opened.cx, |workspace, cx| {
+            let area = workspace.tab_area_in_view(cx).unwrap();
+            area.read(cx).pane_rows(cx)
+        })
+        .unwrap();
+    let marks: Vec<_> = rows.iter().map(|row| row.is_action).collect();
+    assert_eq!(marks, [true]);
+    let row = opened
+        .switcher_row(ShortcutCommand::QuickSwitcher, "Serve")
+        .unwrap();
+    assert_eq!(row.kind, SwitcherRowKind::Shell { is_action: true });
 }
 
 #[test]

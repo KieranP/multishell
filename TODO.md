@@ -810,14 +810,14 @@ capture.sh does.
 <details open>
 <summary>[ ] 21. Project actions</summary>
 
-- [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
+- [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
   - [x] Running one from each, in a tab of its name that its next run takes.
   - [x] The detail header's play button, beside the worktree menu.
   - [x] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
   - [x] Keys taken from the panes only where the action is in force.
-  - [ ] The action's play mark on tabs, sidebar pane rows, board cards and
+  - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
 - [ ] 21b. A run's life:
   - [ ] The restart prompt, before replacing a tab still running something.

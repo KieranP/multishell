@@ -53,8 +53,10 @@ pub(crate) enum SwitcherRowKind {
         tint: Option<usize>,
         is_missing: bool,
     },
-    /// A pane with a shell at its prompt.
-    Shell,
+    /// A pane with no agent at its prompt.
+    Shell {
+        is_action: bool,
+    },
     Worktree,
 }
 
@@ -68,7 +70,7 @@ impl SwitcherRowKind {
             SwitcherRowKind::File => "file",
             SwitcherRowKind::FileTab => "file-tab",
             SwitcherRowKind::Project { .. } => "project",
-            SwitcherRowKind::Shell => "shell",
+            SwitcherRowKind::Shell { .. } => "shell",
             SwitcherRowKind::Worktree => "worktree",
         }
     }
