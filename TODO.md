@@ -367,6 +367,7 @@ capture.sh does.
       are in Docs/develop/rust-port.md. Swift's covers:
   - [x] The page's HTML and style, built and tested in
         `multishell-rendered-page`; nothing draws it yet.
+  - [x] The public-address-only HTTPS client for remote images, there too.
   - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,

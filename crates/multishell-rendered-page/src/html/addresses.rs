@@ -1,9 +1,7 @@
 use super::tags::Tag;
+use crate::remote_images::REMOTE_IMAGE_PREFIX;
 
 const WEB_PREFIX: &str = "https://";
-/// A remote image is named under our own scheme, so nothing else a page names over `https:`, a
-/// stylesheet's background say, is ever fetched.
-const REMOTE_IMAGE_PREFIX: &str = "multishell-remote://";
 
 /// `tag` with each `src` and `href` read as GitHub reads it.
 pub(super) fn rewritten(tag: &Tag<'_>) -> String {
