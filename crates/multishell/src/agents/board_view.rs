@@ -17,7 +17,7 @@ use super::board::{AgentBoard, BoardCard, BoardColumn};
 use super::board_layout::{BoardLayout, columns_room};
 use super::clock::{ELAPSED_TICK, redraw_every};
 use super::elapsed::short_elapsed_since;
-use super::mark::pane_mark;
+use super::mark::{PaneMark, pane_mark};
 use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
 use crate::appearance::Appearance;
@@ -309,7 +309,7 @@ impl AgentBoardView {
                 ))
             })
             .child(pane_mark(
-                card.agent.as_deref(),
+                PaneMark::of(card.agent.as_deref(), card.is_action),
                 metrics.card_pane_glyph_size(),
                 color(InterfaceColorKey::TextSecondary),
                 theme,

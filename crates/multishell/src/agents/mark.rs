@@ -1,5 +1,6 @@
 //! The agent at a pane's prompt, drawn as its own mark where the app has art
-//! for it and two letters where it does not; a shell keeps the terminal glyph.
+//! for it and two letters where it does not; with none, an action's play mark
+//! or a shell's terminal glyph.
 
 use gpui::{AnyElement, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px, svg};
 use multishell_core::shared::agents::{AgentMark, CUSTOM_ID, agent};
@@ -43,6 +44,34 @@ fn art(mark: &AgentMark) -> MarkArt<'_> {
     }
 }
 
+/// What a pane's mark says it holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PaneMark<'a> {
+    /// The agent at its prompt, by catalogue id.
+    Agent(&'a str),
+    Action,
+    Shell,
+}
+
+impl<'a> PaneMark<'a> {
+    /// An agent started in an action's tab is the agent.
+    pub(crate) fn of(agent: Option<&'a str>, is_action: bool) -> PaneMark<'a> {
+        match agent {
+            Some(agent) => PaneMark::Agent(agent),
+            None if is_action => PaneMark::Action,
+            None => PaneMark::Shell,
+        }
+    }
+
+    /// Its width as a share of its height.
+    pub(crate) fn aspect_ratio(self) -> f32 {
+        match self {
+            PaneMark::Agent(_) | PaneMark::Action => 1.0,
+            PaneMark::Shell => TERMINAL_ASPECT_RATIO,
+        }
+    }
+}
+
 /// What a mark with no colour of its own turns while the pointer is over the
 /// group of this name.
 pub(crate) struct MarkLight {
@@ -50,36 +79,36 @@ pub(crate) struct MarkLight {
     pub(crate) color: Hsla,
 }
 
-/// `size` tall; a mark is square and the terminal glyph wider. A mark the
-/// theme gives no colour, and the letters and the glyph, take `plain`.
-pub(crate) fn pane_mark(
-    agent_id: Option<&str>,
-    size: f32,
-    plain: Hsla,
-    theme: &Theme,
-) -> AnyElement {
-    lit_pane_mark(agent_id, size, plain, None, theme)
+/// `size` tall. A mark the theme gives no colour, and the letters and the
+/// glyphs, take `plain`.
+pub(crate) fn pane_mark(mark: PaneMark<'_>, size: f32, plain: Hsla, theme: &Theme) -> AnyElement {
+    lit_pane_mark(mark, size, plain, None, theme)
 }
 
 /// `pane_mark`, lit with the control it is drawn in.
 pub(crate) fn lit_pane_mark(
-    agent_id: Option<&str>,
+    mark: PaneMark<'_>,
     size: f32,
     plain: Hsla,
     light: Option<MarkLight>,
     theme: &Theme,
 ) -> AnyElement {
-    let Some(agent_id) = agent_id else {
-        return svg()
-            .path(Icon::Terminal.path())
+    let glyph = |icon: Icon, light: Option<MarkLight>| {
+        svg()
+            .path(icon.path())
             .flex_none()
-            .w(px(size * TERMINAL_ASPECT_RATIO))
+            .w(px(size * mark.aspect_ratio()))
             .h(px(size))
             .text_color(plain)
             .when_some(light, |glyph, light| {
                 glyph.group_hover(light.group, |it| it.text_color(light.color))
             })
-            .into_any_element();
+            .into_any_element()
+    };
+    let agent_id = match mark {
+        PaneMark::Agent(agent_id) => agent_id,
+        PaneMark::Action => return glyph(Icon::Play, light),
+        PaneMark::Shell => return glyph(Icon::Terminal, light),
     };
     let own_color = theme.agent_mark_rgb(agent_id).map(Hsla::from);
     let ink = own_color.unwrap_or(plain);
@@ -139,5 +168,15 @@ mod tests {
         );
         assert_eq!(mark_of(CUSTOM_ID), AgentMark::Monogram("Cc".to_owned()));
         assert_eq!(art(&mark_of("wezterm-agent")), MarkArt::Letters("Wa"));
+    }
+
+    #[test]
+    fn an_action_pane_has_the_play_mark_until_an_agent_is_at_its_prompt() {
+        assert_eq!(PaneMark::of(None, true), PaneMark::Action);
+        assert_eq!(PaneMark::of(None, false), PaneMark::Shell);
+        assert_eq!(
+            PaneMark::of(Some("claude"), true),
+            PaneMark::Agent("claude")
+        );
     }
 }

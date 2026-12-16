@@ -2,7 +2,6 @@
 //! login shell; Docs/design/hooks.md says what a hook finds.
 
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,12 +12,10 @@ use tokio::sync::oneshot;
 use crate::executable::installed_shell;
 use crate::process::{CapturedProgram, Launch, login_shell, stop_group, wait_for_exit};
 use crate::protocol::SessionExit;
-use crate::shell_integration::command_line_invocation;
+use crate::shell_integration::{
+    DirectoryInSh, EVAL_SCRIPT_COMMAND, SCRIPT_VARIABLE, command_line_invocation,
+};
 
-const SCRIPT_VARIABLE: &str = "MULTISHELL_SCRIPT";
-/// The script rides a variable so no shell's quoting reaches it.
-const EVAL_SCRIPT_COMMAND: &str = "exec /bin/sh -c '_multishell_script=$MULTISHELL_SCRIPT; \
-     unset MULTISHELL_SCRIPT; eval \"$_multishell_script\"'";
 /// What the login shell's own startup printed comes before this, and is dropped.
 const OUTPUT_START_MARKER: &str = "--multishell-hook-output--";
 
@@ -141,22 +138,13 @@ fn prologue(directory: &Path, unset: &[String]) -> String {
     )
 }
 
-/// A name that is not UTF-8 goes as its bytes through printf, its `x` keeping
-/// a trailing newline that `$(…)` would strip; /bin/sh reads the prologue.
 fn changing_to(directory: &Path) -> String {
-    if let Some(text) = directory.to_str() {
-        return format!("cd {} >/dev/null || exit 1\n", any_shell_quoted(text));
-    }
-    let octal: String = directory
-        .as_os_str()
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("\\{byte:03o}"))
-        .collect();
-    format!(
-        "_multishell_directory=$(printf '{octal}x')\n\
-         cd \"${{_multishell_directory%x}}\" >/dev/null || exit 1\nunset _multishell_directory\n"
-    )
+    let DirectoryInSh { setup, word } = DirectoryInSh::of(directory);
+    let cleanup = match setup.is_empty() {
+        true => "",
+        false => "unset _multishell_directory\n",
+    };
+    format!("{setup}cd {word} >/dev/null || exit 1\n{cleanup}")
 }
 
 fn after_marker(text: &str) -> &str {

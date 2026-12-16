@@ -17,6 +17,8 @@ mod files;
 mod files_panel;
 mod find;
 mod git_state;
+#[cfg_attr(not(test), expect(dead_code, reason = "the Review page's foot sends"))]
+mod handoff;
 mod helper_hand_over;
 mod hosts;
 mod icons;
@@ -27,6 +29,7 @@ mod panel_widths;
 mod path_fit;
 mod platform;
 mod presentations;
+mod project_actions;
 mod projects;
 mod prompts;
 mod questions;

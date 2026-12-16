@@ -14,6 +14,18 @@ issue.
   used. One pick per worktree serves all three pages. Each page wraps the foot
   in a view of its own, so an agent's state change, or a log read's count,
   redraws the foot and not the page.
+- **An agent on another host gets its file there.** The host's daemon writes it
+  to the drops directory beside its own state and answers with the path the
+  mention names, this machine's file being out of the agent's reach. It sweeps
+  as it writes, since it may run for weeks without a launch. A host that is away
+  is sent nothing. Cost: where the paste then fails, the file waits for the
+  sweep, as no request deletes one.
+- **An item is marked sent only once the pane's connection takes the paste.**
+  That is as far as the app can see: whether the agent reads the file is the
+  user's Return.
+- **The pane's agent is looked at again before the paste**, a file on another
+  host taking a round trip: a shell left in its place would be typed the
+  sentence.
 - **A failing required check and every thread start checked, an optional failing
   check unchecked.** A passing row keeps the empty checkbox slot, so the
   Required tags stay in one column.

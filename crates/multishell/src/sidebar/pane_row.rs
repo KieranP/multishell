@@ -10,11 +10,11 @@ use super::worktree_row::{width_around_glyph, width_beside_glyph};
 use crate::agent_launch::agent_display_name;
 use crate::agents::worker_count_text;
 use crate::agents::{
-    chip_width, pane_mark, position_badge, position_badge_width, short_elapsed_since, worker_chip,
+    PaneMark, chip_width, pane_mark, position_badge, position_badge_width, short_elapsed_since,
+    worker_chip,
 };
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
-use crate::icons::TERMINAL_ASPECT_RATIO;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP,
     SIDEBAR_ROW_SIDE_INSET,
@@ -69,6 +69,10 @@ struct PaneRowParts {
     elapsed: Option<f32>,
 }
 
+fn mark_of_row(row: &PaneRow) -> PaneMark<'_> {
+    PaneMark::of(row.agent.as_deref(), row.is_action)
+}
+
 impl PaneRowParts {
     fn of(
         row: &PaneRow,
@@ -77,10 +81,7 @@ impl PaneRowParts {
         metrics: Metrics,
         width_of: TextWidth,
     ) -> PaneRowParts {
-        let mark = match row.agent {
-            Some(_) => metrics.glyph(),
-            None => metrics.glyph() * TERMINAL_ASPECT_RATIO,
-        };
+        let mark = metrics.glyph() * mark_of_row(row).aspect_ratio();
         let number = row.number.map_or(0.0, |number| {
             position_badge_width(number, metrics, width_of) + SIDEBAR_GLYPH_GAP
         });
@@ -177,7 +178,7 @@ pub(super) fn pane_row(
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
         .hover(|row| row.bg(color(InterfaceColorKey::Fill)))
-        .child(pane_mark(row.agent.as_deref(), glyph_height, text, theme))
+        .child(pane_mark(mark_of_row(row), glyph_height, text, theme))
         .when_some(row.number, |line, number| {
             line.child(position_badge(
                 number,

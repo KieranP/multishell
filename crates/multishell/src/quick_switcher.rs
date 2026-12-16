@@ -24,6 +24,8 @@ pub(crate) use choice::{SwitcherChoice, choose};
 pub(crate) use listing::switcher_listing;
 pub(crate) use recent::note_selected;
 pub(crate) use rows::SwitcherTarget;
+#[cfg(test)]
+pub(crate) use rows::{SwitcherRow, SwitcherRowKind};
 pub(crate) use scope::SwitcherScope;
 pub(crate) use switcher_view::{
     FIELD_KEY_CONTEXT, KEY_CONTEXT, QuickSwitcher, QuickSwitcherEvent, field_shortcuts, shortcuts,

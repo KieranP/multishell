@@ -1436,3 +1436,51 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed on Linux: with alerts up in two windows, only the last one drawn could be taken down
 
 </details>
+
+<details>
+<summary>942c14b4 Project actions run (21a)</summary>
+
+- The header's play button lists the worktree's actions with their keys and how each run stands, the user's own apart from the file's, and Edit Actions…
+- An action also runs from Terminal > Actions, the quick switcher and its keys, in a tab of its name that its next run takes
+- An action from an untrusted `.multishell.json` runs from nowhere, and is greyed under Review and Trust…
+- An action whose tab is still in use is shown and not started again, until the restart question lands
+- The daemon's protocol is now 35
+
+</details>
+
+<details>
+<summary>f6ceeb32 A review handed to an agent as a note (13d, part 1)</summary>
+
+- A worktree's waiting comments go in one Markdown file, and its mention is pasted at the chosen agent's prompt with Return left to the user; the picker and Send button come in part 2
+- An agent on another host gets its file there, written by the host's daemon
+- Comments are marked sent only once the pane's connection takes the paste, and one edited meanwhile stays waiting
+- `multishell panes paste` answers false when the pane's host is away
+- Fixed: a comment of three or more lines showed two on its Review row with no ellipsis
+- The daemon's protocol is now 36
+
+</details>
+
+<details>
+<summary>5138eca3 The GitHub workflow (19h)</summary>
+
+- A push to main and a pull request run `make test`, `make lint` and a release build on macOS and Linux, with no secrets and nothing uploaded
+- Linux runs in the image `Scripts/linux-run.sh` uses
+- Written and not yet run, as nothing is pushed
+
+</details>
+
+<details>
+<summary>4a79da71 An action's play mark (21a)</summary>
+
+- Tabs, sidebar pane rows, board cards and switcher rows show the play symbol for an action's pane, and an agent's own mark once one is at its prompt
+
+</details>
+
+<details>
+<summary>81d74977 Spoken labels for the sidebar, tabs and header (17h, part 1)</summary>
+
+- A screen reader reads the header, menus, text fields, placeholders, file tabs, each tab group's position and where a dragged tab would land
+- A worktree row offers Rename, Show Modified Files and Clear Auto Rename Failure, and a terminal tab Rename, as buttons inside it
+- Not yet heard in VoiceOver or Orca
+
+</details>

@@ -1,0 +1,154 @@
+//! A note for an agent: a file on the agent's host, and a mention of it at the
+//! agent's prompt which only the user's Return sends. The Review, pull request
+//! and CI pages all send through it. See Docs/design/services/send-feedback.md.
+
+mod note_place;
+pub(crate) mod note_text;
+pub(crate) mod recipients;
+
+#[cfg(test)]
+mod tests;
+
+use std::path::Path;
+
+use gpui::{App, Context, Task, Window};
+use multishell_core::shared::agents::agent;
+
+use self::note_place::{NoteError, NotePlace};
+use self::recipients::HandoffRecipient;
+use crate::alert_words::note_not_written;
+use crate::terminal::{FileMentions, file_path_text};
+use crate::workspace::{Workspace, alert, worktree_in_view};
+use crate::workspace_state::change;
+
+pub(crate) struct Handoff {
+    pub(crate) file_name: String,
+    pub(crate) document: String,
+    /// Put around the file's path for an agent whose prompt reads no mentions,
+    /// a path alone telling it nothing.
+    pub(crate) sentence: fn(&str) -> String,
+}
+
+/// Why nothing reached the agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HandoffFailure {
+    /// The pane took no paste: it closed, its agent left, its shell has not
+    /// started or its host is away.
+    NotPasted,
+    /// An alert has said why the file could not be written.
+    NotWritten,
+}
+
+impl Workspace {
+    /// Writes the note where the agent can read it, then pastes its mention.
+    pub(crate) fn hand_over(
+        &mut self,
+        handoff: Handoff,
+        recipient: HandoffRecipient,
+        takes_keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Task<Result<(), HandoffFailure>> {
+        match NotePlace::of(&recipient.worktree, cx) {
+            Ok(place) => self.hand_over_at(place, handoff, recipient, takes_keyboard, window, cx),
+            Err(error) => Task::ready(Err(not_written(&error, cx))),
+        }
+    }
+
+    fn hand_over_at(
+        &mut self,
+        place: NotePlace,
+        handoff: Handoff,
+        recipient: HandoffRecipient,
+        takes_keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Task<Result<(), HandoffFailure>> {
+        let pane = self.panes().read(cx).pane(recipient.pane);
+        if !pane.is_some_and(|pane| pane.read(cx).takes_input()) {
+            return Task::ready(Err(HandoffFailure::NotPasted));
+        }
+        cx.spawn_in(window, async move |workspace, cx| {
+            let Handoff {
+                file_name,
+                document,
+                sentence,
+            } = handoff;
+            let file = match place.write(file_name, document).await {
+                Ok(file) => file,
+                Err(error) => {
+                    let failure = cx.update(|_, cx| not_written(&error, cx));
+                    return Err(failure.unwrap_or(HandoffFailure::NotWritten));
+                }
+            };
+            let is_pasted = workspace.update_in(cx, |workspace, window, cx| {
+                workspace.paste_mention(&file, sentence, &recipient, takes_keyboard, window, cx)
+            });
+            if is_pasted.unwrap_or(false) {
+                return Ok(());
+            }
+            place.discard(&file);
+            Err(HandoffFailure::NotPasted)
+        })
+    }
+
+    /// `false` where the agent left while the file was written: a shell in its
+    /// place would be typed the sentence.
+    fn paste_mention(
+        &mut self,
+        file: &Path,
+        sentence: fn(&str) -> String,
+        recipient: &HandoffRecipient,
+        takes_keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        if self
+            .handoff_recipient(recipient.pane, &recipient.worktree, cx)
+            .as_ref()
+            != Some(recipient)
+        {
+            return false;
+        }
+        let panes = self.panes().read(cx);
+        let Some(pane) = panes.pane(recipient.pane).cloned() else {
+            return false;
+        };
+        let Some(text) = mention(file, &recipient.agent_id, sentence) else {
+            return false;
+        };
+        // The space after it leaves the prompt ready for the next word.
+        let is_pasted = pane.update(cx, |pane, cx| pane.paste_unasked(&(text + " "), cx));
+        if is_pasted && takes_keyboard {
+            change(cx, |store| store.focus_session(recipient.pane));
+            if worktree_in_view(cx) == Some(&recipient.worktree) {
+                self.return_keyboard(window, cx);
+            }
+        }
+        is_pasted
+    }
+}
+
+/// Said in an alert, but for a host away, which the page says of its pane.
+fn not_written(error: &NoteError, cx: &mut App) -> HandoffFailure {
+    if error.is_host_away() {
+        return HandoffFailure::NotPasted;
+    }
+    alert(&note_not_written(error), cx);
+    HandoffFailure::NotWritten
+}
+
+/// By its whole path: the drops directory is outside every worktree.
+fn mention(file: &Path, agent_id: &str, sentence: fn(&str) -> String) -> Option<String> {
+    let mentions = agent(agent_id)
+        .and_then(|agent| agent.file_mention_prefix)
+        .map(|prefix| FileMentions {
+            prefix,
+            relative_to: None,
+        });
+    let path = file_path_text(&[file.to_path_buf()], mentions.as_ref())?;
+    Some(match mentions {
+        Some(_) => path,
+        None => sentence(&path),
+    })
+}

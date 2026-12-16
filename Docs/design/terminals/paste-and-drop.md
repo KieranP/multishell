@@ -99,7 +99,7 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   pasted as a drop is. An agent with mentions gets the absolute path, the
   directory being outside every worktree; one without gets a sentence around the
   quoted path, a bare path saying nothing (files/review-comments.md,
-  services/send-feedback.md).
+  services/send-feedback.md). An agent on another host is named a file there.
 
 ## Reviewed and left as is
 

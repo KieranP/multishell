@@ -8,7 +8,7 @@ use multishell_core::model::worktree::WorktreeId;
 
 use super::tab_area::TabArea;
 use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of, open_agent_tab};
-use crate::agents::{MarkLight, lit_pane_mark};
+use crate::agents::{MarkLight, PaneMark, lit_pane_mark};
 use crate::appearance::Appearance;
 use crate::components::block_button::{BUTTON_TEXT_SIZE, block_button};
 use crate::components::placeholder::{PADDING, TITLE_SIZE, placeholder, placeholder_button_colors};
@@ -70,7 +70,8 @@ pub(super) fn render(
             group: id.clone(),
             color: colors.hovered_text,
         };
-        let mark = lit_pane_mark(agent, BUTTON_TEXT_SIZE, colors.text, Some(light), theme);
+        let mark = PaneMark::of(agent, false);
+        let mark = lit_pane_mark(mark, BUTTON_TEXT_SIZE, colors.text, Some(light), theme);
         block_button(id, label, Some(mark), colors)
     };
     let shell_button = button("new-shell-tab".into(), t!("menu-new-shell-tab"), None)

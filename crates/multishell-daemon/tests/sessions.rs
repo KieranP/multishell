@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use multishell_daemon::{
-    Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionColors,
-    SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+    ActionRun, Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
+    connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
 use multishell_test_support::scratch::write_script;
@@ -35,6 +36,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
         tab_command: None,
+        action_script: None,
         shell: None,
         directory: home.path().to_owned(),
         size: size(80, 24),
@@ -82,7 +84,10 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
         None
     })
     .await;
-    (text, gathered.expect("the session went quiet"))
+    match gathered {
+        Ok(exit) => (text, exit),
+        Err(_) => panic!("the session went quiet after {text:?}"),
+    }
 }
 
 #[tokio::test]
@@ -387,6 +392,48 @@ async fn a_tab_command_runs_then_leaves_its_shell_at_a_prompt() {
     let ran = text.find("ran it").expect("the command ran");
     assert!(ran < text.find(INPUT_START_MARK).unwrap(), "{text:?}");
     assert_eq!(exit, None, "{text:?}");
+}
+
+#[tokio::test]
+async fn an_actions_run_ends_with_its_script_and_not_with_the_shell_that_takes_its_tab() {
+    let home = tempfile::tempdir().unwrap();
+    let mut launch = shell_script(&home, "");
+    launch.command = None;
+    launch.shell = Some("/bin/bash".into());
+    launch.action_script = Some("read line\nprintf 'got %s.' \"$line\"\nexit 3".to_owned());
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+
+    let before = action_run_once(&mut attachment, |run| run != ActionRun::Ended).await;
+    client.send_input(session, b"once\r".to_vec()).unwrap();
+    let after = action_run_once(&mut attachment, |run| run == ActionRun::Ended).await;
+    client
+        .send_input(session, b"echo taken\r".to_vec())
+        .unwrap();
+    let (text, exit) = output_until(&mut attachment, "taken\r\n\x1b]133;D;0").await;
+
+    assert!(matches!(before, ActionRun::Running { .. }), "{before:?}");
+    assert_eq!(after, ActionRun::Ended);
+    assert_eq!(exit, None, "{text:?}");
+}
+
+async fn action_run_once(
+    attachment: &mut Attachment,
+    is_wanted: impl Fn(ActionRun) -> bool,
+) -> ActionRun {
+    timeout(PATIENCE, async {
+        loop {
+            if let SessionUpdate::Changed(summary) = attachment.updates.recv().await.unwrap()
+                && let Some(run) = summary.action_run
+                && is_wanted(run)
+            {
+                return run;
+            }
+        }
+    })
+    .await
+    .expect("the action's run was never told so")
 }
 
 #[tokio::test]

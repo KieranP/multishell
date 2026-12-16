@@ -7,7 +7,7 @@ use multishell_core::shared::layout::TabPlacement;
 
 use super::tab_area::TabArea;
 use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of, open_agent_tab};
-use crate::agents::pane_mark;
+use crate::agents::{PaneMark, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuPlacement, ViewAction, context_menu, dismissing,
@@ -107,9 +107,9 @@ impl TabArea {
                 area.open_tab(Some(group), cx);
             }),
         )
-        .with_mark(pane_mark(None, mark_size, colors.text, theme));
+        .with_mark(pane_mark(PaneMark::Shell, mark_size, colors.text, theme));
         let agent_items = agents.into_iter().map(|id| {
-            let mark = pane_mark(Some(&id), mark_size, colors.text, theme);
+            let mark = pane_mark(PaneMark::Agent(&id), mark_size, colors.text, theme);
             let worktree = worktree.clone();
             let label = new_agent_tab_label(&id);
             ContextMenuItem::new(

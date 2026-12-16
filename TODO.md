@@ -461,7 +461,7 @@ capture.sh does.
         (Modified); a click opening the tab at the card, outlined.
   - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
 - [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
-  - [ ] A Markdown file in the drops folder and a mention pasted into the chosen
+  - [x] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.
   - [ ] One agent picker for the three pages, each agent with its tab and state,
         starting on the agent last focused.
@@ -653,7 +653,7 @@ capture.sh does.
   - [ ] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
-  - [ ] Terminal: Actions, with 21a.
+  - [x] Terminal: Actions, with 21a.
   - [x] Window: Minimize, Zoom and the open windows.
   - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
         and theme items.
@@ -771,7 +771,7 @@ capture.sh does.
 - [x] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
       where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
       startup files that source Ghostty's integration.
-- [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
+- [x] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
 
 </details>
 
@@ -813,20 +813,21 @@ capture.sh does.
 <details open>
 <summary>[ ] 21. Project actions</summary>
 
-- [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
+- [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
-  - [ ] The detail header's play button, beside the worktree menu.
-  - [ ] The play menu: state and keys per row, a running dot on the button, the
+  - [x] Running one from each, in a tab of its name that its next run takes.
+  - [x] The detail header's play button, beside the worktree menu.
+  - [x] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
-  - [ ] Keys taken from the panes only where the action is in force.
-  - [ ] The action's play mark on tabs, sidebar pane rows, board cards and
+  - [x] Keys taken from the panes only where the action is in force.
+  - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
 - [ ] 21b. A run's life:
   - [ ] The restart prompt, before replacing a tab still running something.
-  - [ ] The end reported, and a shell taking the tab.
+  - [x] The end reported, and a shell taking the tab.
   - [ ] A rename followed by its open tabs and prompt; a removal letting them
         go.
-  - [ ] Actions from an untrusted file greyed, with Review and Trust….
+  - [x] Actions from an untrusted file greyed, with Review and Trust….
 - [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 
