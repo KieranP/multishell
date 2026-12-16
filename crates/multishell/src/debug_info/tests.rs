@@ -1,0 +1,185 @@
+use std::time::{Duration, SystemTime};
+
+use gpui::{
+    Entity, Modifiers, MouseExitEvent, TestAppContext, VisualTestContext, WindowHandle, point, px,
+    size,
+};
+
+use super::*;
+use crate::debug_tools::set_debug_tools_on;
+use crate::debug_tools::tests::{land_samples, read_by_a_fake, sample};
+use crate::detail_cover::shown_cover;
+use crate::workspace::Workspace;
+use crate::workspace::tests::{store_with_one_project, window_over};
+
+struct Panel {
+    cx: VisualTestContext,
+    window: WindowHandle<Workspace>,
+    _state: tempfile::TempDir,
+}
+
+impl Panel {
+    /// Over a window with the tools on, a sample a second having stood for `seconds`.
+    fn opened_after(seconds: usize) -> Panel {
+        let (state, store) = store_with_one_project();
+        let (mut cx, window) = window_over(store);
+        read_by_a_fake(&mut cx);
+        cx.update(|cx| set_debug_tools_on(true, cx));
+        land(0..seconds, &mut cx);
+        cx.update(show_debug_info);
+        let cx = VisualTestContext::from_window(window.into(), &cx);
+        cx.simulate_resize(size(px(1_400.0), px(1_000.0)));
+        cx.run_until_parked();
+        Panel {
+            cx,
+            window,
+            _state: state,
+        }
+    }
+
+    fn view(&self) -> Entity<DebugInfoView> {
+        let view = self
+            .window
+            .read_with(&self.cx, |workspace, _| workspace.debug_info_for_test());
+        view.unwrap().expect("Debug Info is not up")
+    }
+
+    fn read<T>(&self, read: impl FnOnce(&DebugInfoView) -> T) -> T {
+        self.view().read_with(&self.cx, |view, _| read(view))
+    }
+
+    fn newest_runs_a_second(&self) -> f64 {
+        self.read(|view| {
+            let slot = view.timeline.shown_slot(None).unwrap();
+            slot.runs_started_per_second
+        })
+    }
+
+    fn click(&mut self, selector: &'static str) {
+        let place = self.cx.debug_bounds(selector).expect(selector).center();
+        self.cx.simulate_click(place, Modifiers::default());
+        self.cx.run_until_parked();
+    }
+
+    fn point_along(&mut self, chart: &'static str, share: f32) {
+        let bounds = self.cx.debug_bounds(chart).expect(chart);
+        let place = point(bounds.left() + bounds.size.width * share, bounds.center().y);
+        self.cx
+            .simulate_mouse_move(place, None, Modifiers::default());
+        self.cx.run_until_parked();
+    }
+}
+
+/// Each second starting as many runs as its number.
+fn land(seconds: std::ops::Range<usize>, cx: &mut TestAppContext) {
+    let samples = seconds
+        .map(|second| {
+            let mut landed = sample(second);
+            landed.taken_at = SystemTime::UNIX_EPOCH + Duration::from_secs(second as u64);
+            landed.runs_started = second as u64;
+            landed.app_cpu_percent = Some(second as f64);
+            landed
+        })
+        .collect();
+    cx.update(|cx| land_samples(samples, cx));
+    cx.run_until_parked();
+}
+
+#[test]
+fn the_panel_draws_every_tile_in_place_of_the_panes_two_to_a_row() {
+    let mut panel = Panel::opened_after(3);
+
+    let first = panel.cx.debug_bounds("debug-tile FrameRate").unwrap();
+    let second = panel.cx.debug_bounds("debug-tile Cpu").unwrap();
+    let third = panel.cx.debug_bounds("debug-tile Memory").unwrap();
+    assert_eq!(first.top(), second.top());
+    assert_eq!(first.size.height, second.size.height);
+    assert!((first.size.width - second.size.width).abs() <= px(1.0));
+    assert!(second.left() > first.right());
+    assert!(third.top() > first.bottom());
+    assert_eq!(panel.read(|view| view.charts.len()), 12);
+}
+
+#[test]
+fn the_panel_opens_only_while_the_tools_are_on_and_goes_with_them() {
+    let panel = Panel::opened_after(1);
+    let mut cx = panel.cx;
+    assert_eq!(
+        cx.update(|_, cx| shown_cover(cx)),
+        Some(DetailCover::DebugInfo)
+    );
+
+    cx.update(|_, cx| set_paused(true, cx));
+    cx.update(|_, cx| set_debug_tools_on(false, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| (shown_cover(cx), is_paused(cx))),
+        (None, false)
+    );
+    assert!(cx.debug_bounds("debug-info").is_none());
+
+    cx.update(|_, cx| show_debug_info(cx));
+    assert_eq!(cx.update(|_, cx| shown_cover(cx)), None);
+}
+
+#[test]
+fn each_sample_is_drawn_as_it_lands_and_none_while_the_panel_is_paused() {
+    let mut panel = Panel::opened_after(3);
+    assert_eq!(panel.newest_runs_a_second(), 2.0);
+    land(3..4, &mut panel.cx);
+    assert_eq!(panel.newest_runs_a_second(), 3.0);
+
+    panel.click("segment Pause");
+    land(4..8, &mut panel.cx);
+    assert_eq!(panel.newest_runs_a_second(), 3.0);
+    panel.click("segment 5 min");
+    assert_eq!(panel.newest_runs_a_second(), 2.5);
+
+    panel.click("segment 1 min");
+    panel.click("segment Pause");
+    assert_eq!(panel.newest_runs_a_second(), 7.0);
+}
+
+#[test]
+fn a_pointer_over_one_chart_marks_its_second_for_them_all_until_it_leaves() {
+    let mut panel = Panel::opened_after(60);
+
+    panel.point_along("debug-chart Cpu", 0.5);
+    let hovered = |panel: &Panel| panel.read(|view| view.hovered);
+    assert_eq!(
+        hovered(&panel),
+        Some(HoveredSlot {
+            chart: DebugMetric::Cpu,
+            slot: 30
+        })
+    );
+    panel.point_along("debug-chart Disk", 0.25);
+    assert_eq!(hovered(&panel).unwrap().slot, 15);
+
+    panel.point_along("debug-info-header", 0.5);
+    assert_eq!(hovered(&panel), None);
+
+    panel.point_along("debug-chart Memory", 0.5);
+    panel.cx.simulate_event(MouseExitEvent::default());
+    assert_eq!(hovered(&panel), None);
+}
+
+#[test]
+fn another_range_lets_go_of_the_pointers_second_and_the_panel_reopens_on_the_first() {
+    let mut panel = Panel::opened_after(60);
+    panel.point_along("debug-chart Cpu", 0.5);
+    let view = panel.view();
+    panel.cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.set_range(DebugRange::FifteenMinutes, cx)
+        })
+    });
+    let shown = panel.read(|view| (view.range, view.timeline.slots.len(), view.hovered));
+    assert_eq!(shown, (DebugRange::FifteenMinutes, 180, None));
+
+    for show in [hide_debug_info, show_debug_info] {
+        panel.cx.update(|_, cx| show(cx));
+        panel.cx.run_until_parked();
+    }
+    assert_eq!(panel.read(|view| view.range), DebugRange::OneMinute);
+}

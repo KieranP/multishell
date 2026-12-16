@@ -307,6 +307,10 @@ pub enum ControlRequest {
     SetDebugTools {
         enabled: bool,
     },
+    /// Debug Info over the panes, or the panes back.
+    SetDebugInfo {
+        shown: bool,
+    },
     /// The newest `last` the debug tools took, oldest first.
     DebugSamples {
         last: usize,
@@ -935,6 +939,10 @@ mod tests {
             (
                 ControlRequest::SetDebugTools { enabled: true },
                 r#"{"request":{"setDebugTools":{"enabled":true}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetDebugInfo { shown: true },
+                r#"{"request":{"setDebugInfo":{"shown":true}},"v":1}"#,
             ),
             (
                 ControlRequest::DebugSamples { last: 3 },

@@ -763,13 +763,13 @@ capture.sh does.
 - [x] 18c. The log of git, `gh` and `circleci` runs on each host's daemon, the
       app's work tallies, marks, and the app log.
 - [ ] 18d. Debug Info, over the panes:
-  - [ ] The stall summary, the 1, 5 and 15 minute ranges, and Pause.
-  - [ ] Twelve tiles in Swift's order: Frame Rate, CPU, Memory, Memory Pressure,
+  - [x] The stall summary, the 1, 5 and 15 minute ranges, and Pause.
+  - [x] Twelve tiles in Swift's order: Frame Rate, CPU, Memory, Memory Pressure,
         Wakeups, Disk, State Reports, CLI Activity, File Events, Threads, Open
         Files and Peak Memory.
-  - [ ] Split charts with legends, shaded stalls, and hitches, stalls and
+  - [x] Split charts with legends, shaded stalls, and hitches, stalls and
         pressure in their own colours.
-  - [ ] One pointer line across every chart, the tiles reading that moment.
+  - [x] One pointer line across every chart, the tiles reading that moment.
   - [ ] CPU Breakdown: thread groups opening to their threads.
   - [ ] Memory Breakdown: the app opening to its parts, a tab to its terminal
         and process tree, with Other processes and Total rows.
@@ -781,9 +781,9 @@ capture.sh does.
   - [ ] Spoken labels for tiles, rows, headers and quick stats.
 - [ ] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,
       each with its last minute drawn, a click opening Debug Info.
-- [ ] 18f. The helper's `debug info`, `samples --follow`, `--count` and
-      `--summary`, and `log --follow`. `samples --last`, `memory`, `git`, `mark`
-      and `log --since` and `--plain` are in, with 18b and 18c. Still to settle,
+- [ ] 18f. The helper's `samples --follow`, `--count` and `--summary`,
+      and `log --follow`. `info`, `samples --last`, `memory`, `git`, `mark` and
+      `log --since` and `--plain` are in, with 18b to 18d. Still to settle,
       as nothing safe does either: `mark` also to Instruments, and the peak
       memory of a run on Linux.
 

@@ -37,6 +37,27 @@ pub(crate) fn clock_text(moment: SystemTime, now: SystemTime) -> String {
         .clone()
 }
 
+/// `10:13:05 PM`, for telling one second from the next.
+pub(crate) fn clock_text_with_seconds(moment: SystemTime) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::NSDateFormatterStyle;
+
+        formatted(
+            moment,
+            NSDateFormatterStyle::NoStyle,
+            NSDateFormatterStyle::MediumStyle,
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let locale = sys_locale::get_locale().unwrap_or_default();
+        local(moment)
+            .map(|moment| seconds_in_locale(&moment, &locale))
+            .unwrap_or_default()
+    }
+}
+
 /// `None` for a moment past the years `jiff` counts.
 fn local(moment: SystemTime) -> Option<Zoned> {
     let timestamp = Timestamp::try_from(moment).ok()?;
@@ -45,19 +66,30 @@ fn local(moment: SystemTime) -> Option<Zoned> {
 
 #[cfg(target_os = "macos")]
 fn written(moment: SystemTime, includes_day: bool) -> String {
-    use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
+    use objc2_foundation::NSDateFormatterStyle;
 
-    let since_epoch = moment
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
     let day = match includes_day {
         true => NSDateFormatterStyle::MediumStyle,
         false => NSDateFormatterStyle::NoStyle,
     };
+    formatted(moment, day, NSDateFormatterStyle::ShortStyle)
+}
+
+#[cfg(target_os = "macos")]
+fn formatted(
+    moment: SystemTime,
+    day: objc2_foundation::NSDateFormatterStyle,
+    time: objc2_foundation::NSDateFormatterStyle,
+) -> String {
+    use objc2_foundation::{NSDate, NSDateFormatter};
+
+    let since_epoch = moment
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
     NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(
         &NSDate::dateWithTimeIntervalSince1970(since_epoch.as_secs_f64()),
         day,
-        NSDateFormatterStyle::ShortStyle,
+        time,
     )
     .to_string()
 }
@@ -89,6 +121,16 @@ fn in_locale(moment: &Zoned, includes_day: bool, locale: &str) -> String {
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
+fn seconds_in_locale(moment: &Zoned, locale: &str) -> String {
+    let time = if counts_twelve_hours(locale) {
+        "%-I:%M:%S %p"
+    } else {
+        "%H:%M:%S"
+    };
+    moment.strftime(time).to_string()
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
 fn counts_twelve_hours(locale: &str) -> bool {
     let tag = locale.replace('_', "-");
     let mut parts = tag.split(['-', '.', '@']);
@@ -110,6 +152,10 @@ mod tests {
         assert_eq!(clock_text(now, now), written(now, false));
         assert_eq!(clock_text(long_ago, now), written(long_ago, true));
         assert!(clock_text(long_ago, now).len() > clock_text(now, now).len());
+        assert_ne!(
+            clock_text_with_seconds(now),
+            clock_text_with_seconds(now + Duration::from_secs(1))
+        );
     }
 
     #[test]
@@ -121,5 +167,7 @@ mod tests {
         assert_eq!(said(false, "en-NZ"), "10:03 PM");
         assert_eq!(said(false, "en_GB.UTF-8"), "22:03");
         assert_eq!(said(false, "de-DE"), "22:03");
+        assert_eq!(seconds_in_locale(&moment, "en_US"), "10:03:00 PM");
+        assert_eq!(seconds_in_locale(&moment, "de-DE"), "22:03:00");
     }
 }

@@ -1001,7 +1001,67 @@ appearance-ui-font = UI font
 appearance-ui-font-info = The sidebar's, the tabs', the headers' and the panels'. Code, paths and the settings window keep their own.
 appearance-ui-size = UI size
 appearance-ui-size-info = Sidebar, tabs and header. Row heights follow it.
+debug-axis-now = now
+debug-bytes = { $count ->
+    [one] { $count } byte
+   *[other] { $count } bytes
+}
+debug-file-events-detail = Directories the file watcher reported changed
+debug-frames-per-second = { $frames } fps
 debug-location = { $project } / { $worktree }
+debug-memory-pressure-detail = System-wide; past Normal, macOS takes freed memory back
+debug-memory-pressure-detail-linux = System-wide, by how long programs waited for memory
+debug-metric-cli-activity = CLI Activity
+debug-metric-cpu = CPU
+debug-metric-disk = Disk
+debug-metric-file-events = File Events
+debug-metric-frame-rate = Frame Rate
+debug-metric-memory = Memory
+debug-metric-memory-pressure = Memory Pressure
+debug-metric-open-files = Open Files
+debug-metric-peak-memory = Peak Memory
+debug-metric-state-reports = State Reports
+debug-metric-threads = Threads
+debug-metric-wakeups = Wakeups
+debug-milliseconds = { $figure } ms
+debug-no-memory = Zero KB
+debug-no-value = –
+debug-open-files-detail = Files, pipes and sockets the app holds
+debug-pause = Pause
+debug-peak-memory-detail = The app at its largest since launch
+debug-per-second = { $figure }/s
+debug-percent = { $figure }%
+debug-pressure-critical = Critical
+debug-pressure-normal = Normal
+debug-pressure-warning = Warning
+debug-range = Range
+debug-range-fifteen-minutes = 15 min
+debug-range-fifteen-minutes-ago = 15 min ago
+debug-range-five-minutes = 5 min
+debug-range-five-minutes-ago = 5 min ago
+debug-range-one-minute = 1 min
+debug-range-one-minute-ago = 1 min ago
+debug-reports-handled = Handled in { $mean } mean, { $slowest } slowest
+debug-runs-under-way = { $count } running
+debug-seconds = { $figure } s
+debug-series-app = App
+debug-series-child-processes = Child processes
+debug-series-disk-read = Read
+debug-series-disk-written = Written
+debug-series-main-thread = Main
+debug-series-other-interrupt-wakeups = Other interrupts
+debug-series-other-threads = Other
+debug-series-package-idle-wakeups = Package idle
+debug-series-terminals = Terminals
+debug-split-cpu = Main { $main } · Terminals { $terminals } · Other { $other } · Child processes { $children }
+debug-split-disk = Read { $read } · Written { $written }
+debug-split-memory = App { $app } · Terminals { $terminals } · Child processes { $children }
+debug-split-wakeups = Interrupt { $interrupts }, of which package idle { $idle }
+debug-stalled-seconds = { $count ->
+    [one] { $count } second with a frame over { $threshold }
+   *[other] { $count } seconds with a frame over { $threshold }
+}
+debug-title = Debug Info
 diff-algorithm-histogram = Histogram
 diff-algorithm-minimal = Minimal
 diff-algorithm-myers = Myers (git's default)

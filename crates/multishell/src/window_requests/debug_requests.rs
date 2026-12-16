@@ -10,7 +10,8 @@ use multishell_daemon::resource_usage::{MemoryPressure, ProcessUsage};
 use multishell_daemon::{WorkTally, lines_logged_since};
 use serde_json::{Map, Value, json};
 
-use super::{json_reply, no_window};
+use super::{json_reply, main_window, no_window};
+use crate::debug_info::{hide_debug_info, show_debug_info};
 use crate::debug_tools::{
     AppPart, DebugSample, LoggedRun, MemoryTable, RunTally, ThreadCpu, ThreadGroup,
     are_debug_tools_on, mark_next_sample, memory_table, newest_runs, newest_samples,
@@ -36,6 +37,21 @@ pub(super) fn runs(last: usize, cx: &App) -> ControlReply {
         return ControlReply::refused(ControlRefusal::DebugToolsOff {});
     }
     json_reply(&newest_runs(last, cx).map(run_record).collect())
+}
+
+pub(super) fn show_info(is_shown: bool, cx: &mut App) -> ControlReply {
+    if !is_shown {
+        hide_debug_info(cx);
+        return ControlReply::done();
+    }
+    if !are_debug_tools_on(cx) {
+        return ControlReply::refused(ControlRefusal::DebugToolsOff {});
+    }
+    if main_window(cx).is_none() {
+        return no_window();
+    }
+    show_debug_info(cx);
+    ControlReply::done()
 }
 
 /// Says which sample has it, so `debug samples` lines it up with the figures around it.

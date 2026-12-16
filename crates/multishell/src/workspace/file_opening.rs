@@ -15,8 +15,8 @@ use multishell_daemon::{ClientError, FileOpening as Opening};
 use uuid::Uuid;
 
 use super::{Workspace, workspace_window};
-use crate::agents::set_board_shown;
 use crate::app::log_error;
+use crate::detail_cover::{DetailCover, take_down};
 use crate::editor_launch::open_file_in_editor;
 use crate::files::{AllChangesTab, FileTab, GoTo, HostsReviewCards};
 use crate::files_panel::FileOpening;
@@ -64,11 +64,11 @@ impl Workspace {
     }
 
     /// A file chosen in the switcher has its tab: its project is expanded, and
-    /// the board it was chosen over comes down. A board raised since stays.
+    /// the cover it was chosen over comes down. One raised since stays.
     pub(crate) fn uncover_chosen_file(
         &mut self,
         worktree: &WorktreeId,
-        was_board_shown: bool,
+        chosen_over: Option<DetailCover>,
         cx: &mut Context<Workspace>,
     ) {
         self.sidebar
@@ -79,8 +79,8 @@ impl Workspace {
         if let Some(project) = project {
             set_expanded(&project, true, cx);
         }
-        if was_board_shown {
-            set_board_shown(false, cx);
+        if let Some(cover) = chosen_over {
+            take_down(cover, cx);
         }
     }
 

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::listing::{ListingEntry, empty_message};
 use super::project_row::collapsed_state;
 use super::{PaneRow, SavedWorkspace, Sidebar};
-use crate::agents;
+use crate::detail_cover::is_detail_covered;
 use crate::projects;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{self, AutoRenameState, display_name, shown_creation, state_word};
@@ -79,7 +79,7 @@ impl Sidebar {
         let auto_rename = worktrees::auto_rename_state(id, cx);
         let shows_panes = workspace.selected_worktree_id.as_ref() == Some(id)
             && shown_creation(cx).is_none()
-            && !agents::is_board_shown(cx);
+            && !is_detail_covered(cx);
         let panes: Vec<Value> = self
             .selected_rows
             .iter()
