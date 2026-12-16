@@ -124,18 +124,15 @@ it reads. Newest at the bottom.
 - **The cursor is a lock at a password prompt**, as in Ghostty, even where the
   program hid it. The session's host looks for a program reading a line it does
   not echo, every 200 ms while the pane has the keyboard, nothing announcing it.
-- **Cost: on a Mac, another app that watches the keyboard can still see a
-  password typed in a pane.** The lock marks a password prompt and nothing more.
-  macOS turns secure keyboard entry on only through Carbon's
-  `EnableSecureEventInput` and `DisableSecureEventInput`, which no crate wraps
-  safely. Until this build calls them itself (TODO.md 3j),
-  `macos-auto-secure-input` is read and does nothing, and no menu item or
-  setting offers it.
-- **Secure keyboard entry, once it can be had**, goes on while a pane at a
-  password prompt has the keyboard, and stays off where
-  `macos-auto-secure-input` says so, as accessibility and snippet tools need. It
-  is one switch for the whole Mac, so every enable is balanced and it is let go
-  while another app is in front.
+- **Secure keyboard entry goes on while a pane at a password prompt has the
+  keyboard**, so no other app on the Mac can read the password. It stays off
+  where `macos-auto-secure-input` says so, as accessibility and snippet tools
+  need. `toggle_secure_input` turns it either way in a pane, and the next prompt
+  to come or go sets it outright. No menu item or setting offers it.
+- **It is one switch for the whole Mac**, so it goes off while another app is in
+  front, or it would hide that app's keys from every other. It goes off too as
+  the pane closes, its program ends, its host is lost or the app quits. Linux has
+  no such thing, and the lock cursor there only marks the prompt.
 - **The right-hand Option key is told apart**, so `macos-option-as-alt = left`
   leaves the right one typing accents. One already down as the pane takes the
   keyboard counts as the left.

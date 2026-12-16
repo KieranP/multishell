@@ -47,6 +47,7 @@ pub(crate) enum KeybindAction {
     StepFind(CycleDirection),
     CloseFind,
     ToggleMouseReporting,
+    ToggleSecureEntry,
     EndKeySequence,
     ActivateKeyTable {
         name: String,
@@ -181,6 +182,7 @@ impl KeybindAction {
             }),
             "end_search" => Self::CloseFind,
             "toggle_mouse_reporting" => Self::ToggleMouseReporting,
+            "toggle_secure_input" if cfg!(target_os = "macos") => Self::ToggleSecureEntry,
             "end_key_sequence" => Self::EndKeySequence,
             "activate_key_table" | "activate_key_table_once" => Self::ActivateKeyTable {
                 name: parameter.to_owned(),
