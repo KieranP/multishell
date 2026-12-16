@@ -450,12 +450,12 @@ capture.sh does.
   - [x] A removed line's comment shown only under the scope it was written in.
   - [x] All of it in All changes, its folds held open two lines around a
         comment.
-- [ ] 13c. The Review page and the counts:
-  - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
+- [x] 13c. The Review page and the counts:
+  - [x] Counts on tab titles, Files and Changes rows and All changes headers; a
         dot on the Review glyph while comments wait.
-  - [ ] Rows grouped by file, with their lines, state and (Branch) or
+  - [x] Rows grouped by file, with their lines, state and (Branch) or
         (Modified); a click opening the tab at the card, outlined.
-  - [ ] The row menu's Delete or Dismiss, Clear sent, and the empty page.
+  - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
 - [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
   - [ ] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.

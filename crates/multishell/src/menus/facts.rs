@@ -81,7 +81,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
         }
         NewWorktree => facts.has_project,
         NewAgentTab | NewShellTab | NewTab | OpenInEditor => facts.has_worktree_in_view,
-        ChangesPane | FilesPane | SearchPane => {
+        ChangesPane | FilesPane | ReviewPane | SearchPane => {
             facts.shown_page.is_some() || facts.has_worktree_in_view
         }
         ClosePane | CloseTab => facts.tab.is_some(),
@@ -91,7 +91,6 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
         FocusNextGroup | FocusPreviousGroup => tab.has_other_group,
         Find => tab.find.is_some(),
         FindNext | FindPrevious | CloseFind => tab.find.is_some_and(|find| find.is_bar_up),
-        ReviewPane => false,
     }
 }
 
@@ -102,6 +101,7 @@ pub(super) fn is_checked(command: MenuCommand, facts: &MenuFacts) -> bool {
         MenuCommand::Shortcut(ShortcutCommand::FilesPane) => PanelPage::Files,
         MenuCommand::Shortcut(ShortcutCommand::ChangesPane) => PanelPage::Changes,
         MenuCommand::Shortcut(ShortcutCommand::SearchPane) => PanelPage::Search,
+        MenuCommand::Shortcut(ShortcutCommand::ReviewPane) => PanelPage::Review,
         _ => return false,
     };
     facts.shown_page == Some(page)

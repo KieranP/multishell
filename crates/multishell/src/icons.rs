@@ -97,6 +97,7 @@ icons! {
     SidebarRight = "sidebar-right.svg",
     Sliders = "sliders.svg",
     Sort = "sort.svg",
+    SpeechBubble = "speech-bubble.svg",
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",
     Terminal = "terminal.svg",

@@ -14,7 +14,9 @@ use super::line_selection::{LineSelection, quote_of};
 use super::placement::{CardKey, CardLines, PlacedCard, placements};
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::files::diff_rows::{DiffRow, FileRows};
-use crate::review_comments::{change_comments, comments_in, line_label::composer_label};
+use crate::review_comments::{
+    change_comments, comments_in, line_label::composer_label, remove_comment,
+};
 use crate::words::t;
 
 pub(crate) struct ReviewComposer {
@@ -107,11 +109,27 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
     fn awaits_rows_of(&self, _path: &str) -> bool {
         false
     }
-    /// The composer's card is to come into view once it is placed.
-    fn reveal_composer(&mut self);
-    /// It opened, closed or moved to other lines.
-    fn follow_composer(&mut self, cx: &mut Context<Self>) {
+    /// `path`'s card is to come into view once it is placed.
+    fn reveal_card(&mut self, card: CardKey, path: &str);
+    /// The composer opened, closed or moved to other lines, or a card is to be
+    /// revealed.
+    fn follow_cards(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+    }
+
+    /// The comment's card, or the composer editing it in its place.
+    fn reveal_comment(&mut self, id: ReviewCommentId, cx: &mut Context<Self>) {
+        let mut comments = comments_in(self.review_worktree(), cx).iter();
+        let Some(path) = comments.find(|it| it.id == id).map(|it| it.path.clone()) else {
+            return;
+        };
+        let is_edited = self.composer().is_some_and(|it| it.editing == Some(id));
+        let card = match is_edited {
+            true => CardKey::Composer,
+            false => CardKey::Comment(id),
+        };
+        self.reveal_card(card, &path);
+        self.follow_cards(cx);
     }
 
     /// `path`'s cards on `side`, or on both: its comments, less one being
@@ -205,18 +223,15 @@ pub(crate) trait HostsReviewCards: Focusable + Sized + 'static {
         open_composer(self, opening, window, cx);
     }
 
-    /// Delete, or Dismiss once sent.
     fn remove_comment(&mut self, id: ReviewCommentId, cx: &mut Context<Self>) {
-        change_comments(self.review_worktree(), cx, |comments| {
-            comments.retain(|it| it.id != id);
-        });
+        remove_comment(self.review_worktree(), id, cx);
     }
 
     /// The keyboard goes back to the tab, the field leaving with its card.
     fn close_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         *self.composer_slot() = None;
         window.focus(&self.focus_handle(cx), cx);
-        self.follow_composer(cx);
+        self.follow_cards(cx);
     }
 
     /// Stays open with no text, or no lines to keep the comment by.
@@ -264,8 +279,10 @@ fn open_composer<V: HostsReviewCards>(
 ) {
     if holds_unsaved_shown_text(view, cx) {
         // Scrolled away or collapsed, it would leave the press looking broken.
-        view.reveal_composer();
-        return view.follow_composer(cx);
+        if let Some(path) = view.composer().map(|it| it.path.clone()) {
+            view.reveal_card(CardKey::Composer, &path);
+        }
+        return view.follow_cards(cx);
     }
     let colors = draft_colors(cx);
     let text = opening.text;
@@ -297,6 +314,7 @@ fn open_composer<V: HostsReviewCards>(
             },
         );
     window.focus(&field.focus_handle(cx), cx);
+    let path = opening.path.clone();
     *view.composer_slot() = Some(ReviewComposer {
         path: opening.path,
         side: opening.side,
@@ -308,8 +326,8 @@ fn open_composer<V: HostsReviewCards>(
         has_text,
         _field_events: field_events,
     });
-    view.reveal_composer();
-    view.follow_composer(cx);
+    view.reveal_card(CardKey::Composer, &path);
+    view.follow_cards(cx);
 }
 
 /// For a composer its scope, a read or a collapse hides: the keyboard would

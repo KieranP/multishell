@@ -30,7 +30,8 @@ pub(super) struct ShownCards {
     pub(super) gaps: RowGaps,
     /// The list's width they were measured at, 0 before it has one.
     measured_width: f32,
-    reveals_composer: bool,
+    /// To come into view once laid out.
+    revealed: Option<CardKey>,
 }
 
 struct MeasuredCard {
@@ -118,7 +119,7 @@ impl FileTab {
         let (laid, gaps) = lay_out(&measured, row_height);
         self.cards.laid = laid;
         self.part_rows(gaps, row_height);
-        self.show_revealed_composer(row_height);
+        self.show_revealed_card(row_height);
     }
 
     /// Opens and closes gaps, the row at the top staying where it is.
@@ -143,22 +144,25 @@ impl FileTab {
         f32::from(self.list.0.borrow().base_handle.offset().y)
     }
 
-    /// A + on the last row in view opens its card below it.
-    fn show_revealed_composer(&mut self, row_height: f32) {
-        let height = f32::from(self.list.0.borrow().base_handle.bounds().size.height);
-        let composer = self
-            .cards
-            .laid
-            .iter()
-            .find(|it| it.card == CardKey::Composer);
-        let (true, Some(composer)) = (self.cards.reveals_composer, composer) else {
+    /// A + on the last row in view opens its card below it, and a click on a
+    /// Review row names one anywhere in the file.
+    fn show_revealed_card(&mut self, row_height: f32) {
+        let Some(revealed) = self.cards.revealed else {
             return;
         };
-        let top = self.top_of(composer, row_height);
-        let span = top - CARD_MARGIN..top + composer.height + CARD_MARGIN;
+        let Some(card) = self.cards.laid.iter().find(|it| it.card == revealed) else {
+            // One the rows do not show would scroll them as some later read places it.
+            if self.cards.measured_width > 0.0 && !self.is_read_awaited() {
+                self.cards.revealed = None;
+            }
+            return;
+        };
+        let height = f32::from(self.list.0.borrow().base_handle.bounds().size.height);
+        let top = self.top_of(card, row_height);
+        let span = top - CARD_MARGIN..top + card.height + CARD_MARGIN;
         let scrolled = -self.scroll_offset_y();
         let shown = scroll_showing(span, scrolled, height - 2.0 * VERTICAL_INSET);
-        self.cards.reveals_composer = false;
+        self.cards.revealed = None;
         if shown != scrolled {
             self.scroll_rows_to(-shown);
         }
@@ -296,8 +300,8 @@ impl HostsReviewCards for FileTab {
         self.scope_of_read(cx)
     }
 
-    fn reveal_composer(&mut self) {
-        self.cards.reveals_composer = true;
+    fn reveal_card(&mut self, card: CardKey, _: &str) {
+        self.cards.revealed = Some(card);
     }
 }
 

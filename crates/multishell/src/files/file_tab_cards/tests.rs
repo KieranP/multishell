@@ -478,3 +478,54 @@ fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
     assert_eq!(tops, [7.0, 63.0, 7.0]);
     assert_eq!(gaps, RowGaps::new([(4, 5)]));
 }
+
+fn draw_far_below(view: &Entity<FileTab>, cx: &mut VisualTestContext) {
+    scroll_list(view, -50.0 * row_height(12.0), cx);
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+}
+
+fn go_to_comment(id: ReviewCommentId, view: &Entity<FileTab>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| view.go_to_comment(id, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn going_to_a_comment_scrolls_to_its_card_and_to_its_composer_while_edited(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = long_tab(&[], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(DiffSide::OnDisk, ChangeScope::Modified, 3, "kept", cx);
+    draw_far_below(&view, cx);
+    let bounds = view.read_with(cx, |view, _| view.list.0.borrow().base_handle.bounds());
+    let is_in_view = |selector: String, cx: &mut VisualTestContext| {
+        let card = cx.debug_bounds(Box::leak(selector.into_boxed_str()));
+        card.is_some_and(|it| it.top() >= bounds.top() && it.bottom() <= bounds.bottom())
+    };
+    let card = format!("review-card-{id}");
+    assert!(!is_in_view(card.clone(), cx));
+
+    go_to_comment(id, &view, cx);
+    assert!(is_in_view(card, cx));
+
+    click_button(format!("review-edit-{id}"), cx);
+    draw_far_below(&view, cx);
+    assert!(!is_in_view("review-composer".to_owned(), cx));
+    go_to_comment(id, &view, cx);
+    assert!(is_in_view("review-composer".to_owned(), cx));
+}
+
+#[gpui::test]
+fn going_to_a_comment_the_scope_hides_leaves_the_rows_where_they_are(cx: &mut TestAppContext) {
+    let (view, cx) = long_tab(&[], cx);
+    let _folder = list_the_worktree(cx);
+    let (side, scope) = (DiffSide::Committed, ChangeScope::Branch);
+    let id = add_comment(side, scope, 60, "kept", cx);
+    view.update(cx, |view, _| view.is_read_owed = false);
+
+    go_to_comment(id, &view, cx);
+
+    assert_eq!(list_top(&view, cx), 0.0);
+    assert!(view.read_with(cx, |view, _| view.cards.revealed.is_none()));
+}

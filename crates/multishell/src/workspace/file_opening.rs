@@ -3,8 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{App, Context, Task, Window};
+use gpui::{App, Context, Entity, Task, Window};
 use multishell_core::model::project::HostName;
+use multishell_core::model::review_comment::ReviewCommentId;
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
@@ -16,10 +17,11 @@ use uuid::Uuid;
 use super::{Workspace, workspace_window};
 use crate::app::log_error;
 use crate::editor_launch::open_file_in_editor;
-use crate::files::GoTo;
+use crate::files::{AllChangesTab, FileTab, GoTo, HostsReviewCards};
 use crate::files_panel::FileOpening;
 use crate::hosts::{Hosts, host_of_project};
 use crate::platform::{beep, open_in_default_application};
+use crate::review_comments::{comments_in, select_comment};
 use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
@@ -77,6 +79,48 @@ impl Workspace {
         }
     }
 
+    /// The comment's card, outlined: in the All changes tab where its group
+    /// shows it and it has the file's rows, else in the file's own tab.
+    pub(super) fn show_review_comment(
+        &mut self,
+        worktree: &WorktreeId,
+        comment: ReviewCommentId,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut comments = comments_in(worktree, cx).iter();
+        let Some(path) = comments
+            .find(|it| it.id == comment)
+            .map(|it| it.path.clone())
+        else {
+            return;
+        };
+        select_comment(worktree, comment, cx);
+        let in_all_changes = self
+            .shown_all_changes_tab(worktree, cx)
+            .filter(|view| view.read(cx).shows_rows_of(&path));
+        if let Some(view) = in_all_changes {
+            change(cx, |store| store.open_all_changes_tab(worktree));
+            view.update(cx, |view, cx| view.reveal_comment(comment, cx));
+        } else if let Some(view) = self.open_file_view(worktree, &path, cx) {
+            view.update(cx, |view, cx| view.go_to_comment(comment, cx));
+        }
+    }
+
+    /// The worktree's All changes tab, where it is the tab its group shows.
+    fn shown_all_changes_tab(
+        &mut self,
+        worktree: &WorktreeId,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Entity<AllChangesTab>> {
+        let saved = saved_workspace(cx)?;
+        let mut tabs = saved.all_changes_tabs.iter();
+        let tab = tabs.find(|tab| tab.worktree_id == *worktree)?;
+        let is_shown = saved.group(tab.group_id)?.shown_tab_id == Some(tab.id);
+        let id = is_shown.then_some(tab.id)?;
+        let area = self.tab_area_of(worktree, cx)?;
+        area.read(cx).all_changes_tab(id).cloned()
+    }
+
     pub(super) fn show_file_tab(
         &mut self,
         worktree: &multishell_core::model::worktree::WorktreeId,
@@ -85,19 +129,25 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let Some(tab) = change(cx, |store| store.open_file_tab(path, worktree)).flatten() else {
-            return;
-        };
-        let Some(area) = self.tab_area_of(worktree, cx) else {
-            return;
-        };
-        let view = area.update(cx, |area, cx| {
-            area.settle_file_tabs(cx);
-            area.file_tab(tab.id).cloned()
-        });
+        let view = self.open_file_view(worktree, path, cx);
         if let (Some(view), Some(go_to)) = (view, go_to) {
             view.update(cx, |view, cx| view.go_to(go_to, window, cx));
         }
+    }
+
+    /// The file's tab, opened or turned to.
+    fn open_file_view(
+        &mut self,
+        worktree: &WorktreeId,
+        path: &str,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Entity<FileTab>> {
+        let tab = change(cx, |store| store.open_file_tab(path, worktree)).flatten()?;
+        let area = self.tab_area_of(worktree, cx)?;
+        area.update(cx, |area, cx| {
+            area.settle_file_tabs(cx);
+            area.file_tab(tab.id).cloned()
+        })
     }
 }
 

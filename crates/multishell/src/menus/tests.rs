@@ -100,6 +100,7 @@ fn the_bar_lists_swifts_menus_in_its_order() {
             "View > Files Pane",
             "View > Search Pane",
             "View > Changes Pane",
+            "View > Review Pane",
             "View > Show Hidden Files",
             "View > Quick Switcher…",
             "View > Quick Switcher Commands…",

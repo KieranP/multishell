@@ -84,11 +84,6 @@ impl ListedMenuItem {
     }
 }
 
-/// What a later step adds, so no menu shows it yet: TODO.md.
-fn is_awaited(command: ShortcutCommand) -> bool {
-    command == ShortcutCommand::ReviewPane
-}
-
 pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable> {
     let item = |command: MenuCommand| {
         MenuEntry::Item(TableItem {
@@ -104,7 +99,6 @@ pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable>
             .map(|commands| {
                 commands
                     .iter()
-                    .filter(|command| !is_awaited(**command))
                     .map(|command| item(MenuCommand::Shortcut(*command)))
                     .collect()
             })

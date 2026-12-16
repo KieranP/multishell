@@ -35,6 +35,7 @@ use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::{AllChangesTab, FileTab, LitFileMoved};
 use crate::menus::{FindState, TabInView};
+use crate::review_comments::ReviewComments;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
@@ -83,6 +84,7 @@ pub(crate) struct TabArea {
     /// Standing over the window; dropped with the area, it closes nothing.
     pub(super) close_question: Option<Task<()>>,
     _follows_store: Subscription,
+    _follows_comments: Subscription,
 }
 
 /// The focused group's shown tab's focused pane, or that tab where it has none.
@@ -233,6 +235,7 @@ impl TabArea {
             all_changes_tabs: HashMap::new(),
             close_question: None,
             _follows_store: cx.observe_global::<WorkspaceState>(TabArea::settle_file_tabs),
+            _follows_comments: cx.observe_global::<ReviewComments>(|_, cx| cx.notify()),
         }
     }
 
