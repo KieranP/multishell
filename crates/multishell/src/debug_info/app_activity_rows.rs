@@ -60,15 +60,18 @@ impl AppActivityRow {
             mean = mean.clone(),
             slowest = slowest.clone()
         );
-        let captions = std::iter::once(timing)
+        let captions: Vec<_> = std::iter::once(timing)
             .chain(
                 written
                     .clone()
                     .map(|written| t!("debug-written", memory = written)),
             )
             .collect();
+        let mut spoken = vec![self.title(), t!("spoken-total", figure = total.clone())];
+        spoken.extend(captions.iter().cloned());
         TableRow {
             name: RowName::Plain(self.title()),
+            spoken: spoken.join(", "),
             level: RowLevel::Top,
             disclosure: Disclosure::NotExpandable,
             cells: vec![
@@ -253,6 +256,10 @@ mod tests {
             ["4 times · mean 2 ms · slowest 3 ms"]
         );
         assert_eq!(table.caption, "Last 1 min, by total time");
+        assert_eq!(
+            table.rows[0].spoken,
+            "State saves, 18 ms total, 2 times · mean 9 ms · slowest 9 ms, 0.98 KB written"
+        );
     }
 
     #[test]

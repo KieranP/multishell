@@ -5,6 +5,7 @@ use super::memory_rows::MemorySource;
 use super::metric::DebugSeries;
 use super::table_sort::TableSort;
 use crate::debug_tools::ThreadGroup;
+use crate::spoken;
 
 pub(super) struct DebugTable<C> {
     pub(super) id: &'static str,
@@ -46,6 +47,8 @@ pub(super) enum ColumnWidth {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct TableRow {
     pub(super) name: RowName,
+    /// The whole row to a screen reader, its figures named.
+    pub(super) spoken: String,
     pub(super) level: RowLevel,
     pub(super) disclosure: Disclosure,
     /// After the name, under the headings.
@@ -114,6 +117,15 @@ impl<C> Heading<C> {
 }
 
 impl Disclosure {
+    /// What ends a row's spoken text; nothing for one that does not open.
+    pub(super) fn spoken(self) -> Option<String> {
+        match self {
+            Disclosure::NotExpandable => None,
+            Disclosure::Collapsed(_) => Some(spoken::disclosure(false)),
+            Disclosure::Expanded(_) => Some(spoken::disclosure(true)),
+        }
+    }
+
     pub(super) fn of(row: OpenableRow, is_expanded: bool) -> Disclosure {
         if is_expanded {
             Disclosure::Expanded(row)

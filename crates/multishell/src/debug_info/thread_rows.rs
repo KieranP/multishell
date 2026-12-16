@@ -169,8 +169,16 @@ impl ThreadRow {
     fn drawn(&self, name: RowName, level: RowLevel, disclosure: Disclosure) -> TableRow {
         let mean = figure_text::percent(self.mean_percent);
         let cpu_time = figure_text::duration(self.cpu_time);
+        let spoken = [
+            Some(self.title.clone()),
+            Some(t!("debug-thread-count", count = self.thread_count)),
+            Some(t!("spoken-mean-cpu", percent = mean.clone())),
+            Some(t!("spoken-cpu-time", duration = cpu_time.clone())),
+            disclosure.spoken(),
+        ];
         TableRow {
             name,
+            spoken: spoken.into_iter().flatten().collect::<Vec<_>>().join(", "),
             level,
             disclosure,
             cells: vec![
@@ -304,6 +312,16 @@ mod tests {
         );
         assert_eq!(table.caption, "Last 5 min, by total CPU time");
         assert_eq!(table.rows[0].captions, ["1 thread · mean 30%"]);
+        let spoken: Vec<_> = table.rows.iter().map(|row| &row.spoken).collect();
+        assert_eq!(
+            spoken,
+            [
+                "Main thread, 1 thread, mean 30% CPU, 600 ms CPU time",
+                "Other threads, 3 threads, mean 22% CPU, 440 ms CPU time, expanded",
+                "worker, 2 threads, mean 20% CPU, 400 ms CPU time",
+                "Unnamed, 1 thread, mean 2% CPU, 40 ms CPU time",
+            ]
+        );
     }
 
     #[test]

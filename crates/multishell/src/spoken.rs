@@ -26,7 +26,7 @@ pub(crate) fn state_name(state: Option<SessionState>) -> String {
 }
 
 /// Whether a row or section that opens is open: one wording for every one.
-fn disclosure(is_expanded: bool) -> String {
+pub(crate) fn disclosure(is_expanded: bool) -> String {
     if is_expanded {
         t!("spoken-expanded")
     } else {

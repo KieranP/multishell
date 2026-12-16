@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use gpui::{App, Global};
+use gpui::{App, Context, Global, Subscription};
 use multishell_core::model::project::HostName;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::agents::{Agent, agent};
@@ -89,6 +89,11 @@ fn rename_choice(
 
 pub(crate) fn auto_rename_state<'a>(worktree: &Path, cx: &'a App) -> Option<&'a AutoRenameState> {
     cx.try_global::<AutoRenames>()?.states.get(worktree)
+}
+
+/// Redraws `V` as a run starts, ends or fails, which nothing else tells a view.
+pub(crate) fn redraw_with_auto_renames<V: 'static>(cx: &mut Context<V>) -> Subscription {
+    cx.observe_global::<AutoRenames>(|_, cx| cx.notify())
 }
 
 /// The sidebar's name field opened on `worktree`, or closed with `None`.

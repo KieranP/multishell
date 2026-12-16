@@ -1,6 +1,6 @@
 //! One figure as a tile: its name, legend and value beside or over its chart.
 
-use gpui::{Div, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Div, FontWeight, Hsla, IntoElement, Role, SharedString, div, prelude::*, px};
 
 use super::chart::{TileChart, series_color, tile_chart};
 use super::metric::{DebugMetric, DebugSeries, ValueTone};
@@ -80,7 +80,11 @@ pub(super) fn debug_tile(
         .child(axis(look));
     let label = label(metric, look);
     div()
+        .id(SharedString::from(format!("{metric:?}")))
         .debug_selector(move || format!("debug-tile {metric:?}"))
+        .role(Role::Label)
+        .aria_label(metric.title())
+        .aria_value(spoken_figures(metric, look))
         .flex_1()
         .min_w_0()
         .flex()
@@ -101,6 +105,14 @@ pub(super) fn debug_tile(
                 .child(chart_column.flex_1()),
             false => tile.flex_col().child(label).child(chart_column),
         })
+}
+
+fn spoken_figures(metric: DebugMetric, look: TileLook<'_>) -> String {
+    let slot = look.timeline.shown_slot(look.hovered_slot);
+    std::iter::once(metric.value_text(slot))
+        .chain(slot.and_then(|slot| metric.detail_text(slot)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn label(metric: DebugMetric, look: TileLook<'_>) -> Div {

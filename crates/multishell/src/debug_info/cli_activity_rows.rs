@@ -62,8 +62,15 @@ impl CliActivityRow {
         let duration = |text| Cell::Figure(text, ColumnWidth::Duration);
         let memory_figure =
             |text: Option<String>| Cell::Figure(text.unwrap_or_else(no_value), ColumnWidth::Memory);
+        let captions: Vec<_> = std::iter::once(timing).chain(memory).collect();
+        let mut spoken = vec![
+            self.command.clone(),
+            t!("spoken-total", figure = total.clone()),
+        ];
+        spoken.extend(captions.iter().cloned());
         TableRow {
             name: RowName::Command(self.command.clone()),
+            spoken: spoken.join(", "),
             level: RowLevel::Top,
             disclosure: Disclosure::NotExpandable,
             cells: vec![
@@ -76,7 +83,7 @@ impl CliActivityRow {
                 Cell::Words(self.slowest_location.clone().unwrap_or_default()),
             ],
             headline: vec![Cell::Figure(total, ColumnWidth::Fits)],
-            captions: std::iter::once(timing).chain(memory).collect(),
+            captions,
         }
     }
 }
@@ -286,6 +293,10 @@ mod tests {
             ]
         );
         assert_eq!(table.caption, "Last 15 min, by total time");
+        assert_eq!(
+            table.rows[0].spoken,
+            "gh pr list, 900 ms total, 1 run · mean 900 ms · slowest 900 ms in demo / main"
+        );
     }
 
     #[test]

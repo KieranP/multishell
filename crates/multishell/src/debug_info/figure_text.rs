@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::platform::decimal_separator;
+use crate::platform::{decimal_separator, grouping_separator};
 use crate::words::t;
 
 const MEMORY_UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
@@ -33,6 +33,53 @@ fn memory_written(bytes: u64, decimal_separator: &str) -> String {
         Some(unit) => format!("{figure:.2} {unit}").replacen('.', decimal_separator, 1),
         None if bytes == 0 => t!("debug-no-memory"),
         None => t!("debug-bytes", count = bytes),
+    }
+}
+
+/// For the sidebar, whose narrowest has no room for a table's two places: none in
+/// KB, one in MB and two from there, ending zeros dropped, as macOS writes it.
+pub(super) fn compact_memory(bytes: u64) -> String {
+    compact_memory_written(bytes, decimal_separator(), &grouping_separator())
+}
+
+fn compact_memory_written(bytes: u64, decimal_separator: &str, grouping: &str) -> String {
+    if bytes < BYTES_PER_UNIT_STEP as u64 {
+        return match bytes {
+            0 => t!("debug-no-memory"),
+            1_000.. => t!(
+                "debug-many-bytes",
+                count = grouped_thousands(&bytes.to_string(), grouping)
+            ),
+            _ => t!("debug-bytes", count = bytes),
+        };
+    }
+    let mut figure = bytes as f64 / BYTES_PER_UNIT_STEP;
+    let mut unit = 0;
+    while figure >= BYTES_PER_UNIT_STEP && unit + 1 < MEMORY_UNITS.len() {
+        figure /= BYTES_PER_UNIT_STEP;
+        unit += 1;
+    }
+    let places = unit.min(2);
+    let shift = 10_f64.powi(places as i32);
+    let rounded = (figure * shift).round() / shift;
+    let written = format!("{rounded:.places$}");
+    let (whole, fraction) = written.split_once('.').unwrap_or((&written, ""));
+    let whole = grouped_thousands(whole, grouping);
+    let name = MEMORY_UNITS[unit];
+    match fraction.trim_end_matches('0') {
+        "" => format!("{whole} {name}"),
+        fraction => format!("{whole}{decimal_separator}{fraction} {name}"),
+    }
+}
+
+/// At most four digits, as the next unit takes over from there.
+fn grouped_thousands(digits: &str, grouping: &str) -> String {
+    match digits.len().checked_sub(3) {
+        Some(split) if split > 0 => {
+            let (thousands, rest) = digits.split_at(split);
+            format!("{thousands}{grouping}{rest}")
+        }
+        _ => digits.to_owned(),
     }
 }
 
@@ -90,6 +137,33 @@ mod tests {
     fn a_duration_reads_in_milliseconds_under_a_second_and_tenths_of_one_from_there() {
         assert_eq!(duration(Duration::from_millis(148)), "148 ms");
         assert_eq!(duration(Duration::from_millis(3_140)), "3.1 s");
+    }
+
+    #[test]
+    fn compact_memory_reads_as_macos_writes_it() {
+        let gigabytes = |count: f64| (count * 1_073_741_824.0) as u64;
+        let megabytes = |count: f64| (count * 1_048_576.0) as u64;
+        for (bytes, written) in [
+            (0, "Zero KB"),
+            (1, "1 byte"),
+            (512, "512 bytes"),
+            (1_023, "1,023 bytes"),
+            (1_400, "1 KB"),
+            (1_536, "2 KB"),
+            (1_024_000, "1,000 KB"),
+            (megabytes(1.0), "1 MB"),
+            (megabytes(267.8), "267.8 MB"),
+            (megabytes(999.96), "1,000 MB"),
+            (gigabytes(1.5), "1.5 GB"),
+            (15_919_296_283, "14.83 GB"),
+            (1_357_209_665_536, "1.23 TB"),
+        ] {
+            assert_eq!(compact_memory_written(bytes, ".", ","), written);
+        }
+        assert_eq!(
+            compact_memory_written(megabytes(1_001.5), ",", "."),
+            "1.001,5 MB"
+        );
     }
 
     #[test]
