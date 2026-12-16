@@ -107,7 +107,7 @@ pub(crate) struct TerminalPane {
     agent_directory: Option<PathBuf>,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,25 +137,28 @@ impl TerminalPane {
         let chosen_font = ChosenFont::saved(cx);
         let font = drawn_font(&chosen_font, &settings, window);
         let focus_handle = cx.focus_handle();
+        let pane = cx.entity_id();
         let subscriptions = [
             cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                pane.follow_focus(pane.is_focused(window), window, cx);
                 cx.emit(TerminalPaneEvent::Focused);
             }),
             cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                // A pane taken off the window while focused still reads as focused.
+                pane.follow_focus(false, window, cx);
             }),
             cx.observe_window_activation(window, |pane, window, cx| {
                 pane.update_seen(window, cx);
-                pane.follow_focus(window, cx);
+                pane.follow_focus(pane.is_focused(window), window, cx);
                 if window.is_window_active() {
                     queue_settings_reread(cx);
                 }
             }),
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
             cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
+            cx.on_release(move |_, cx| pointer::give_up_pointer_hiding(pane, cx)),
         ];
         Self {
             client: None,
@@ -217,6 +220,9 @@ impl TerminalPane {
             log_error("applying the terminal settings", &error);
         }
         self.settings = settings;
+        if self.keyboard.has_keyboard() {
+            self.follow_pointer_hiding(cx);
+        }
         self.send_colors(cx);
         cx.notify();
     }
@@ -244,8 +250,9 @@ impl TerminalPane {
 
     /// Ghostty lights the cursor as the keyboard comes back and stops the
     /// blink while it is away.
-    fn follow_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.is_focused(window) {
+    fn follow_focus(&mut self, has_keyboard: bool, window: &Window, cx: &mut Context<Self>) {
+        self.keyboard_came_or_went(has_keyboard, window, cx);
+        if has_keyboard {
             self.relight_cursor(cx);
         } else {
             self.blink_timer = None;
@@ -433,11 +440,17 @@ impl TerminalPane {
         for update in updates {
             match update {
                 SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
+                    let mut asks_for_focus = false;
                     if let Some(screen) = &mut self.screen {
+                        let already_asked = screen.reports_focus();
                         screen.write(&bytes);
+                        asks_for_focus = screen.reports_focus() && !already_asked;
                         if self.settings.scroll_to_bottom.on_output {
                             screen.scroll(ScrollViewport::Bottom);
                         }
+                    }
+                    if asks_for_focus {
+                        self.report_focus();
                     }
                     self.take_clipboard_answer(cx);
                     self.blink.relight(Instant::now());
@@ -695,6 +708,7 @@ impl Render for TerminalPane {
             .bg(pane_element::hsla(self.colors.background))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))

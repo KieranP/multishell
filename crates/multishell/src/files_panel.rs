@@ -1,6 +1,7 @@
 //! The panel beside the tab area: the worktree in view's files, its changes,
 //! and a search of its text. See Docs/design/files/panel.md.
 
+mod empty_page;
 mod file_rows;
 mod file_tree;
 mod fitted_width;
@@ -9,6 +10,7 @@ mod listings;
 mod pane_toggle;
 mod panel_header;
 mod panel_width;
+mod review_page;
 mod row_menu;
 mod search_page;
 mod search_rows;
@@ -20,8 +22,10 @@ use std::time::Duration;
 
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
-    ListState, Role, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px,
+    ListState, Point, Role, ScrollHandle, Subscription, UniformListScrollHandle, Window, actions,
+    div, prelude::*, px,
 };
+use multishell_core::model::review_comment::ReviewCommentId;
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::{
@@ -39,6 +43,7 @@ use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
+use crate::review_comments::{ReviewComments, pending_count, pending_counts};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::window_requests::MainWindow;
@@ -92,6 +97,11 @@ pub(crate) struct FileOpening {
 
 pub(crate) enum FilesPanelEvent {
     OpenFile(FileOpening),
+    /// A click on the Review page's row.
+    ShowComment {
+        worktree: WorktreeId,
+        comment: ReviewCommentId,
+    },
 }
 
 pub(crate) struct FilesPanel {
@@ -108,6 +118,7 @@ pub(crate) struct FilesPanel {
     search_list: ListState,
     /// Whether each row the list was last told of is a line, not a file.
     search_row_kinds: Vec<bool>,
+    review_scroll: ScrollHandle,
     /// The helper's searches, each answered when its query lands.
     search_waiters: Vec<SearchWaiter>,
     /// Each worktree's file whose tab is in front, its row lit.
@@ -164,6 +175,7 @@ impl FilesPanel {
             cx.observe_global::<GitState>(FilesPanel::settle),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
             cx.observe_global::<BoardCover>(FilesPanel::settle),
+            cx.observe_global::<ReviewComments>(|_, cx| cx.notify()),
         ];
         cx.defer_in(window, |panel, _, cx| panel.settle(cx));
         FilesPanel {
@@ -176,6 +188,7 @@ impl FilesPanel {
             list_scroll: UniformListScrollHandle::new(),
             search_list: ListState::new(0, ListAlignment::Top, px(SEARCH_LIST_OVERDRAW)),
             search_row_kinds: Vec::new(),
+            review_scroll: ScrollHandle::new(),
             search_waiters: Vec::new(),
             shown_files: HashMap::new(),
             row_menu: None,
@@ -211,17 +224,21 @@ impl FilesPanel {
     }
 
     /// What a double-click on the panel's edge sets its width to: the rows'
-    /// fit on Files and Changes, and Search's first width, its lines being cut.
+    /// fit on Files and Changes, and the first width on the pages whose text is cut.
     pub(crate) fn fitted_width(&mut self, window: &Window, cx: &App) -> f32 {
         let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
-        if page == PanelPage::Search {
+        if !page.lists_files() {
             return INITIAL_PANEL_WIDTH;
         }
         let rows = self.rows(page, cx);
         let appearance = cx.global::<Appearance>();
         let metrics = appearance.metrics;
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
-        fitted_list_width(&rows, |row| file_row_width(row, metrics, &width_of))
+        let pending = self.worktree.as_ref().map(|it| pending_counts(it, cx));
+        let pending = pending.unwrap_or_default();
+        fitted_list_width(&rows, &pending, |row| {
+            file_row_width(row, row.pending_comments(&pending), metrics, &width_of)
+        })
     }
 
     pub(crate) fn shown_file(&self) -> Option<&str> {
@@ -252,6 +269,7 @@ impl FilesPanel {
             self.row_menu = None;
             self.search_list.reset(0);
             self.search_row_kinds.clear();
+            self.review_scroll.set_offset(Point::default());
             self.fill_fields(cx);
         }
         self.read_if_stale(cx);
@@ -300,7 +318,7 @@ impl FilesPanel {
         let Some(page) = Self::shown_page(cx) else {
             return;
         };
-        if page == PanelPage::Search {
+        if !page.lists_files() {
             return;
         }
         let Some((worktree, _)) = self.shown_state_mut() else {
@@ -480,7 +498,7 @@ impl FilesPanel {
                     changes,
                     page: match page {
                         PanelPage::Changes => FilesPage::Changes,
-                        PanelPage::Files | PanelPage::Search => FilesPage::Files,
+                        _ => FilesPage::Files,
                     },
                     expanded: &state.expanded,
                     collapsed: &state.collapsed,
@@ -543,7 +561,7 @@ impl FilesPanel {
                     state.collapsed.insert(path);
                 }
             }
-            PanelPage::Files | PanelPage::Search => {
+            _ => {
                 if !state.expanded.remove(&path) {
                     state.expanded.insert(path.clone());
                     if row.is_repository {
@@ -1063,10 +1081,15 @@ impl Render for FilesPanel {
         let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
         let body = match page {
             PanelPage::Search => search_page::search_page(self, theme, metrics, window, cx),
+            PanelPage::Review => review_page::review_page(self, theme, metrics, window, cx),
             PanelPage::Files | PanelPage::Changes => {
                 file_rows::file_list_page(self, page, theme, metrics, window, cx)
             }
         };
+        let has_pending = self
+            .worktree
+            .as_ref()
+            .is_some_and(|it| pending_count(it, cx) > 0);
         div()
             .id("files-panel")
             .role(Role::Group)
@@ -1078,7 +1101,7 @@ impl Render for FilesPanel {
             .w(px(self.width))
             .h_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FilesPanel))
-            .child(panel_header::panel_header(page, theme))
+            .child(panel_header::panel_header(page, has_pending, theme))
             .child(body)
             .children(self.row_menu_view(theme, metrics, cx))
     }
@@ -1127,18 +1150,19 @@ mod tests {
         });
     }
 
-    const REPOSITORY: &str = "/repos/demo";
+    pub(super) const REPOSITORY: &str = "/repos/demo";
     const FEATURE: &str = "/repos/feature";
 
-    struct PanelWindow {
-        cx: TestAppContext,
-        window: gpui::WindowHandle<FilesPanel>,
+    pub(super) struct PanelWindow {
+        pub(super) cx: TestAppContext,
+        pub(super) window: gpui::WindowHandle<FilesPanel>,
         opened: Rc<std::cell::RefCell<Vec<FileOpening>>>,
-        _folder: tempfile::TempDir,
+        pub(super) comments_shown: Rc<std::cell::RefCell<Vec<ReviewCommentId>>>,
+        pub(super) folder: tempfile::TempDir,
         _opening: Subscription,
     }
 
-    fn panel_window() -> PanelWindow {
+    pub(super) fn panel_window() -> PanelWindow {
         let folder = tempfile::tempdir().unwrap();
         let (mut store, _) =
             WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
@@ -1167,11 +1191,18 @@ mod tests {
         let window = cx.add_window(FilesPanel::new);
         cx.run_until_parked();
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let comments_shown = Rc::new(std::cell::RefCell::new(Vec::new()));
         let opening = {
             let (opened, panel) = (opened.clone(), window.root(&mut cx).unwrap());
+            let comments_shown = comments_shown.clone();
             cx.update(|cx| {
-                cx.subscribe(&panel, move |_, FilesPanelEvent::OpenFile(opening), _| {
-                    opened.borrow_mut().push(opening.clone());
+                cx.subscribe(&panel, move |_, event, _| match event {
+                    FilesPanelEvent::OpenFile(opening) => {
+                        opened.borrow_mut().push(opening.clone());
+                    }
+                    FilesPanelEvent::ShowComment { comment, .. } => {
+                        comments_shown.borrow_mut().push(*comment);
+                    }
                 })
             })
         };
@@ -1179,7 +1210,8 @@ mod tests {
             cx,
             window,
             opened,
-            _folder: folder,
+            comments_shown,
+            folder,
             _opening: opening,
         }
     }
@@ -1219,7 +1251,7 @@ mod tests {
             self.update(|panel, cx| panel.open_chosen_hit(cx));
         }
 
-        fn opened(&self) -> Vec<(String, Option<usize>)> {
+        pub(super) fn opened(&self) -> Vec<(String, Option<usize>)> {
             self.opened
                 .borrow()
                 .iter()

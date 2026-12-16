@@ -2,11 +2,14 @@ use std::time::Duration;
 
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::point::{Coordinate, Point};
+use libghostty_vt::selection::Selection;
 use libghostty_vt::selection::gesture::{
-    Autoscroll, AutoscrollTickEvent, DragEvent, Geometry, PressEvent, ReleaseEvent,
+    Autoscroll, AutoscrollTickEvent, Behavior, Behaviors, DragEvent, Geometry, PressEvent,
+    ReleaseEvent,
 };
 
 use super::Screen;
+use crate::terminal::links::LinkCell;
 
 /// A pointer's cell, and its place in device pixels from the pane's top
 /// left, which picks the side of a cell and whether a drag scrolls.
@@ -41,14 +44,37 @@ impl Screen {
         }
     }
 
-    /// A click starts a gesture: one click clears what was selected, two
-    /// select a word and three a line.
-    pub(crate) fn selection_press(&mut self, point: GridPoint) {
-        let time = self.clock_origin.elapsed();
-        let interval = self
-            .settings
+    fn click_repeat_interval(&self) -> Duration {
+        self.settings
             .click_repeat_interval
-            .unwrap_or(DEFAULT_CLICK_REPEAT_INTERVAL);
+            .unwrap_or(DEFAULT_CLICK_REPEAT_INTERVAL)
+    }
+
+    /// Whether a click with Shift moves the selection's end: there is one, and
+    /// the click is too late to be a double click's second.
+    pub(crate) fn extends_selection(&self) -> bool {
+        let has_clicked = matches!(self.gesture.click_count(&self.terminal), Ok(1..));
+        let is_repeat = self.last_press.is_some_and(|last| {
+            self.clock_origin.elapsed().saturating_sub(last) <= self.click_repeat_interval()
+        });
+        has_clicked && !is_repeat && matches!(self.terminal.selection(), Ok(Some(_)))
+    }
+
+    /// A click starts a gesture: one click clears what was selected, two
+    /// select a link or a word, and three a line or a command's output.
+    pub(crate) fn selection_press(&mut self, point: GridPoint, third_selects_output: bool) {
+        let time = self.clock_origin.elapsed();
+        self.last_press = Some(time);
+        let interval = self.click_repeat_interval();
+        let third_click = match third_selects_output {
+            true => Behavior::Output,
+            false => Behavior::Line,
+        };
+        // `Behaviors::new` is all cells, not libghostty's own defaults.
+        let behaviors = Behaviors::new()
+            .with_single_click_behavior(Behavior::Cell)
+            .with_double_click_behavior(Behavior::Word)
+            .with_triple_click_behavior(third_click);
         let Ok(grid_ref) = self.terminal.grid_ref(point.viewport()) else {
             return;
         };
@@ -59,6 +85,7 @@ impl Screen {
             .set_position(point.x, point.y)
             .and_then(|press| press.set_time(time))
             .and_then(|press| press.set_repeat_interval(interval))
+            .and_then(|press| press.set_behaviors(&behaviors))
             .and_then(|press| match &self.settings.selection_word_chars {
                 Some(chars) => press.set_word_boundary_codepoints(chars),
                 None => Ok(press),
@@ -71,10 +98,33 @@ impl Screen {
             .ok()
             .flatten();
         let _unchanged_on_error = self.terminal.set_selection(selection);
+        if matches!(self.gesture.click_count(&self.terminal), Ok(2))
+            && let Some(link) = self.printed_link_at(point)
+        {
+            self.select_cells(&link.cells);
+        }
         self.is_frame_stale = true;
     }
 
-    pub(crate) fn selection_drag(&mut self, point: GridPoint) {
+    /// From the first to the last of a link's cells in view.
+    pub(crate) fn select_cells(&mut self, cells: &[LinkCell]) {
+        let place = |cell: &LinkCell| {
+            let cell = Coordinate {
+                x: cell.column,
+                y: u32::from(cell.row),
+            };
+            self.terminal.grid_ref(Point::Viewport(cell)).ok()
+        };
+        if let (Some(start), Some(end)) =
+            (cells.first().and_then(place), cells.last().and_then(place))
+        {
+            let selection = Selection::new(&self.terminal, start, end, false);
+            let _unchanged_on_error = self.terminal.set_selection(Some(selection));
+            self.is_frame_stale = true;
+        }
+    }
+
+    pub(crate) fn selection_drag(&mut self, point: GridPoint, is_rectangle: bool) {
         let geometry = self.geometry();
         let Ok(grid_ref) = self.terminal.grid_ref(point.viewport()) else {
             return;
@@ -82,12 +132,13 @@ impl Screen {
         let Ok(mut drag) = DragEvent::new() else {
             return;
         };
-        let configured = drag.set_position(point.x, point.y).and_then(|drag| {
-            match &self.settings.selection_word_chars {
+        let configured = drag
+            .set_position(point.x, point.y)
+            .and_then(|drag| drag.set_rectangle(is_rectangle))
+            .and_then(|drag| match &self.settings.selection_word_chars {
                 Some(chars) => drag.set_word_boundary_codepoints(chars),
                 None => Ok(drag),
-            }
-        });
+            });
         if configured.is_err() {
             return;
         }
@@ -109,17 +160,18 @@ impl Screen {
     }
 
     /// The viewport moves a row toward the drag and the selection follows it.
-    pub(crate) fn selection_autoscroll_step(&mut self, point: GridPoint) {
+    pub(crate) fn selection_autoscroll_step(&mut self, point: GridPoint, is_rectangle: bool) {
         let geometry = self.geometry();
         let Ok(mut tick) = AutoscrollTickEvent::new() else {
             return;
         };
-        let configured = tick.set_position(point.x, point.y).and_then(|tick| {
-            match &self.settings.selection_word_chars {
+        let configured = tick
+            .set_position(point.x, point.y)
+            .and_then(|tick| tick.set_rectangle(is_rectangle))
+            .and_then(|tick| match &self.settings.selection_word_chars {
                 Some(chars) => tick.set_word_boundary_codepoints(chars),
                 None => Ok(tick),
-            }
-        });
+            });
         if configured.is_err() {
             return;
         }
@@ -144,6 +196,28 @@ impl Screen {
         let grid_ref = self.terminal.grid_ref(point.viewport()).ok();
         if let Ok(mut release) = ReleaseEvent::new() {
             let _gesture_ends_anyway = release.apply(&mut self.gesture, &self.terminal, grid_ref);
+        }
+    }
+
+    pub(crate) fn is_selected(&self, point: GridPoint) -> bool {
+        match self.terminal.selection() {
+            Ok(Some(selection)) => selection.contains(point.viewport()).unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn select_word_at(&mut self, point: GridPoint) {
+        let Ok(grid_ref) = self.terminal.grid_ref(point.viewport()) else {
+            return;
+        };
+        let word = self.terminal.select_word(grid_ref);
+        let word = match &self.settings.selection_word_chars {
+            Some(chars) => word.with_boundary_codepoints(chars),
+            None => word,
+        };
+        if let Ok(Some(selection)) = word.finish() {
+            let _unchanged_on_error = self.terminal.set_selection(Some(selection));
+            self.is_frame_stale = true;
         }
     }
 
@@ -196,8 +270,8 @@ mod tests {
     fn a_drag_selects_the_cells_it_crosses_and_copies_their_text() {
         let mut screen = screen_of(20, 3, &TerminalSettings::default());
         screen.write(b"hello world");
-        screen.selection_press(at(0, 0, 0.1));
-        screen.selection_drag(at(4, 0, 0.9));
+        screen.selection_press(at(0, 0, 0.1), false);
+        screen.selection_drag(at(4, 0, 0.9), false);
         screen.selection_release(at(4, 0, 0.9));
         assert_eq!(screen.selected_text().as_deref(), Some("hello"));
         assert!(screen.frame().rows[0].cells[2].background.is_some());
@@ -219,15 +293,15 @@ mod tests {
         let mut screen = screen_of(20, 3, &TerminalSettings::default());
         numbered_lines(&mut screen, 10);
         assert_eq!(top_row_text(&mut screen), "line 8");
-        screen.selection_press(at(2, 1, 0.5));
+        screen.selection_press(at(2, 1, 0.5), false);
         let above = GridPoint {
             y: -20.0,
             ..at(2, 0, 0.5)
         };
-        screen.selection_drag(above);
+        screen.selection_drag(above, false);
         assert!(screen.is_selection_autoscrolling());
-        screen.selection_autoscroll_step(above);
-        screen.selection_autoscroll_step(above);
+        screen.selection_autoscroll_step(above, false);
+        screen.selection_autoscroll_step(above, false);
         assert_eq!(top_row_text(&mut screen), "line 6");
         assert_eq!(
             screen.selected_text().as_deref(),
@@ -239,13 +313,14 @@ mod tests {
     fn a_drag_back_inside_the_pane_stops_the_scrolling() {
         let mut screen = screen_of(20, 3, &TerminalSettings::default());
         numbered_lines(&mut screen, 10);
-        screen.selection_press(at(2, 1, 0.5));
-        screen.selection_drag(GridPoint {
+        screen.selection_press(at(2, 1, 0.5), false);
+        let below = GridPoint {
             y: 100.0,
             ..at(2, 2, 0.5)
-        });
+        };
+        screen.selection_drag(below, false);
         assert!(screen.is_selection_autoscrolling());
-        screen.selection_drag(at(3, 1, 0.5));
+        screen.selection_drag(at(3, 1, 0.5), false);
         assert!(!screen.is_selection_autoscrolling());
     }
 
@@ -255,7 +330,7 @@ mod tests {
         screen.write(b"hello");
         screen.select_all();
         assert!(screen.selected_text().is_some());
-        screen.selection_press(at(1, 1, 0.5));
+        screen.selection_press(at(1, 1, 0.5), false);
         screen.selection_release(at(1, 1, 0.5));
         assert_eq!(screen.selected_text(), None);
     }

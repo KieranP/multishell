@@ -1,8 +1,11 @@
+mod clicks_in_text;
 mod dropped_files;
 mod find;
 mod helper_input;
+mod mouse_settings;
 mod pasted_images;
 mod program_clipboard;
+mod program_keys;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -393,6 +396,17 @@ impl PointedPane {
         self.visual.run_until_parked();
     }
 
+    fn focus(&mut self) {
+        self.pane
+            .window
+            .update(&mut self.pane.cx, |pane, window, cx| {
+                window.activate_window();
+                window.focus(&pane.focus_handle, cx);
+            })
+            .unwrap();
+        self.visual.run_until_parked();
+    }
+
     fn cell(&mut self, column: u16) -> Point<Pixels> {
         let layout = self
             .pane
@@ -406,6 +420,15 @@ impl PointedPane {
                 px(layout.insets.left + across),
                 px(layout.insets.top + first_row),
             )
+    }
+
+    fn row_height(&mut self) -> Pixels {
+        self.pane
+            .window
+            .update(&mut self.pane.cx, |pane, _, _| {
+                px(pane.layout.unwrap().cell.height)
+            })
+            .unwrap()
     }
 
     fn link_key(&mut self) -> Modifiers {

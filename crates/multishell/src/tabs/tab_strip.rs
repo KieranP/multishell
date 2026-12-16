@@ -33,6 +33,8 @@ use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
 };
+use crate::review_comments::count_badge::{review_count_badge, spoken_with_pending};
+use crate::review_comments::{pending_count, pending_count_on};
 use crate::spoken::{SpokenTab, state_name, terminal_tab};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -388,6 +390,12 @@ impl TabArea {
                 .file_tab(id)
                 .is_some_and(|view| view.read(cx).is_file_gone());
 
+        let pending_comments = match tab {
+            StripTab::File { path, .. } => pending_count_on(path, self.worktree(), cx),
+            StripTab::AllChanges { .. } => pending_count(self.worktree(), cx),
+            StripTab::Terminal(_) => 0,
+        };
+
         let title: AnyElement = match renaming.clone() {
             Some(field) => div().flex_1().min_w_0().child(field).into_any_element(),
             None => div()
@@ -447,7 +455,7 @@ impl TabArea {
                     wash,
                 )
                 .into_any_element();
-                (glyph, tab_title.clone())
+                (glyph, spoken_with_pending(&tab_title, pending_comments))
             }
         };
 
@@ -510,6 +518,7 @@ impl TabArea {
                     .text_color(text_color)
                     .child(glyph)
                     .child(title)
+                    .children(review_count_badge(pending_comments, theme, metrics))
                     .child(div().flex_1().min_w_0())
                     .when(renaming.is_none(), |face| {
                         face.child(close_button(

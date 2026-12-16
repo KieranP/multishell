@@ -17,6 +17,7 @@ mod banners;
 pub(crate) mod command_line_tool;
 pub(crate) mod copied_images;
 mod dock_badge;
+mod modifier_side;
 mod notification_permission;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
@@ -27,6 +28,7 @@ mod title_bar_double_click;
 pub(crate) use alert_dismissal::dismiss_alert;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
+pub(crate) use modifier_side::{KeySide, moved_modifier_side};
 pub(crate) use notification_permission::{SystemPermissionDesk, notification_settings_location};
 pub(crate) use text_editor::open_in_text_editor;
 #[cfg(test)]

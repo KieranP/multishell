@@ -5,12 +5,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, HighlightStyle, Hsla, MouseButton, Role,
-    SharedString, Stateful, StyledText, Window, div, list, prelude::*, px, svg,
+    SharedString, Stateful, StyledText, Window, div, list, prelude::*, px,
 };
 
+use super::empty_page::empty_page;
 use super::file_rows::{
     CHEVRON_COLUMN_WIDTH, FOOTER_SELECTOR, ROW_ITEM_GAP, row_glyph, with_scroll_bar,
 };
+use super::row_menu::RowMenuTarget;
 use super::search_rows::{
     HitId, HitRun, SearchPlaceholder, SearchRow, search_placeholder, search_rows, search_summary,
     widest_line_number,
@@ -40,8 +42,6 @@ const TOGGLE_HEIGHT: f32 = 18.0;
 const FIELD_GAP: f32 = 6.0;
 const HIT_ROW_LEADING_INSET: f32 = 10.0;
 const HIT_ROW_GAP: f32 = 8.0;
-const PLACEHOLDER_GAP: f32 = 10.0;
-const PLACEHOLDER_PADDING: f32 = 24.0;
 /// Swift drew a matching line 2 pt shorter than its file's row.
 const HIT_ROW_SHORTFALL: f32 = 2.0;
 /// As AppKit's mini spinner, which Swift's footer showed while git ran.
@@ -307,7 +307,6 @@ fn placeholder_view(
     metrics: Metrics,
     cx: &Context<FilesPanel>,
 ) -> AnyElement {
-    let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
     let (title, detail) = match placeholder {
         SearchPlaceholder::Prompt => {
             let name = saved_workspace(cx)
@@ -322,37 +321,7 @@ fn placeholder_view(
         SearchPlaceholder::Searching => (t!("search-page-searching"), None),
         SearchPlaceholder::NoMatches => (t!("search-page-no-matches"), None),
     };
-    let glyph_side = metrics.body_size() * 2.0;
-    div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(PLACEHOLDER_GAP))
-        .p(px(PLACEHOLDER_PADDING))
-        .text_center()
-        .child(
-            svg()
-                .path(Icon::MagnifyingGlass.path())
-                .size(px(glyph_side))
-                .text_color(color(InterfaceColorKey::TextTertiary)),
-        )
-        .child(
-            div()
-                .text_size(px(metrics.body_size()))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(title)),
-        )
-        .children(detail.map(|detail| {
-            div()
-                .text_size(px(metrics.caption()))
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(detail))
-        }))
-        .into_any_element()
+    empty_page(Icon::MagnifyingGlass, title, detail, theme, metrics).into_any_element()
 }
 
 fn search_row(
@@ -430,7 +399,8 @@ fn search_row(
                 let (entity, path) = (entity.clone(), path.clone());
                 move |event, _, cx| {
                     entity.update(cx, |panel, cx| {
-                        panel.open_row_menu(path.clone(), event.position, cx);
+                        let target = RowMenuTarget::File(path.clone());
+                        panel.open_row_menu(target, event.position, cx);
                     });
                 }
             })

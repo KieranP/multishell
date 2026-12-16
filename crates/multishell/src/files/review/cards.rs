@@ -2,8 +2,8 @@
 //! state, text and buttons, or the field a comment is written in.
 
 use gpui::{
-    App, ClickEvent, Context, Div, FontWeight, Hsla, SharedString, Stateful, Window, div,
-    prelude::*, px, relative, svg,
+    App, ClickEvent, Context, Div, Hsla, SharedString, Stateful, Window, div, prelude::*, px,
+    relative, svg,
 };
 use multishell_core::model::review_comment::ReviewComment;
 
@@ -14,9 +14,9 @@ use crate::components::text_field::TextFieldColors;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
-use crate::review_comments::chip::{ChipTone, ReviewChip, remove_title};
-use crate::review_comments::comments_in;
+use crate::review_comments::chip::{ReviewChip, chip_pill, remove_title};
 use crate::review_comments::line_label::line_label;
+use crate::review_comments::{comments_in, selected_comment};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -30,8 +30,8 @@ const CARD_SIDE_PADDING: f32 = 14.0;
 const CARD_PADDING: f32 = 10.0;
 const CARD_SPACING: f32 = 8.0;
 const LINE_HEIGHT: f32 = 1.35;
-const CHIP_TINT_OPACITY: f32 = 0.18;
-const CHIP_SIDE_PADDING: f32 = 6.0;
+const BORDER_WIDTH: f32 = 1.0;
+const SELECTED_BORDER_WIDTH: f32 = 2.0;
 /// The composer's field, which scrolls past these lines.
 pub(super) const DRAFT_LINES: usize = 4;
 const DRAFT_LINE_HEIGHT: f32 = 16.0;
@@ -51,13 +51,11 @@ struct CardColors {
     secondary: Hsla,
     tertiary: Hsla,
     waiting: Hsla,
-    working: Hsla,
 }
 
 impl CardColors {
     fn of(theme: &Theme) -> CardColors {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let state = |key| theme.interface_color(key, InterfaceSection::States);
         CardColors {
             background: color(InterfaceColorKey::Background),
             fill: color(InterfaceColorKey::Fill),
@@ -65,8 +63,7 @@ impl CardColors {
             text: color(InterfaceColorKey::Text),
             secondary: color(InterfaceColorKey::TextSecondary),
             tertiary: color(InterfaceColorKey::TextTertiary),
-            waiting: state(InterfaceColorKey::Waiting),
-            working: state(InterfaceColorKey::Working),
+            waiting: theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
         }
     }
 }
@@ -91,6 +88,17 @@ pub(crate) fn card<V: HostsReviewCards>(
     let appearance = cx.global::<Appearance>();
     let (colors, metrics) = (CardColors::of(appearance.theme), appearance.metrics);
     let font_family = appearance.ui_font_family.clone();
+    let is_selected = match key {
+        CardKey::Comment(id) => selected_comment(view.review_worktree(), cx) == Some(id),
+        CardKey::Composer => false,
+    };
+    let (border_width, border) = if is_selected {
+        (SELECTED_BORDER_WIDTH, colors.waiting)
+    } else {
+        (BORDER_WIDTH, colors.border)
+    };
+    // The outline grows into the padding, so the text stays put as it comes.
+    let padding = |all: f32| px(all + BORDER_WIDTH - border_width);
     let content = match key {
         CardKey::Comment(id) => {
             let comment = comments_in(view.review_worktree(), cx)
@@ -105,14 +113,14 @@ pub(crate) fn card<V: HostsReviewCards>(
         content
             .block_mouse_except_scroll()
             .cursor_default()
-            .px(px(CARD_SIDE_PADDING))
-            .py(px(CARD_PADDING))
+            .px(padding(CARD_SIDE_PADDING))
+            .py(padding(CARD_PADDING))
             .flex()
             .flex_col()
             .gap(px(CARD_SPACING))
             .rounded(px(CARD_CORNER_RADIUS))
-            .border_1()
-            .border_color(colors.border)
+            .border(px(border_width))
+            .border_color(border)
             .bg(colors.fill)
             .font_family(font_family)
             .line_height(relative(LINE_HEIGHT))
@@ -126,6 +134,7 @@ fn comment_content<V: HostsReviewCards>(
     metrics: Metrics,
     cx: &mut Context<V>,
 ) -> Stateful<Div> {
+    let theme = cx.global::<Appearance>().theme;
     let chip = ReviewChip::of(comment);
     let id = comment.id;
     let lines = line_label(comment.side, comment.lines());
@@ -157,7 +166,12 @@ fn comment_content<V: HostsReviewCards>(
         .flex_row()
         .items_center()
         .gap(px(CARD_SPACING))
-        .child(card_heading(lines, &chip, colors, metrics))
+        .child(card_heading(
+            lines,
+            chip_pill(&chip, colors.tertiary, theme, metrics),
+            colors,
+            metrics,
+        ))
         .children(edit)
         .child(
             card_button(
@@ -189,6 +203,7 @@ fn comment_content<V: HostsReviewCards>(
     });
     div()
         .id(name("card"))
+        .debug_selector(move || format!("review-card-{id}"))
         .role(gpui::Role::Group)
         .aria_label(SharedString::from(spoken))
         .child(header)
@@ -203,13 +218,8 @@ fn comment_content<V: HostsReviewCards>(
 
 /// The lines, then the state. One that does not fit wraps under the row's one
 /// line, out of sight: a narrow card drops its chip, then its lines.
-fn card_heading(lines: String, chip: &ReviewChip, colors: CardColors, metrics: Metrics) -> Div {
+fn card_heading(lines: String, chip: Div, colors: CardColors, metrics: Metrics) -> Div {
     let row_height = (metrics.caption() * LINE_HEIGHT).ceil() + 2.0;
-    let tint = match chip.tone() {
-        ChipTone::Stale => colors.working,
-        ChipTone::ToSend => colors.waiting,
-        ChipTone::Sent => colors.tertiary,
-    };
     let part = || {
         div()
             .flex_none()
@@ -236,18 +246,7 @@ fn card_heading(lines: String, chip: &ReviewChip, colors: CardColors, metrics: M
                 .text_color(colors.secondary)
                 .child(lines),
         )
-        .child(
-            part().pl(px(CARD_SPACING)).child(
-                div()
-                    .px(px(CHIP_SIDE_PADDING))
-                    .rounded_full()
-                    .bg(tint.opacity(CHIP_TINT_OPACITY))
-                    .text_size(px(metrics.badge()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tint)
-                    .child(chip.title()),
-            ),
-        )
+        .child(part().pl(px(CARD_SPACING)).child(chip))
 }
 
 fn card_button(

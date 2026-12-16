@@ -10,11 +10,29 @@ pub(crate) struct KeyInput {
     pub(crate) modifiers: Modifiers,
     pub(crate) text: Option<String>,
     pub(crate) unshifted: Option<char>,
+    pub(crate) is_caps_locked: bool,
+    /// The right-hand Option key is down, where the platform said so.
+    pub(crate) is_right_option: bool,
 }
 
 impl KeyInput {
     pub(crate) fn mods(&self) -> Mods {
-        ghostty_mods(self.modifiers)
+        let mut mods = ghostty_mods(self.modifiers);
+        mods.set(Mods::CAPS_LOCK, self.is_caps_locked);
+        mods.set(Mods::ALT_SIDE, self.modifiers.alt && self.is_right_option);
+        mods
+    }
+
+    /// Whether the Option key held acts as Alt, per `macos-option-as-alt`.
+    /// Off a Mac, Alt is always Alt.
+    pub(crate) fn is_alt_meta(&self, option_as_alt: OptionAsAlt) -> bool {
+        !cfg!(target_os = "macos")
+            || match option_as_alt {
+                OptionAsAlt::False => false,
+                OptionAsAlt::Left => !self.is_right_option,
+                OptionAsAlt::Right => self.is_right_option,
+                _ => true,
+            }
     }
 }
 
@@ -25,12 +43,6 @@ pub(crate) fn ghostty_mods(modifiers: Modifiers) -> Mods {
     mods.set(Mods::ALT, modifiers.alt);
     mods.set(Mods::SUPER, modifiers.platform);
     mods
-}
-
-/// Whether the Option key acts as Alt, per `macos-option-as-alt`; either side
-/// counts, as GPUI does not say which is held. Off a Mac, Alt is always Alt.
-pub(crate) fn is_alt_meta(option_as_alt: OptionAsAlt) -> bool {
-    !cfg!(target_os = "macos") || option_as_alt != OptionAsAlt::False
 }
 
 /// `None` for a lone modifier. GPUI's control characters are dropped, as the
@@ -49,6 +61,8 @@ pub(crate) fn key_input(keystroke: &Keystroke) -> Option<KeyInput> {
         modifiers: keystroke.modifiers,
         text,
         unshifted,
+        is_caps_locked: false,
+        is_right_option: false,
     })
 }
 
@@ -76,6 +90,21 @@ mod tests {
         let input = parsed("ctrl-c->\u{3}").unwrap();
         assert_eq!(input.text, None);
         assert_eq!(input.mods(), Mods::CTRL);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_option_key_the_user_names_acts_as_alt() {
+        let left = parsed("alt-b->∫").unwrap();
+        let right = KeyInput {
+            is_right_option: true,
+            ..left.clone()
+        };
+        assert!(left.is_alt_meta(OptionAsAlt::Left));
+        assert!(!right.is_alt_meta(OptionAsAlt::Left));
+        assert!(right.is_alt_meta(OptionAsAlt::Right));
+        assert!(!left.is_alt_meta(OptionAsAlt::Right));
+        assert!(right.is_alt_meta(OptionAsAlt::True));
     }
 
     #[test]

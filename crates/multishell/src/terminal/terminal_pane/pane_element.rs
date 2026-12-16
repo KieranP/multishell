@@ -116,7 +116,12 @@ fn show_link(
     cx: &mut App,
 ) {
     let is_hovered = hitbox.should_handle_scroll(window);
-    let link = pane.update(cx, |pane, cx| pane.link_to_show(is_hovered, window, cx));
+    let held = window.modifiers();
+    let (link, pointer) = pane.update(cx, |pane, cx| {
+        let link = pane.link_to_show(is_hovered, window, cx);
+        (link, pane.pointer_to_show(held))
+    });
+    window.set_cursor_style(pointer, hitbox);
     if let Some(link) = link {
         underline(frame, &link.cells);
         window.set_cursor_style(CursorStyle::PointingHand, hitbox);
