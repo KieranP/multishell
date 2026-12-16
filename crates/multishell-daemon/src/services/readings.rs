@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::ci_run::CiRun;
 use super::pull_request::PullRequest;
 use super::pull_request_checks::PullRequestChecks;
+use super::pull_request_merge::WriteNumber;
 use super::review_threads::ReviewThreads;
 use crate::git::BranchUpstream;
 
@@ -87,6 +88,9 @@ pub struct ProjectServices {
     /// Whose repository each remote's pushes land in, by the remote's name:
     /// its owner today, where the host moved it.
     pub pushed_owners: HashMap<String, String>,
+    /// The last merge or auto-merge called off that the list is sure to show,
+    /// its read having begun after that write ended.
+    pub writes_read_through: WriteNumber,
     /// By the local name of each branch a worktree has out.
     pub branches: HashMap<String, BranchServices>,
 }

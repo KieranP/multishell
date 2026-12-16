@@ -56,13 +56,16 @@ from its page through `gh`.
   so, there being no way to hold it.
 - **Each value is joined to its flag**, so a subject starting with `-` is not
   read as one. A merge gets two minutes, as a push does: one killed after GitHub
-  took it would read as refused.
+  took it would leave nobody knowing.
 - **After the host answers, the project's pull requests are read again**, a
   refusal too, as one may have landed past its timeout or met a push. The form
   then says the host took it, not that it merged, as a merge queue only queues
   it, until a list read begun after answers. Done hides it sooner, the page
   offering nothing until then: the list still shows the pull request as before
   the merge.
+- **A merge with no answer is not called refused.** GitHub may have made it, so
+  the alert and the form say it gave no answer, and nothing is offered again until
+  the list is read. The Swift app called it not merged and offered Merge at once.
 - **A list that failed to read is said on the pull request page too**, as on the
   row's tooltip: the page offers Merge from it, and the popover that said it
   went.

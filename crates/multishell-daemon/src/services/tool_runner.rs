@@ -18,7 +18,7 @@ use crate::process::{Launch, ProgramOutput};
 use crate::protocol::SessionExit;
 
 /// Each read is a network call; one hung on a dead connection must end.
-const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// `gh` would read that repository for every project, as git would its own.
 const GITHUB_REPOSITORY_VARIABLE: &str = "GH_REPO";
 
@@ -53,6 +53,7 @@ pub(crate) async fn run_tool(
     directory: &Path,
     quiet: &[(&str, &str)],
     environment: &LoginEnvironment,
+    bound: Duration,
 ) -> io::Result<BoundedEnd> {
     let mut variables = environment.variables_in(directory, quiet);
     variables.retain(|(name, _)| {
@@ -69,7 +70,7 @@ pub(crate) async fn run_tool(
         environment: &variables,
         removed: &removed,
     };
-    run_bounded(&launch, TOOL_TIMEOUT, None).await
+    run_bounded(&launch, bound, None).await
 }
 
 /// A service's tool as found on the login shell's PATH.
@@ -101,21 +102,30 @@ impl InstalledTool {
         directory: &Path,
         answer_in: impl Fn(&ProgramOutput) -> Option<Vec<u8>>,
     ) -> Result<Vec<u8>, ServiceReadFailure> {
-        let end = run_tool(
-            &self.executable,
-            arguments,
-            directory,
-            self.quiet,
-            &self.environment,
-        )
-        .await;
-        match end {
+        match self.run(arguments, directory, READ_TIMEOUT).await {
             Ok(BoundedEnd::Exited(output)) => {
                 answer_in(&output).ok_or_else(|| self.failure_of(&output))
             }
             Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) => Err(ServiceReadFailure::TimedOut),
             Err(_) => Err(ServiceReadFailure::NotRun),
         }
+    }
+
+    pub(super) async fn run(
+        &self,
+        arguments: &[impl AsRef<OsStr>],
+        directory: &Path,
+        bound: Duration,
+    ) -> io::Result<BoundedEnd> {
+        run_tool(
+            &self.executable,
+            arguments,
+            directory,
+            self.quiet,
+            &self.environment,
+            bound,
+        )
+        .await
     }
 
     fn failure_of(&self, output: &ProgramOutput) -> ServiceReadFailure {

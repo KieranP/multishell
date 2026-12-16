@@ -503,7 +503,7 @@ capture.sh does.
   - [x] The push, then the host's new-PR page; the button off meanwhile.
   - [x] Alerts: branch not pushed, no remote, remotes or unpushed commits
         unknown, the page not opened.
-- [ ] 14d. The pull request page:
+- [x] 14d. The pull request page:
   - [x] Its tab in the panel's header, only while `gh` is installed; a saved
         page whose tool has gone showing Files.
   - [x] The card: number, title, state, branches and a link to the browser.
@@ -519,10 +519,10 @@ capture.sh does.
         lines, each opening in the browser.
   - [x] Its end: Remove Worktree once merged, Create Pull Request once closed or
         outgrown.
-  - [ ] The merge form: the repository's allowed methods, subject and message
+  - [x] The merge form: the repository's allowed methods, subject and message
         from GitHub's own, edits kept per method, Restore Default, rebase's
         note, and no merge rights or auto-merge said.
-  - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
+  - [x] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal. One outgrown by later commits, and `isOutgrown` in

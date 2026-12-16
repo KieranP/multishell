@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::bounded_run::BoundedEnd;
 use crate::executable::find_executable;
 use crate::login_environment::LoginEnvironment;
-use crate::services::{ToolAnswer, run_tool};
+use crate::services::{READ_TIMEOUT, ToolAnswer, run_tool};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServiceToolStatus {
@@ -109,6 +109,7 @@ impl ServiceTool {
             Path::new("/"),
             self.quiet,
             environment,
+            READ_TIMEOUT,
         )
         .await;
         match end {

@@ -85,11 +85,12 @@ pub use remote_host::{
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
-    BranchServices, CiRun, CiRunStatus, MergeBlocker, ProjectServices, PullRequest,
-    PullRequestBlocker, PullRequestCheck, PullRequestChecks, PullRequestPageReading,
-    PullRequestReview, PullRequestState, RemoteRepository, ReviewThread, ReviewThreads,
+    BranchServices, CiRun, CiRunStatus, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
+    ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
+    PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
+    PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,
     ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
-    ServiceWebPage, merge_blockers,
+    ServiceWebPage, WriteNumber, merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

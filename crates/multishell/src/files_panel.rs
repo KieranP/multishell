@@ -6,6 +6,7 @@ mod file_tree;
 mod fitted_width;
 mod footer_text;
 mod listings;
+mod merge_form;
 mod merge_path_rows;
 mod pane_toggle;
 mod panel_header;
@@ -63,6 +64,7 @@ use file_rows::file_row_width;
 use file_tree::{FileTreeChanges, FileTreeRow, FilesPage, TreeInputs, file_tree_rows};
 use fitted_width::fitted_list_width;
 pub(crate) use listings::{ListedPage, files_listing, search_listing};
+use merge_form::MergeFields;
 use merge_path_rows::CollapsedLists;
 pub(crate) use pane_toggle::PanelPage;
 use pane_toggle::pane_toggled;
@@ -132,6 +134,7 @@ pub(crate) struct FilesPanel {
     search_row_kinds: Vec<bool>,
     pull_request_scroll: ScrollHandle,
     collapsed_lists: CollapsedLists,
+    merge_fields: MergeFields,
     review_scroll: ScrollHandle,
     review_rows: Entity<ReviewRows>,
     review_foot: Entity<SendFoot>,
@@ -219,6 +222,7 @@ impl FilesPanel {
             search_row_kinds: Vec::new(),
             pull_request_scroll: ScrollHandle::new(),
             collapsed_lists: CollapsedLists::default(),
+            merge_fields: MergeFields::new(window, cx),
             review_scroll: ScrollHandle::new(),
             review_rows,
             review_foot,
@@ -1150,6 +1154,7 @@ impl Render for FilesPanel {
         let theme = appearance.theme;
         let metrics = appearance.metrics;
         let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
+        self.follow_merge_form(page, window, cx);
         let body = match page {
             PanelPage::Search => search_page::search_page(self, theme, metrics, window, cx),
             PanelPage::Review => review_page::review_page(self, theme, metrics, window, cx),

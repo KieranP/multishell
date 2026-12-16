@@ -11,7 +11,9 @@ use multishell_daemon::{
     PullRequestReview, PullRequestState, ReviewThread, merge_blockers,
 };
 
+use super::merging::sent_merge;
 use super::page_readings::{checks_of, threads_of};
+use super::pending_merge::SentMerge;
 use super::wording::failure_text;
 pub(crate) use wording::{check_name, spoken_check};
 
@@ -26,7 +28,7 @@ pub(crate) enum MergeAction {
 
 impl MergeAction {
     /// Merge only where nothing holds it back, whatever the host's own CLEAN says.
-    fn of(pull_request: &PullRequest, blockers: &[MergeBlocker]) -> Option<MergeAction> {
+    pub(super) fn of(pull_request: &PullRequest, blockers: &[MergeBlocker]) -> Option<MergeAction> {
         if pull_request.state != PullRequestState::Open {
             return None;
         }
@@ -78,6 +80,8 @@ pub(crate) enum MergePathEnd {
         is_outgrown: bool,
     },
     Offers(MergeAction),
+    /// Nothing is offered until the list shows what became of it.
+    Sent(SentMerge),
     /// Nothing is left but the app's own read of the checks.
     WaitsOnChecksRead,
     WaitsOnSteps(usize),
@@ -112,6 +116,7 @@ pub(crate) fn merge_path<'a>(
             .and_then(|it| it.threads.as_deref())
             .unwrap_or_default(),
         is_outgrown,
+        sent_merge(worktree, &pull_request.url, cx),
     )
 }
 
@@ -122,6 +127,7 @@ impl<'a> MergePath<'a> {
         checks_problem: Option<String>,
         threads: &'a [ReviewThread],
         is_outgrown: bool,
+        sent: Option<SentMerge>,
     ) -> MergePath<'a> {
         let blockers = merge_blockers(pull_request, checks);
         let steps = steps(pull_request, &blockers, checks, !threads.is_empty());
@@ -129,10 +135,13 @@ impl<'a> MergePath<'a> {
             PullRequestState::Closed => MergePathEnd::Closed,
             PullRequestState::Merged => MergePathEnd::Merged { is_outgrown },
             PullRequestState::Draft | PullRequestState::Open => {
-                match MergeAction::of(pull_request, &blockers) {
-                    Some(action) => MergePathEnd::Offers(action),
-                    None if waits_on_checks_read(&blockers) => MergePathEnd::WaitsOnChecksRead,
-                    None => MergePathEnd::WaitsOnSteps(steps_left(&steps)),
+                match (sent, MergeAction::of(pull_request, &blockers)) {
+                    (Some(answer), _) => MergePathEnd::Sent(answer),
+                    (None, Some(action)) => MergePathEnd::Offers(action),
+                    (None, None) if waits_on_checks_read(&blockers) => {
+                        MergePathEnd::WaitsOnChecksRead
+                    }
+                    (None, None) => MergePathEnd::WaitsOnSteps(steps_left(&steps)),
                 }
             }
         };
@@ -155,7 +164,7 @@ impl<'a> MergePath<'a> {
 
 /// The checks not read, beside conflicts not looked for at most: nothing says
 /// yet whether to wait.
-fn waits_on_checks_read(blockers: &[MergeBlocker]) -> bool {
+pub(super) fn waits_on_checks_read(blockers: &[MergeBlocker]) -> bool {
     use MergeBlocker::{ChecksNotRead, ConflictsUnchecked};
     blockers.contains(&ChecksNotRead)
         && blockers
@@ -276,7 +285,7 @@ mod tests {
             ..pull_request(7, PullRequestState::Open)
         };
         let checks = [check("build", Passed, true), check("lint", Failed, false)];
-        let path = MergePath::new(&shown, Some(&checks), None, &[], false);
+        let path = MergePath::new(&shown, Some(&checks), None, &[], false, None);
 
         assert_eq!(
             steps_of(&path),
@@ -294,7 +303,7 @@ mod tests {
         };
         let checks = [check("build", Failed, true)];
         let threads = [review_thread("a.rs")];
-        let path = MergePath::new(&shown, Some(&checks), None, &threads, false);
+        let path = MergePath::new(&shown, Some(&checks), None, &threads, false, None);
 
         assert_eq!(
             steps_of(&path),
@@ -316,7 +325,7 @@ mod tests {
                 blocker: Some(PullRequestBlocker::Blocked),
                 ..pull_request(7, PullRequestState::Open)
             };
-            let path = MergePath::new(&shown, Some(checks), None, &[], false);
+            let path = MergePath::new(&shown, Some(checks), None, &[], false, None);
             path.steps.last().copied().unwrap()
         };
 
@@ -329,7 +338,7 @@ mod tests {
         let end = |change: fn(&mut PullRequest), checks: Option<&[PullRequestCheck]>| {
             let mut shown = pull_request(7, PullRequestState::Open);
             change(&mut shown);
-            MergePath::new(&shown, checks, None, &[], false).end
+            MergePath::new(&shown, checks, None, &[], false, None).end
         };
         let running = [check("build", Running, true)];
         let when_ready = MergePathEnd::Offers(MergeAction::MergeWhenReady);
@@ -365,6 +374,7 @@ mod tests {
                 None,
                 &[],
                 false,
+                None,
             ))
         };
 
@@ -391,7 +401,7 @@ mod tests {
                 review,
                 ..pull_request(7, PullRequestState::Open)
             };
-            let path = MergePath::new(&shown, None, None, &threads, false);
+            let path = MergePath::new(&shown, None, None, &threads, false, None);
             let listing = path.steps.iter().filter(|it| path.lists_threads(**it));
             listing.map(|it| it.kind).collect::<Vec<_>>()
         };
@@ -399,7 +409,7 @@ mod tests {
         assert_eq!(listing(PullRequestReview::Required), [Review]);
         assert_eq!(listing(PullRequestReview::NotRequired), [Comments]);
         let shown = pull_request(7, PullRequestState::Open);
-        let path = MergePath::new(&shown, None, None, &[], false);
+        let path = MergePath::new(&shown, None, None, &[], false, None);
         assert_eq!(
             steps_of(&path),
             [(Conflicts, Passed), (ChecksNotRead, Running)]

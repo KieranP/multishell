@@ -77,7 +77,8 @@ impl PullRequestMark {
                 let green = (ReadyToMerge, InterfaceSection::PullRequests);
                 (PullRequestState::Open, green)
             }
-            MergePathEnd::Offers(MergeAction::CancelAutoMerge | MergeAction::MergeWhenReady) => {
+            MergePathEnd::Sent(_)
+            | MergePathEnd::Offers(MergeAction::CancelAutoMerge | MergeAction::MergeWhenReady) => {
                 (PullRequestState::Open, (TextSecondary, area))
             }
             MergePathEnd::WaitsOnChecksRead | MergePathEnd::WaitsOnSteps(_) => {

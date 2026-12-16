@@ -12,7 +12,9 @@ mod own_upstreams;
 mod project_read;
 mod pull_request;
 mod pull_request_checks;
+mod pull_request_merge;
 mod pull_request_reads;
+mod pull_request_writes;
 mod readings;
 mod remote_repository;
 mod review_threads;
@@ -22,25 +24,44 @@ mod web_page;
 
 use std::time::{Duration, SystemTime};
 
+use tokio::task::spawn_blocking;
+
 use crate::git::GitRemote;
 
 pub use ci_run::{CiRun, CiRunStatus};
 pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
 pub use pull_request_checks::{MergeBlocker, PullRequestCheck, PullRequestChecks, merge_blockers};
+pub use pull_request_merge::{
+    MergeMessage, MergeMethod, MergeOptions, PullRequestMerge, PullRequestWrite,
+    PullRequestWriteEnd, WriteNumber,
+};
+pub(crate) use pull_request_writes::{
+    PullRequestWrites, read_merge_options, write_to_pull_request,
+};
 pub use readings::{
     BranchServices, ProjectServices, PullRequestPageReading, ServiceReadFailure,
     ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
 };
 pub use remote_repository::RemoteRepository;
 pub use review_threads::{ReviewThread, ReviewThreads};
-pub(crate) use tool_runner::{ToolAnswer, first_line, run_tool};
-pub(crate) use watch::{ScannedBranches, ServiceWatchHandle, ServiceWatchSetup};
+pub(crate) use tool_runner::{READ_TIMEOUT, ToolAnswer, first_line, run_tool};
+pub(crate) use watch::{
+    ScannedBranches, ServiceWatchHandle, ServiceWatchSetup, environment_finding_no_tool,
+};
 pub use web_page::ServiceWebPage;
 pub(crate) use web_page::find_web_page;
 
 /// How long a refusal stands with the remotes unchanged: an Enterprise host is
 /// not ours until `gh auth login` names it, and a GitLab mirror never resolves.
 const REFUSAL_RECHECK: Duration = Duration::from_secs(600);
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ServiceReadFailure> {
+    spawn_blocking(work)
+        .await
+        .map_err(|_| ServiceReadFailure::NotRun)
+}
 
 /// Both tools find the repository from its remotes, so one whose remotes name
 /// none is on neither service, and is not worth a run to hear it.

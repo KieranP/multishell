@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
-use tokio::task::spawn_blocking;
 
+use super::blocking;
 use super::installed_tools::InstalledTools;
 use super::readings::ServiceReadFailure;
 use super::tool_runner::InstalledTool;
@@ -78,14 +78,6 @@ pub(crate) async fn find_web_page(
         }
     };
     address_in(&String::from_utf8_lossy(&said)).ok_or(ServiceReadFailure::UnreadableAnswer)
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ServiceReadFailure> {
-    spawn_blocking(work)
-        .await
-        .map_err(|_| ServiceReadFailure::NotRun)
 }
 
 fn with_variable(tool: &InstalledTool, (name, value): (&str, &str)) -> InstalledTool {

@@ -8,6 +8,8 @@ use gpui::{App, Global};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{PullRequest, PullRequestChecks, PullRequestPageReading, ReviewThreads};
 
+use super::merging::weigh_merges;
+
 #[derive(Default)]
 struct PageReadings(HashMap<WorktreeId, PullRequestPageReading>);
 
@@ -17,12 +19,14 @@ pub(crate) fn hear_page(worktree: PathBuf, reading: PullRequestPageReading, cx: 
     cx.default_global::<PageReadings>()
         .0
         .insert(worktree, reading);
+    weigh_merges(cx);
 }
 
 pub(crate) fn forget_pages_but(is_listed: impl Fn(&WorktreeId) -> bool, cx: &mut App) {
     cx.default_global::<PageReadings>()
         .0
         .retain(|worktree, _| is_listed(worktree));
+    weigh_merges(cx);
 }
 
 fn page_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a PullRequestPageReading> {

@@ -11,21 +11,22 @@ use multishell_daemon::{CiRunStatus, PullRequestCheck, ReviewThread};
 use super::FilesPanel;
 use super::pull_request_page::{create_button, remove_button};
 use super::review_rows::{COMMENT_ITEM_GAP, COMMENT_LINE_GAP, comment_excerpt};
-use super::service_page::{PAGE_GLYPH_GAP, PAGE_SIDE_INSET, page_button};
+use super::service_page::{ButtonPress, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, page_button};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::review_comments::chip::{ReviewChip, chip_pill};
 use crate::services::{
-    self, MergePath, MergePathEnd, MergeStep, MergeStepKind, PullRequestMark, check_name,
-    ci_run_color, ci_run_glyph, is_web_address, merge_step_glyph, pull_request_glyph, spoken_check,
+    self, MergeAction, MergePath, MergePathEnd, MergeStep, MergeStepKind, PullRequestMark,
+    check_name, ci_run_color, ci_run_glyph, is_web_address, merge_step_glyph, pull_request_glyph,
+    spoken_check,
 };
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
-const MERGE_BUTTON: &str = "pull-request-merge";
+pub(super) const MERGE_BUTTON: &str = "pull-request-merge";
 const PATH_TOP_GAP: f32 = 10.0;
 const RAIL_WIDTH: f32 = 1.5;
 const RAIL_GAP: f32 = 3.0;
@@ -362,12 +363,22 @@ impl PathDrawing<'_> {
     /// with what follows.
     fn end_row(&self, cx: &Context<FilesPanel>) -> Div {
         let (theme, metrics) = (self.theme, self.metrics);
-        let disabled = |label| page_button(MERGE_BUTTON, label, None, theme, metrics);
+        let merge_button = |label, press| page_button(MERGE_BUTTON, label, press, theme, metrics);
         let button = match self.path.end {
-            MergePathEnd::Offers(action) => Some(disabled(action.title())),
-            MergePathEnd::WaitsOnChecksRead | MergePathEnd::WaitsOnSteps(_) => {
-                Some(disabled(t!("action-merge")))
+            MergePathEnd::Offers(action) => {
+                let id = self.worktree.id().clone();
+                let perform: ButtonPress = Box::new(move |_, cx| {
+                    services::perform_merge_action(&id, action, cx);
+                });
+                let is_under_way = action == MergeAction::CancelAutoMerge
+                    && services::is_cancelling_auto_merge(self.worktree, cx);
+                let press = (!is_under_way).then_some(perform);
+                Some(merge_button(action.title(), press))
             }
+            MergePathEnd::WaitsOnChecksRead | MergePathEnd::WaitsOnSteps(_) => {
+                Some(merge_button(t!("action-merge"), None))
+            }
+            MergePathEnd::Sent(_) => None,
             MergePathEnd::Merged { is_outgrown: false } => {
                 remove_button(self.worktree, theme, metrics, cx)
             }

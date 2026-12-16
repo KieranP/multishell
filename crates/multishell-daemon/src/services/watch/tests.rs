@@ -1,4 +1,5 @@
 mod page_reads;
+mod reads_after_writes;
 
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_test_support::scratch::write_script;
@@ -24,7 +25,7 @@ const QUIET_SPELL: Duration = Duration::from_millis(700);
 const STUB: &str = r#"
 here=${0%/*}; tool=${0##*/}
 echo "$tool $*" >> "$here/calls"
-while [ -e "$here/$tool-waits" ]; do /bin/sleep 0.02; done
+while [ -e "$here/$tool-waits" ] || [ -e "$here/$tool-$2-waits" ]; do /bin/sleep 0.02; done
 case "$1 $2" in
   "version ") /bin/cat "$here/circleci-version"; exit ;;
   "repo view") echo '{"nameWithOwner":"octocat/app"}'; exit ;;
@@ -39,6 +40,7 @@ exit_code=0
 case "$1 $2" in
   "pr checks") answer="$here/gh-checks"; exit_code=1 ;;
   "pr view") answer="$here/gh-head" ;;
+  "pr merge") answer="$here/gh-merge" ;;
   "api graphql") answer="$here/gh-threads" ;;
 esac
 for word in "$@"; do
@@ -63,6 +65,8 @@ struct Project {
     watch: GitWatchHandle,
     frames: mpsc::Receiver<Frame>,
     order: GitWatchOrder,
+    environment: Arc<LoginEnvironment>,
+    writes: PullRequestWrites,
 }
 
 impl Project {
@@ -94,15 +98,17 @@ impl Project {
             write_script(STUB, &bin.join(tool)).unwrap();
         }
         std::fs::write(bin.join("circleci-version"), "circleci 1.11.0 (cee10697)\n").unwrap();
-        let environment = LoginEnvironment {
+        let environment = Arc::new(LoginEnvironment {
             shell: PathBuf::from("/bin/sh"),
             variables: HashMap::from([("PATH".to_owned(), bin.display().to_string())]),
             fallback_reason: None,
-        };
+        });
+        let writes = PullRequestWrites::default();
         let (sender, frames) = mpsc::channel(64);
         let setup = ServiceWatchSetup {
-            environment: Some(Arc::new(environment)),
+            environment: Some(environment.clone()),
             pace,
+            writes: writes.clone(),
         };
         let order = GitWatchOrder {
             projects: vec![WatchedProject {
@@ -128,6 +134,8 @@ impl Project {
             watch: GitWatchHandle::start(sender, setup, Arc::default()),
             frames,
             order,
+            environment,
+            writes,
         }
     }
 
