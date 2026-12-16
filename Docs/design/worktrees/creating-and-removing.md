@@ -144,8 +144,8 @@ the bottom.
   read husky's failed install as a refused create, skipping the file lists, the
   post-create hook and the first tab.
 - **Listed paths are compared by their real path through the part that exists.**
-  Foundation leaves a missing path's `/var` unresolved where git lists
-  `/private/var`, so a registered path read as unlisted.
+  A path that is gone does not resolve, so its `/var` stayed where git lists
+  `/private/var`, and a registered path read as unlisted.
 - **What ends an add that hangs is the sheet's Cancel.** git takes back the
   directory and the record but not a new branch, so a stopped add deletes the
   branch it made where no worktree lists it, and the empty directories it made,
@@ -202,8 +202,8 @@ the bottom.
   only after the pre-create hook had run. Compared as a case-blind disk outside
   reftable folds names, where `Feat`'s ref file is `feat`'s and `STRASSE`'s is
   `straße`'s; the alert then names the branch as git holds it.
-- **The rules are git's own, in Swift, less the ones about slashes** that apply
-  only to a full refname, the sheet asking on every keystroke.
+- **The rules are git's own, written here, less the ones about slashes** that
+  apply only to a full refname, the sheet asking on every keystroke.
 - **"Based on" starts on the default branch**, the one the merged badge measures
   against. The main checkout's branch was the start, and a checkout switched to
   other work cut every new worktree from it. A sheet opened before the project's
@@ -217,16 +217,8 @@ the bottom.
   breaks them. Trailing spaces stay until a word follows, since a paste often
   ends in one and the trim already drops it. Only the field does this: an API
   caller's name is refused, not rewritten.
-- **That field is an AppKit `NSTextField`.** SwiftUI's `TextField` on macOS
-  never writes a binding change back into a field being edited, so the fix
-  reached the draft while the field still showed `Admin::Users`. The field waits
-  while an input method is composing, and makes the fix through the editor's
-  change calls, so one undo takes back a pasted name whole. The Rust app's field
-  makes the fix as part of each edit, with the same wait and the same undo.
-- **The field follows its editor's storage while editing.** Undo and redo change
-  the text without `controlTextDidChange`, so the draft kept a name the field
-  had stopped showing, and Create would have made it. The old SwiftUI field did
-  the same.
+- **The field makes the fix as part of each edit**, waiting while an input
+  method is composing, so one undo takes back a pasted name whole.
 - **An existing branch is held to the same rules**: the check ran only when
   creating one, so an API caller with an empty name ran the hook and was refused
   after. Cost: a detached checkout git would have allowed is refused too.

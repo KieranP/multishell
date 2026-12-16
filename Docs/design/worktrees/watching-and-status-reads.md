@@ -115,11 +115,6 @@ that write nothing. Newest at the bottom.
   worktree's own `worktrees/<name>/` is judged by the entry inside it: a fetch
   run there writes its `FETCH_HEAD` in that folder, and folded to the folder it
   read as the worktree's `HEAD` moving.
-- **Routing standardizes each path once.** Comparing URLs restandardized both
-  sides of every pair: 5,000 directories against 10 projects of 3 worktrees took
-  0.71 s of the main actor in a debug build, 0.18 s once each was kept. The
-  match is built once a batch and again only where the awaits between changed
-  the rows.
 - **A change in a worktree's files reads that worktree alone**, the deepest one
   holding it, since linked worktrees can sit inside the main one.
 - **A burst is never pushed back by the next change**: the read runs a quarter
@@ -147,9 +142,6 @@ that write nothing. Newest at the bottom.
 - **No git command the app runs by itself may write under `.git`.** A write
   there is a change event, and the event schedules the read that wrote it again,
   once a second for as long as the app is in front.
-  `everyReadTheAppRunsByItselfLeavesGitsDirectoryAsItWas` compares `.git` around
-  each such read, and a new read joins it. `ls-tree`, which an All changes tab
-  runs on its events, has not yet.
 - **git's file monitor is the exception git makes for us**: with
   `core.fsmonitor` on, every query writes a cookie under the git directory it
   ran in, `fsmonitor--daemon/` in a repository's, a linked worktree's, a
@@ -197,8 +189,8 @@ that write nothing. Newest at the bottom.
   there being reported by the directory holding them.
 - **The watcher still reports those changes**, filtered only where a status read
   is decided: the Files panel and a file tab show an ignored file change. Cost:
-  an install's events still reach the main actor, a dictionary lookup per
-  directory once git has answered.
+  an install's events still reach the daemon's routing, a lookup per directory
+  once git has answered.
 - **A directory holding a tracked file is not ignored**, as git says, however
   deep the file, so a force-added file under `node_modules` still reads. Any
   change to the project's git state forgets its worktrees' answers, since

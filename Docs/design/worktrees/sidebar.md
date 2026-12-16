@@ -35,27 +35,25 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   only there.
 - **The glyph is lit as a button only under the pointer**
   (appearance/window-chrome.md; it was a mark that only brightened until
-  2026-11-05). It uses the strip's plain menu style, since the borderless AppKit
-  one draws the image at its own size and tint whatever the label asks
-  (tabs-and-groups/tab-strip.md).
+  2026-11-05).
 - **A missing directory is refused, not worked around.** A shell spawned in one
   silently lands in the home directory.
-- **That check waits a second at most**, the stat running off the main actor: a
-  click on a dead mount froze the window until the mount timed out. A stat still
-  stuck is not joined by another, and the click is refused as not answering.
-  Cost: a volume that takes longer to wake is refused once.
-- **The worktree's host answers that check too** (the Rust app), so a click on a
-  remote worktree costs a round trip. A host that is away is not asked: the
-  project row and the panes say so. Nor is a worktree showing a stage, since a
-  removal that failed is read and dismissed there, its folder gone or not.
+- **That check waits a second at most**, the stat running on the host's daemon:
+  a click on a dead mount froze the window until the mount timed out. A stat
+  still stuck is not joined by another, and the click is refused as not
+  answering. Cost: a volume that takes longer to wake is refused once.
+- **A remote worktree's click costs a round trip** for that check. A host that
+  is away is not asked: the project row and the panes say so. Nor is a worktree
+  showing a stage, since a removal that failed is read and dismissed there, its
+  folder gone or not.
 - **A project whose directory is gone stays dimmed rather than dropped**, an
   unmounted drive not being reason to delete someone's setup.
 - **One git cannot read is dimmed too**, its `.git` gone or damaged under a
   folder that stays. One alert gives git's words; a Refresh the user asks for
   gives them again. A repair raises no event, so it is listed again each minute.
-- **The project's host answers whether it is gone** (the Rust app, step 5): the
-  daemon that owns the folder stats it, so a remote project is judged where it
-  lives. Its watcher reports the folder going and coming back (step 7).
+- **The project's host answers whether it is gone**: the daemon that owns the
+  folder stats it, so a remote project is judged where it lives. Its watcher
+  reports the folder going and coming back.
 - **Both ends of a refresh check the project is still listed** before dimming
   it: one removed while its git call was failing was dimmed under a stale id and
   alerted about after it had left.
@@ -72,9 +70,8 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   the field on the sidebar's row, expanding the project or section hiding it.
 - **The sidebar filter is tucked behind a glass in the header.** Standing open
   it cost a row of height in every session to a control reached in few of them.
-- **Names are folded per keystroke, not kept folded**: a folded copy searched
-  with `contains` parts from a folded `range(of:)` on some letters, ß for one,
-  and the whole filter measured 0.05 ms at 40 rows.
+- **Names are folded per keystroke, not kept folded**, a sidebar holding dozens
+  of them and not thousands.
 - **Closing it clears the text**, so rows are never missing with nothing on
   screen saying why, and Escape closes rather than empties.
 - **Closing hands the keyboard to the active pane**, or first responder drops to
@@ -143,7 +140,7 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   placeholder: Review's empty state broke `feature/` from `sidebar-polish`. The
   Files panel's pages and feet say "this worktree" or "this branch" instead, the
   header above them naming it. A branch wider than a line breaks at its slashes
-  and hyphens (`NameKeepingText`): joined, it broke between two letters.
+  and hyphens: joined, it broke between two letters.
 
 ## Reviewed and left as is
 
@@ -152,47 +149,3 @@ Raised by reviews and settled; a review need not raise these again.
 - **A renamed row's branch tooltip sits inside its name's** (round 2,
   2026-11-05): the outer one covers the custom name, the inner one the branch
   line, so neither repeats the other's area.
-- **`select` taking a `turning` closure rather than a typed pane or tab.** A
-  menu's New Shell Tab and New Agent Tab open a tab there, which is neither. The
-  closure runs before the focus because the focus marks seen the pane it lands
-  in, which would otherwise be the tab the user passed over.
-- **A control request's `bringIntoView` turning and reconciling itself for a
-  worktree in view.** A select there would ask the shared-hooks question and
-  note the worktree as recent for a request, not a click.
-- **`reveal(pane:)` selecting a worktree already in view where `bringIntoView`
-  does not.** A notification click or a board card is the user's own turn to
-  that worktree, so it is noted as recent as a row click would be.
-- **`reveal`, `bringIntoView` and the switcher's `goTo` as three wrappers over
-  `select`.** Each answers a refusal its own way: nothing, a control refusal, or
-  a beep with the keyboard handed back.
-- **`show(pane:)` beside `reveal(pane:)`.** Show stays inside the selected
-  worktree; reveal selects the pane's worktree first, with all a select does.
-- **The Editor's Open in Tab and a tab moved to a worktree changing the store
-  before `select`.** Each probes the directory just before, so a refusal needs
-  the folder to vanish between two calls on the main actor.
-
-### Asked both ways
-
-Reviews have asked for each of these and for its opposite. The side below is the
-one kept; a review that would argue the other side need not raise it.
-
-- **A typed pane-or-tab target for `select`, or a closure.** Round 3 asked for
-  one entry point that turns before the reconcile; round 4 for a typed target
-  instead. The closure stays, as above, since a menu's new tab is neither.
-- **`newAgentTab(selecting:)` with one `select`, or one per branch.** Round 6
-  asked to branch once on the agent, round 7 to call `select` once. It calls
-  `select` once and notes a missing agent in the closure.
-- **The menu openers' readiness check: the full rule, or no second probe.**
-  Round 4 asked not to probe the directory again after `select`; round 7 to
-  reuse `requireShellReady`. They call `isShellReadyBesidesDirectory`, the rule
-  without the probe, which `requireShellReady` is built from.
-- **Which alert wins the one slot: No agent chosen, or a launch failure.** Round
-  5 asked for the no-agent alert to be set last, round 7 for the failure not to
-  be lost. The no-agent alert shows, as it answers the user's click, and the
-  reconcile logs every launch failure, the one it shows included.
-- **One helper for revealing a pane, or each caller its own.** Rounds 5 and 6
-  asked to share it; each sharing then drew the next wrapper finding. Board and
-  notifications share `reveal(pane:)`; the switcher and control requests keep
-  their own refusal handling, as above.
-- **The folder-gone tests passing on the code before the fix.** They guard the
-  order `select` runs the closure in, not a bug that was there; they stay.

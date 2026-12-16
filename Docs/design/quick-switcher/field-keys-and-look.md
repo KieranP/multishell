@@ -22,7 +22,7 @@ Newest at the bottom, above "Reviewed and left as is".
 - **Text an input method is still composing filters nothing** until it is kept,
   or the list would jump through matches for letters nobody means to type.
 - **Typing is not undone.** Cmd+Z in a box that lives for a few keys does
-  nothing, as it did in the Swift app.
+  nothing.
 - **The pointer moving over a row selects it**, so only one row is ever lit. A
   row moving under a still pointer as the text changes does not, since the move
   event fires only for a pointer that moved.
@@ -72,8 +72,8 @@ Raised by reviews and settled; a review need not raise these again.
 - **A report re-ranking the rows in the instant between a redraw and Return.**
   Return then takes the new first row; taking the drawn one instead lost the
   user's own Down or letter typed in the same burst, which is the likelier.
-- **The scope bar's pills drawn by hand rather than as a segmented control.**
-  Its pills round at 6 with 9 by 3, as Swift's did.
+- **The scope bar's pills drawn apart from the segmented control**, rounded at 6
+  with 9 by 3 of padding.
 - **No beep for a worktree that is not ready.** Its stage or an alert says why.
   A row whose place is gone, a project with no worktree and a menu item no
   longer there beep on a click; a request is told why instead.

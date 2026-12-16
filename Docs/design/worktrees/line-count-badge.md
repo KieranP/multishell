@@ -37,12 +37,12 @@ algorithm. Newest at the bottom, above "Reviewed and left as is".
   cannot be overshot, and a small file after one that would not fit is still
   counted.
 - **The read is unmapped.** Mapped, a file another process truncates under it
-  faults past the end, which is a signal and not an error a `try?` can catch.
+  faults past the end, which is a signal and not an error the code can catch.
 - **The reads are synchronous, so they run on tokio's blocking pool**, never on
-  the daemon's async threads, which are as wide as the cores: in Swift a probe
-  of 64 blocking reads on its cooperative pool peaked at 12 on 12 cores, and an
-  unrelated task waited 5.15 s for a thread. Cost: a dead mount holds a
-  blocking thread per read.
+  the daemon's async threads, which are as wide as the cores: in a probe of 64
+  blocking reads on a pool that wide, 12 ran at once on 12 cores and an
+  unrelated task waited 5.15 s for a thread. Cost: a dead mount holds a blocking
+  thread per read.
 - **Past 50,000 new files the paths are not kept as strings**, though every one
   is still counted.
 - **Every count comes from one list of changed files**, for every worktree read,
@@ -118,9 +118,6 @@ Raised by reviews and settled; a review need not raise these again.
   holds nothing that tells it from a branch never pushed.
 - **The control reply's `ahead` carries the badge's count, with no upstream
   field** (2026-11-06). The record is what the row's badge and tooltip read.
-- **The launch-order test waits on `pendingBranchScans`, which clears before the
-  scan ends** (2026-11-06). It failed without the re-read and passes with it; a
-  stray scan landing late would fail its first check rather than pass.
 - **The unpushed count on every status read, not cached on the refs**
   (2026-11-06). `rev-list --count HEAD --not <base> --remotes` took 10 ms with
   5,100 packed remote refs, beside a read that already runs `status` and a diff.

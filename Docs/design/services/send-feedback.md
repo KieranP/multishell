@@ -38,8 +38,8 @@ issue.
   choice, 2026-11-19). It answers bot reviewers that leave thirty threads. It
   speaks of the unsent items alone, and goes once all are sent.
 - **A checkbox is the system's blue, not the theme's accent**, and grey where
-  the window has no keyboard, as AppKit drew the Swift app's. On Multishell Dark
-  the accent is a grey that reads as disabled.
+  the window has no keyboard, as macOS draws its own. On Multishell Dark the
+  accent is a grey that reads as disabled.
 - **A row's checkbox sits beside the row's button, not in it**, so a click on it
   opens no page and a screen reader meets both.
 - **A collapsed step says "1 to send"**, since Send carries its checked items
@@ -53,12 +53,12 @@ issue.
 - **Item keys change where the thing does**, so a rerun or push needs no code to
   clear a bubble: a check by its pull request, name, link and head, since two
   checks can share a link and some keep theirs across a push, and a pull request
-  opened again from the same head is a new one to answer (the Swift app carried
-  the mark over); a thread by its id and newest
-  comment, so a new comment comes back checked; a CI job by run, its place and
-  job id, two workflows able to share a name, and whether its report was read,
-  so one sent while its run went comes back checked when the report lands; Run
-  output by run and its text's hash, a CircleCI rerun keeping the run's id.
+  opened again from the same head is a new one to answer; a thread by its id and
+  newest comment, so a new comment comes back checked; a CI job by run, its
+  place and job id, two workflows able to share a name, and whether its report
+  was read, so one sent while its run went comes back checked when the report
+  lands; Run output by run and its text's hash, a CircleCI rerun keeping the
+  run's id.
 - **Choices and sent marks are runtime state**, not saved as Review's comments
   are: a relaunch shows everything unsent, which costs a second send at most. A
   kind's keys are let go only once that kind's read answered, so a failing
@@ -117,7 +117,7 @@ issue.
   Run output, sent again as jobs once they land.
 - **A report too long to keep whole is said to be**, of Run output and of a job
   it has nothing on: the daemon keeps 40 parts, so "says nothing of this job"
-  could be false (the Swift app kept them all).
+  could be false.
 - **Report text naming no listed job is "Run output"** with a checkbox of its
   own: it can be the only failure, a config error before any job ran. A job that
   passed cannot be sent, a rerun's passing job sharing a failed one's names.
@@ -170,9 +170,6 @@ issue.
 - **A thread's comment text goes to the agent as written**, a bot's own headings
   included: escaping it would change the code it quotes, as
   files/review-comments.md settles for Review's comments.
-- **The PR page reads its threads twice a draw**, once for the merge path's
-  count and once for its rows and foot. Both run in one synchronous draw on the
-  main actor, so no read lands between them; one is a dictionary lookup.
 - **Unproven: a failed log taking past the 30 s read timeout.** It would be sent
   with "did not answer in time" as its caveat. No log here has come close.
 - **Unproven: a thread on removed lines, or on several, is labelled by one line
@@ -181,5 +178,4 @@ issue.
   `diffSide` and `startLine` would say more.
 - **`pr send` off the page sends checks with no word of a threads read that
   failed** (bug hunt, 2026-11-20): one kind's failure should not hold back the
-  other, as on the page
-  (`aPageWhoseThreadsCouldNotBeReadStillSendsItsCheckedCheck`).
+  other, as on the page.

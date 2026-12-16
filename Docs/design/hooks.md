@@ -51,10 +51,10 @@
   first, so `~/x` or a `..` that climbs out is refused rather than skipped for
   not existing; then against the disk as each entry is placed, every folder on
   the way. A refused entry fails the list, so the post-create hook waits.
-- **A symlink a repo's list names is judged by where it leads**, since
-  `copyItem` copies the link rather than following it: one leading out is
-  refused, one staying inside is placed. One inside a listed directory is kept,
-  git having checked it out anyway.
+- **A symlink a repo's list names is judged by where it leads**, since a copy
+  takes the link rather than following it: one leading out is refused, one
+  staying inside is placed. One inside a listed directory is kept, git having
+  checked it out anyway.
 - **A user's entry naming somewhere else is named, not refused**: `~/x`,
   `$HOME/x` or `../x` places nothing, and once the rest are placed an alert
   lists them and the post-create hook still runs. Silent, the entry read as
@@ -92,16 +92,14 @@
   prologue would carry it as shell text, which no value ever is
   (agents/launch-arguments.md).
 - **A copied directory is walked, each file cloned where the disk can**
-  (`fs::copy` clones on APFS and Btrfs). Swift cloned the whole tree with one
-  `clonefile`, which needs a libc call this build does not make. Cost: Swift
-  measured a 60,304-entry `node_modules` at 12.9s walked and 1.3s cloned whole.
-  Cancel ends the walk at the next file.
+  (`fs::copy` clones on APFS and Btrfs). One `clonefile` of the whole tree would
+  be quicker, 1.3s against 12.9s for a 60,304-entry `node_modules`, but needs a
+  libc call this build does not make. Cancel ends the walk at the next file.
 - **A copied folder's mode is set last, deepest first**, so a 0555 folder
   still takes its children.
-- **A hook, a file list and a merge message are typed into a plain `NSTextView`,
-  not SwiftUI's `TextEditor`**: that one turned `"` and `--` into curly quotes
-  and a dash as they were typed, which broke the script, and has no switch for
-  it; the app's Edit menu drops the Substitutions menu that would.
+- **A hook, a file list and a merge message are typed into this app's own text
+  field, which swaps no character**: a system one can turn `"` and `--` into
+  curly quotes and a dash, which breaks the script.
 
 ## Reviewed and left as is
 

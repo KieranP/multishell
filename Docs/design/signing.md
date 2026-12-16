@@ -34,9 +34,9 @@
 - **The hardened runtime is on a local build, not saved for release.**
   Notarisation requires it, and with it on now a local build runs under what a
   notarised one will rather than meeting it at release.
-- **It costs the build nothing.** The app links no third-party dylib, libghostty
-  being static, so library validation has nothing to refuse, and the designated
-  requirement is unchanged, so existing grants survive.
+- **It costs the build nothing.** The app links no third-party dylib,
+  libghostty-vt being static, so library validation has nothing to refuse, and
+  the designated requirement is unchanged, so existing grants survive.
 - **One entitlement is this app's own**, for the AppleScript that links the CLI
   into `/usr/local/bin`, the one Apple event it sends.
 - **The rest are for a pane**: a coding agent takes dictation, a CLI reads a

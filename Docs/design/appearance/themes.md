@@ -4,14 +4,12 @@ Theme files, what each key colours, the built-in themes and how a saved theme is
 reloaded. Newest at the bottom.
 
 - **Themes are hex strings**, six digits or eight with an alpha (three or four
-  as shorthand), so the core imports no UI framework and user theme files come
-  free. Cost: the window follows the theme's `is_dark`, not the OS mode.
-- **The theme sets the engine's search colours**, or it paints matches in its
-  own defaults. A match's text is whichever of background and foreground is
-  darker, since white on yellow cannot be read.
+  as shorthand), so a user can write one. Cost: the window follows the theme's
+  `is_dark`, not the OS mode.
+- **The theme sets a terminal's search colours.** A match's text is whichever of
+  background and foreground is darker, since white on yellow cannot be read.
 - **That layer sits over the user's Ghostty config**, so a search colour in
-  their file is read and then overridden, as their background is. The family
-  stays allowed because it carries nothing else a surface reads.
+  their file is read and then overridden, as their background is.
 - **The debug tools split the app from its children in blue and yellow**, the
   base themes' `debug_info` series, a pair every kind of colour blindness still
   tells apart. Cost: a theme setting them close loses the split. The terminals'
@@ -26,12 +24,9 @@ reloaded. Newest at the bottom.
   wrong type or that will not parse takes the base's, so a typo costs that
   colour and a theme need write only what it changes. Cost: a theme recolouring
   its terminal alone keeps Multishell's chrome around it.
-- **The built-in themes are complete JSON files in Core's resources**, and an
+- **The built-in themes are complete JSON files built into the app**, and an
   example is a byte copy of one: what a user copies is what the app draws, every
   key in it.
-- **An example that differs from its built-in theme is rewritten** when the
-  folder is opened, an old one hiding keys. Cost: an edit made to an example is
-  lost; the copy to make is beside it.
 - **A key a section does not list is never read**, so a theme cannot set a
   colour nothing draws, and the examples list only what does something.
 - **Some areas take another's colours where they are drawn on it**: a shown tab
@@ -40,29 +35,23 @@ reloaded. Newest at the bottom.
   strip vanished on a dark tab.
 - **Idle's grey is the `text_tertiary` of the area it sits in**, so a light
   sidebar under a dark terminal keeps its idle dots.
-- **libghostty takes no alpha**, so a terminal colour's is dropped on the way to
-  it; the focus ring, drawn by the app, keeps its own. `cursor_text` and
-  `selection_foreground` left empty are not sent, leaving the user's own Ghostty
-  config or libghostty's default, which keeps each cell's colour.
+- **A terminal cell takes no alpha**, so a terminal colour's is dropped; the
+  focus ring, drawn over the pane, keeps its own. `cursor_text` and
+  `selection_foreground` left empty leave the user's own Ghostty config, or each
+  cell's colour.
 - **The settings window and dialogs stay out of the theme**, following the
-  system appearance as their forms do. So do menus once open, tooltips and the
-  spinners, which AppKit draws.
-- **Controls AppKit would draw in its own grey are drawn by the app** inside the
-  themed areas, segmented switches, menu buttons, toggles and every field's
-  prompt among them. The buttons of a create or remove's pane and of the empty
-  detail keep the system's grey and accent.
-- **MonochromeThemeTests renders the window with every colour white, then
-  black**, and fails on any other pixel, which is the test for a part the theme
-  does not reach. It allows two steps a channel: a menu button's glyph is
-  colour-matched once more and lands at 254. It runs only under
-  `make theme-audit`: its eight full windows took a minute of the main actor
-  every UI test waits on, a fifth of `make test`. Run it after touching a view's
-  colours.
-- **A theme saved in the themes folder is drawn at once**, the folder made before
-  its watch is armed, as a folder not there cannot be watched. The watch is this
-  machine's own, the themes being the app's and not a host's. The panes keep
-  their own copy of the colours, so a reload that changes the theme in force
-  sends it again; the Reload button once left the terminals in the old one.
+  system appearance as a system form does. A tooltip is the system's grey, light
+  or dark by the theme. A menu takes the quick switcher's colours, as a panel
+  floating over the window does.
+- **Controls inside the themed areas take the theme's colours**, segmented
+  switches, menu buttons, toggles and every field's prompt among them. The
+  buttons of a create or remove's pane and of the empty detail keep the system's
+  grey and accent.
+- **A theme saved in the themes folder is drawn at once**, the folder made
+  before its watch is armed, as a folder not there cannot be watched. The watch
+  is this machine's own, the themes being the app's and not a host's. The panes
+  keep their own copy of the colours, so a reload that changes the theme in
+  force sends it again.
 - **It is read 250 ms after the first event**, so a save caught half written is
   not alerted about as broken.
 - **The folder is read off the UI thread, and a read overtaken by a later one is
@@ -77,20 +66,16 @@ reloaded. Newest at the bottom.
   nothing. Files are known by name, the decoder's text varying between reads of
   one file.
 - **Colours are parsed from the theme's strings on every read, not cached**, and
-  a palette resolves only the colour a view asks for. The parser reads the bytes
-  in place, 1.0 µs a colour in a debug build where allocating cost 2.6 µs. A
-  cache inside the theme would need an init order the base themes, each its own
-  fallback, cannot give.
+  a palette resolves only the colour a view asks for.
 - **Ten editor themes ship beside the base ones**, each a complete file, so none
   borrows Multishell's chrome. Each takes its colours from its own source: the
   published VS Code theme for Dracula, Nord and GitHub, Atom's Less variables
   evaluated for One Dark, VS Code's built-in port for Solarized Light, and the
   palette file and style guide for Catppuccin. A role a source leaves unset
   comes from that theme's own palette. None takes Claude Code's diff colours.
-- **Search text must read at 3:1 on its match**, which GhosttyAppLayerTests
-  checks for every built-in. It overrides a source that fails it: Catppuccin's
-  guide puts Text on Teal, about 1:1 in the dark flavours, so its own rule for
-  text on an accent, Base, is used instead.
+- **Search text must read at 3:1 on its match** in every built-in. It overrides
+  a source that fails it: Catppuccin's guide puts Text on Teal, about 1:1 in the
+  dark flavours, so its own rule for text on an accent, Base, is used instead.
 - **The faint tier clears 3:1 on the sidebar**: the base themes' `text_tertiary`
   went from 0x61 to 0x66 dark and 0x81 light, every `ui` area alike, from 2.97:1
   and 2.23:1 to 3.13:1 and 3.09:1 on the sidebar. A selected row's wash takes it
@@ -105,20 +90,16 @@ reloaded. Newest at the bottom.
   Their header fills, opaque in eight, hid a tab's lit X on its hover wash and,
   where the fill matched the border, the shown tab's side. Every built-in's wash
   stands 1.1:1 off its strip and its shown tab, and the X's square 1.1:1 off the
-  wash (Theme+TabStripColorsTests).
-- **Every area a glyph lights in holds its `fill` 1.1:1 off its ground**
-  (GlyphHoverModifierTests), departing from three sources: GitHub Dark's sidebar
-  fill at 13% where it was 10%, and GitHub Light's sidebar and find bar and
-  Solarized Light's sidebar, header and find bar in their own text, translucent,
-  their source fills being too near the ground at any alpha.
+  wash.
+- **Every area a glyph lights in holds its `fill` 1.1:1 off its ground**,
+  departing from three sources: GitHub Dark's sidebar fill at 13% where it was
+  10%, and GitHub Light's sidebar and find bar and Solarized Light's sidebar,
+  header and find bar in their own text, translucent, their source fills being
+  too near the ground at any alpha.
 - **A text field's selection and caret are its area's `selection_background` and
-  text**, set on the window's field editor while the field has the keyboard.
-  AppKit takes both from the system accent, and SwiftUI's `tint` lightens the
-  selection towards white.
-- **A selection in a view without the keyboard stays AppKit's grey**, a file
-  tab's while its find bar has the keyboard, or a field's in a window not key.
-  No public API sets it; overriding the private `_selectionBackgroundColor`
-  worked and was declined (2026-11-07).
+  text**, not the system accent.
+- **A field shows its selection only while it has the keyboard**, where a file
+  tab keeps showing its own.
 - **A theme sets how big the state dots draw**, `ui.state_dot_scale`, one
   multiplier over every dot's design size, so they keep their proportions to
   each other. Built in at 1.3 (2026-11-08): at their design sizes the dots read
@@ -126,21 +107,12 @@ reloaded. Newest at the bottom.
   all inward over the mark.
 - **The dot scale is clamped to 1 to 1.4.** Under 1 the rings' minimum strokes
   fill a dot and working reads as done; past 1.4 a worktree's dot outgrows the
-  sidebar's glyph column at the 10 pt UI font. UIMetricsTests holds the upper
-  bound to that column.
+  sidebar's glyph column at the 10 pt UI font.
 
 ## Reviewed and left as is
 
-- **GlyphHoverModifierTests lists the five areas lit today** (round 14): a
-  caller in a new area adds it, as it adds the area's `fill` to its section.
-- **The theme-contrast suites are named for the view whose colours they hold**
-  (round 16): GlyphHoverModifierTests, PlaceholderButtonTests and
-  Theme+TabStripColorsTests, as View+RowSelectionTests is, the view being where
-  a reader looks for what its colours must clear.
 - **The missing-project badge keeps its design size under the dot scale** (round
   1 of the dot scale review, 2026-11-08): it is a question mark saying the
   folder is gone, not a state or a change, and nothing beside it scales.
 - **A corner badge's caller passes the scale its badge draws at** (round 2 of
-  the dot scale review): `StateDot` reads the theme's itself, so the modifier is
-  told rather than reading the badge. A badge that does not scale passes 1 and
-  still sits right.
+  the dot scale review), as a state dot scales and another badge does not.

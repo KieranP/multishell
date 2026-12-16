@@ -69,11 +69,11 @@ What a link clicked in a pane opens. Newest at the bottom.
 - **Cost: another app's scheme, `vscode://` or `slack://`, opens nothing.**
   Ghostty's app asks before handing a scheme on.
 - **The link under the pointer is read again at each repaint**, not kept from
-  the last move as libghostty keeps it, so text printed or scrolled under a
-  still pointer is judged as it appears. Only 4,096 cells either side of the
-  pointer are read: in a release build a line of 100,000 characters took 1.9 ms
-  whole and one of a million 24 ms, more than a frame. A link that may go on
-  past what was read is not shown, as its target would be cut.
+  the last move, so text printed or scrolled under a still pointer is judged as
+  it appears. Only 4,096 cells either side of the pointer are read: in a release
+  build a line of 100,000 characters took 1.9 ms whole and one of a million 24
+  ms, more than a frame. A link that may go on past what was read is not shown,
+  as its target would be cut.
 - **Paths are found by Ghostty's own pattern, written out by hand**, as its
   look-behinds are beyond the regex crate. It agreed with the pattern on 300,000
   random lines. It takes the words after an undotted path too, so `/etc/hosts

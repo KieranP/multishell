@@ -10,9 +10,8 @@ panel's Review page (issue #6). Newest at the bottom.
   on Review's glyph says a comment waits, files/panel.md having ruled out counts
   on the switch; the count is on each file tab's title and on the file's row in
   Files and Changes (owner's choice, 2026-11-13).
-- **Every part of Review is in the theme** (owner's choice, 2026-11-13):
-  `.borderedProminent` draws the system accent, so its buttons go through
-  `ThemedButtonStyle`.
+- **Every part of Review is in the theme** (owner's choice, 2026-11-13), its
+  buttons included, not in the system's accent.
 - **A Review row's menu deletes or dismisses its comment**, as its card does, so
   a comment on a file that no longer opens can still be removed.
 - **A card's Edit, Delete and Dismiss are drawn on the glyph grid**, not SF
@@ -59,8 +58,9 @@ panel's Review page (issue #6). Newest at the bottom.
 - **A missed quote keeps the comment's lines**, so the next read searches near
   them: a read landing mid-save sees a cut file.
 - **The quote is found in one pass over the side's text** (Knuth-Morris-Pratt),
-  on the main actor at every read. Comparing the whole quote at each start took
-  78 s in debug for a 5,000-line quote missing from 200,000 repeated lines.
+  on the window's thread at every read. Comparing the whole quote at each start
+  took 78 s in a debug probe for a 5,000-line quote missing from 200,000
+  repeated lines.
 - **A sent comment whose lines changed is Outdated** and can only be dismissed:
   it is what the agent read. A read that finds its quote again makes it Sent, a
   read landing mid-save having missed it. **A pending one is kept, marked Lines
@@ -171,23 +171,11 @@ panel's Review page (issue #6). Newest at the bottom.
 - **A tab hidden while its top cuts a card shows the row after the card** when
   shown again: the saved scroll is a row. Counting a point in a gap as its own
   row would move find, the change steps and the drift tests with it.
-- **Pruning file tabs assigns the reveal requests unguarded.** Observation skips
-  a value equal to the last, which a test of it showed, so no tab redraws.
-- **`multishell`'s command dispatch is one switch with its complexity rule
-  off.** A table would lose the compiler's check that every command is handled.
 - **`review add` and the composer each build their comment**, refusing in their
   own words: the command line says which check failed.
 - **A worktree removed outside the app keeps its review file only until the next
   git read**: the file is known from launch, so forgetting the worktree deletes
   it.
-- **The composer's re-anchoring builds its own copy of the side's text.** It
-  runs only while a composer is open, and an unchanged reading re-anchors
-  nothing.
-- **The composer card checks for text itself** with the shared
-  `trimmedOfAllWhitespaceOrNil`, the rule the model's commit uses. A model
-  method for it was added and removed by earlier reviews.
-- **The hand-built text view fills its box**, which a test of a click below the
-  first line holds, though `scrollableTextView` is no longer used.
 - **Review and the handoff order a file's comments by line number, either
   side's.** A removed line's number is the committed file's, so it can sort away
   from where it sits in the diff; placing it needs the tab's rows, which a
@@ -196,22 +184,13 @@ panel's Review page (issue #6). Newest at the bottom.
   a directory, so a failure that hits one and not the others has not been found.
 - **The picker still says "at its prompt" for an idle or finished agent.** That
   is its state; only the claim that a recipient must be at its prompt went.
-- **A card's pointer over the text view is unchecked**: the text view's I-beam
-  may show over a card's buttons, the hosted card adding no cursor rect. Left to
-  manual testing.
 - **Under Branch the handoff says removed lines are the base branch's** even
   where the tab fell back to `HEAD`: a submodule's file, a file the branch added
   and deleted, a branch with no history in common. The reading does not record
   which it compared against.
-- **A copy about to yield moves a broken review file aside before it learns it
-  must**, launch reading the files first. The running copy writes the file again
-  on its next change.
 - **A review file that will not read and cannot be moved aside is not guarded
   against a save.** An atomic save renames into the same folder a move would
   need, so a file that could not be moved cannot be written over either.
-- **Comment on Lines takes the side from the selection's top row**, not the row
-  it started on as the gutter's drag does: a text view's selection does not say
-  which end it was dragged from.
 - **A comment's text goes to the agent as typed**, its own Markdown: a heading
   or a `---` in it is the user's. Escaping it changed code the text quoted.
 - **A worktree git stops listing and lists again at once can lose its
@@ -220,31 +199,17 @@ panel's Review page (issue #6). Newest at the bottom.
 - **Every count of comments to send redraws on any comment change**, tab faces
   and the Files and Changes lists all reading one table. Comments change on an
   action or a read that moved one, never per keystroke.
-- **The count badge takes `theme.commentMark`, the chips the attention colour
-  through a palette**: both are the theme's waiting colour. Round 9 had the
-  badge leave the palette route, which ignores the palette for that state.
-- **VoiceOver may read the empty composer's prompt after its label**, the prompt
-  being the same words. Hiding it in the shared editor took the only words the
-  Settings window's script fields have.
 - **A link's row in Files carries no count**: its comments are its target's, as
   its tab is, and the target's row counts them. Matching the link would mean
   reading each listed link.
-- **Send writes its one file on the main actor.** It is a few kilobytes on a
-  click, where the state file's save runs on every change.
-- **A composer whose first focus fails keeps asking for the keyboard**, so a
-  later layout switch takes it. No case was found where the card has no window
-  on the turn it asks.
+- **Send writes its one file on the window's thread**, where the agent is on
+  this machine. It is a few kilobytes on a click, where the state file's save
+  runs on every change.
 - **`review add` asks the worktree's host where a link leads**, as
   `tabs open-file` does: one more question per command, the file being the
   host's. A host that cannot say leaves the path as named.
 - **A `review add` the command line gave up on may still add its comment**, so a
   retry adds it twice. It waits on one read of one file, which would have to run
   past the 30 s ask timeout.
-- **Review's state is ten dictionaries and sets on `AppModel`, cleared by hand**
-  in the worktree forget, the project release and the file-tab prune; its picks
-  went to `HandoffState` with the PR and CI pages' Send. One value per worktree
-  would redraw every file tab reading comments on each pane focus, which writes
-  the focus history, and would observe the drafts kept unobserved.
 - **The handoff's mention is absolute, a drop's relative**, the drops directory
-  being outside every worktree. Both take the agent's prefix from
-  `fileMentionPrefix(ofAgent:)` and the wording from `FilePathText`.
+  being outside every worktree.

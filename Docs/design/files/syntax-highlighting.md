@@ -1,12 +1,12 @@
 # Syntax highlighting
 
 How a file tab colours its text and why each went the way it did. Newest at the
-bottom.
+bottom. Timings compare two ways of doing one thing over these grammars, taken
+as each was chosen; they do not say how fast this build is.
 
-- **Highlighting is tree-sitter through SwiftTreeSitter, with a small runner of
-  our own, not Neon**: the view is read-only, so a whole-file parse and one
-  query, and one more of each per injection, is all it needs. About 54 ms for
-  5,000 lines of Swift, off the main thread.
+- **Highlighting is tree-sitter with a small runner of our own**: the view is
+  read-only, so a whole-file parse and one query, and one more of each per
+  injection, is all it needs, off the main thread.
 - **The committed side colours its removed rows alone**, its queries reading
   from its first removed row to its last and only the injections reaching one
   parsed: a 4,500-line Svelte file otherwise repeated every injection to colour
@@ -14,8 +14,8 @@ bottom.
   repeated attribute stays a repeat. One cursor walks every run: a cursor each,
   800 runs in an 8,000-member class took 1.86 s in a release build, against 0.17
   s.
-- **Spans become runs in text order off the main thread**: applied in pattern
-  order, 202,607 of a 1 MiB file took 1.2 s on the main thread, the runs 70 ms.
+- **Spans become runs in text order off the main thread**, so the view paints
+  each stretch of text once, however many patterns matched it.
 - **Roles, not colours**: each capture is a role, each role a `file` key, so a
   theme recolours highlighting without knowing the grammars. `spell` is a spell
   checker's mark and colours nothing, and `constructor` is Swift's `init` but a
@@ -68,19 +68,14 @@ bottom.
   it for the whole file: TypeScript reads `{a < b > (c)}` as a generic call
   where JavaScript compares. The regex is the compiler's own, run over the text
   rather than a reading of the tree's scripts, so it skips and takes what the
-  compiler does, `data-lang="ts"` included. Each attribute of its second branch
-  is matched atomically, `(?>…)`, where the compiler's backtracks exponentially
-  over quoted attributes, on one line or several: nine indented ones took 1.5 s
-  here before that and ten over 120 s, and node ran the compiler's own past 60 s
-  at 40 on one line. The cost is one crafted tag,
-  `<script x=">" a="b lang=ts" c>`, whose `lang` inside a value the compiler
-  finds and this does not. A run of `<!--` or `<script` openings with no `-->`
-  or `>` after them is still quadratic, as the compiler's is: 160 KB of
-  `<script a ` took 41 s, where a real 1.8 MiB Svelte file takes 8.5 ms. An
-  expression is read inside parentheses, which make `{a: 1}` an object, not a
-  block holding a label. A block's pattern, an each's item or an await's value,
-  is read as an arrow function's parameters instead, as `{ a = 1 }` parses there
-  and as an object does not.
+  compiler does, `data-lang="ts"` included. Rust's regex crate matches it
+  without backtracking, where the compiler's backtracks exponentially over
+  quoted attributes: node ran it past 60 s at 40 on one line. The crate has no
+  back reference, so the pattern's one is written as three cases. An expression
+  is read inside parentheses, which make `{a: 1}` an object, not a block holding
+  a label. A block's pattern, an each's item or an await's value, is read as an
+  arrow function's parameters instead, as `{ a = 1 }` parses there and as an
+  object does not.
 - **An inline `style` is CSS and an event handler JavaScript**, the style read
   inside `a{` and `}` so it parses as declarations. A handler is one of HTML's
   event names after `on`, its `webkit…` four or SVG animation's `begin`, `end`
@@ -99,15 +94,15 @@ bottom.
   CSS ending an open comment at the end of its input.
 - **Only a `style` or `on…` attribute reaches the tree**: the text is scanned
   for those names and each is looked up in the tree directly. A query over the
-  whole tree brought every attribute back to Swift, tree-sitter's runtime
-  evaluating no predicate. On a 20,000-line file of 80,000 other attributes,
-  finding injections took 157 ms of a 507 ms highlight in a release build, and
-  now 45 ms of 408 ms, all but 2 ms the query for scripts and styles. A file
-  with a handler on every line spends 124 ms finding its 40,000; the lookups
-  alone take 42 ms, tree-sitter holding long runs of siblings in balanced hidden
-  nodes, so a parent is no linear walk. A `TreeCursor` pass over the 80,000
-  attributes' tree took 38 ms, the scan and its lookups 3. A value holding a
-  Svelte expression keeps its string colour, CSS breaking around one.
+  whole tree brought every attribute back, tree-sitter's runtime evaluating no
+  predicate. On a 20,000-line file of 80,000 other attributes, finding
+  injections took 157 ms of a 507 ms highlight in a release build, and the
+  scan's way 45 ms of 408 ms, all but 2 ms the query for scripts and styles. A
+  file with a handler on every line spends 124 ms finding its 40,000; the
+  lookups alone take 42 ms, tree-sitter holding long runs of siblings in
+  balanced hidden nodes, so a parent is no linear walk. A cursor's pass over the
+  80,000 attributes' tree took 38 ms, the scan and its lookups 3. A value
+  holding a Svelte expression keeps its string colour, CSS breaking around one.
 - **An attribute's references are decoded as HTML decodes them** before it is
   parsed, so `&amp;&amp;` reads as `&&`, each span mapping back over the whole
   references it covers: numeric references and HTML's names for ASCII
@@ -123,9 +118,8 @@ bottom.
 - **A query that fails to compile costs its own colours only**: a failed
   injection query leaves the file its host colours rather than failing the whole
   grammar, and a grammar that would not compile is tried again on the next
-  highlight, so one read that fails while `make install` replaces the bundle
-  costs a single highlight. Two highlights needing one grammar compile it once;
-  the lock is held only to read and set it, not for the compile's 100 ms.
+  highlight. Two highlights needing one grammar compile it once; the lock is
+  held only to read and set it, not for the compile's 100 ms.
 - **A Svelte block head is cut where its grammar leaves it one piece of text**:
   `{#each xs as x, i (x.id)}` reads its key apart, `{#await p then v}` colours
   `then` or `catch` itself, and `{#snippet row(a: number)}` is read as
@@ -137,7 +131,7 @@ bottom.
   generic's `>` having no space before it. A `/` starts a regex wherever an
   expression has not just ended, so `a!/2` and `{}/2` divide and `return /(/`
   starts a regex. A regex scan that reaches the line end unclosed records where
-  it passed, so a later `/` stops there: 32,000 units of `[ / ` took 13.4 s
+  it passed, so a later `/` stops there: 32,000 characters of `[ / ` took 13.4 s
   without it in a debug build, and 36 ms with it.
 - **The block-head cuts are a scanner of our own, not a TypeScript parse**: a
   head is no valid TypeScript, and its parse puts the error where recovery
@@ -150,7 +144,7 @@ bottom.
   makes the rest of the file one error, its tags and style uncoloured. The
   length stays, so every range is the file's. Neither grammar's main branch
   fixes it, and patching one means vendoring its generated parser. The pass took
-  85 ms of a 1.8 s debug highlight of 2.3 million units.
+  85 ms of a 1.8 s debug highlight of 2.3 million characters.
 - **A Svelte file with templates nested over 256 deep is given its backticks as
   spaces**: the grammar's scanner recurses once per level, and 2,000 levels
   overflowed a worker thread's stack. The pass stopping short would not help,
@@ -224,8 +218,8 @@ bottom.
   pattern order its plain span erased the code's own colours inside a template
   literal, an f-string or `"$(date)"`; it is cut out of the spans around it.
 - **Zig's `#lua-match?` is rewritten as `#match?`**, its patterns using no `%`:
-  SwiftTreeSitter passes every match of a predicate it does not know. A `@_`
-  capture feeds a predicate and colours nothing.
+  the runtime passes every match of a predicate it does not know. A `@_` capture
+  feeds a predicate and colours nothing.
 - **`#is-not? local` is answered from the names the grammar's locals query
   declares**, file-wide rather than per scope: answered no, every bare Ruby name
   read as a call and a JS local named `console` as the built-in. Only the

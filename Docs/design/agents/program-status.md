@@ -15,10 +15,9 @@ how it decides a pane's dot. Newest at the bottom.
   workers out, and an Idle or a failure ends them. Skipped there, Codex's next
   prompt dropped a worker still running, whose Stop lists none, and its next
   Done landed over it; its interrupt left the killed workers standing.
-- **Libghostty reads the protocol; the app surfaces dropped it**, so patch 0007
-  passes each report on as an action and answers the `?` query
-  (develop/dependencies.md). Claude asks first and reports nothing without the
-  answer; Codex reports to any terminal outside an old VTE.
+- **The daemon reads the protocol, in libghostty-vt's parser**, and answers the
+  `?` query with it. Claude asks first and reports nothing without the answer;
+  Codex reports to any terminal outside an old VTE.
 - **The query is answered with Ghostty's own reply**, the states and kinds its
   parser accepts, so a program asking for one Ghostty drops falls back as the
   specification says.
@@ -132,9 +131,8 @@ how it decides a pane's dot. Newest at the bottom.
   pane's next agent with no hooks to name one was handed the last one's for
   drops. The daemon tells it apart from the pane's summary, so a move redraws
   nothing, a hook's directory moving often.
-- **Patch 0007 passes every key the parser reads**, `progress` and `title`
-  included, though the app reads neither yet: a feature that wants them then
-  needs no new cut of the patch and no libghostty rebuild to try.
+- **`progress` and `title` are not read yet**, though the parser hands both
+  over.
 - **Claude 2.1.332 holds its own Done while a Monitor runs**, so the hooks'
   roster leaving every `monitor` out costs nothing under a hold
   (agents/background-work.md). Watched in the release app's log on 2026-11-27:
@@ -170,12 +168,9 @@ how it decides a pane's dot. Newest at the bottom.
 - **An `Interrupt` naming a subagent would idle the pane on hooks alone** but
   not under a hold (2.1.337 round 2): the captured one names none.
 
-- **The pid is read when the main thread handles the report** (round 1), not
-  when the program wrote it: the surface hands it over through a mailbox, and a
-  report raced by the program's own exit names the shell for one report, which
-  the next report, the command's end or the poll puts right.
-- **`GhosttySurfaceEvent`'s decoding moved into a static function** (round 1):
-  one more case put the initialiser over SwiftLint's complexity limit.
+- **The pid is read when the daemon handles the report** (round 1), not when the
+  program wrote it: a report raced by the program's own exit names the shell for
+  one report, which the next report, the command's end or the poll puts right.
 - **A nested interactive zsh's exit report ending the hold** (round 1): unread
   whether an agent starts one that loads our integration; hooks had the same
   exposure, and the program's next change of state takes the dot back.
@@ -188,15 +183,14 @@ how it decides a pane's dot. Newest at the bottom.
 - **A full reset during a hold settles the hooks' roster** (round 3): it sends
   the same clear as the program's exit, which must settle it; a program that
   survives its own terminal's reset reports again and the hooks list again.
-- **A background job's OSC 7501 report takes the hold** (round 5): nothing in
-  the embedding API says which job wrote to the pty, and the shell's own report
-  of the next command ends the hold. Trace only; no agent backgrounds itself.
+- **A background job's OSC 7501 report takes the hold** (round 5): nothing says
+  which job wrote to the pty, and the shell's own report of the next command
+  ends the hold. Trace only; no agent backgrounds itself.
 - **Claude's screen-reader mode loses its directory at each turn's end** (round
   7): there a turn's end is a command's, which takes the agent off; its next
   hook report names the directory again.
-- **A reworded report runs a whole `mutateStates`** (round 7): a copy, a stamp
-  pass and a compare over the panes, every few seconds, fewer than the hook
-  events it stands in for.
+- **A reworded report compares the pane's whole state** (round 7), every few
+  seconds, fewer than the hook events it stands in for.
 - **The program's exit clear after the user's Clear leaves its hooks' agent**
   (round 10): the Clear ended the hold, so the clear finds none to end. It needs
   a pane with no shell integration and the board closed as well.
@@ -210,23 +204,16 @@ how it decides a pane's dot. Newest at the bottom.
 - **A session-end hook after the program's clear names the agent again** (round
   15): an unknown program's next hold in that pane adopts the name. It needs no
   shell integration, the board closed and such a program next.
-- **The hooks' agent kept by the states and by the model** (round 15): the
-  states are a value with no model to read; the model's map is for the board and
-  drops, the states' for a hold whose `app` names no agent.
-- **`isNestedAgent` asked twice per hook** (round 15): one function, so the
-  model and the states cannot disagree, and a dictionary lookup each.
 - **An unknown program's hold takes the first agent a hook names during it**
   (round 16): an agent the program runs before its own hooks speak is taken for
   it. A pid cannot tell the program's own hook from a nested one's.
 - **A one-shot program that reports and exits before its report is handled holds
-  the shell's pid** (round 18): the embedding API gives no way to tell the
-  pane's shell from its foreground program, and the hold is ended by the shell's
-  own report or command end wherever the shell has our integration.
+  the shell's pid** (round 18): nothing then tells the pane's shell from a
+  foreground program, and the hold is ended by the shell's own report or command
+  end wherever the shell has our integration.
 - **A hold ended through the hook's pid leaves its agent at the prompt** (round
   19): not so. That pid is the one the hooks' agent map carries, and the sweep
   forgets every agent reported under a gone pid.
-- **`forgetReportedAgent(in:ifItIs:)` returns whether one went** (round 19): the
-  badge update it gates walks every session, once per gone pid otherwise.
 - **A held Done has its own last-worker-out path beside the hooks' owed Done**
   (round 20): the program's Done lives in its records, which its next report
   rewrites, and its wake is that report; folded into the stored owed Done, both

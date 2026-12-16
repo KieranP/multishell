@@ -21,7 +21,7 @@
   2026-11-26. Turning one off runs nothing, so asks nothing.
 - **So a repo's three are confined to the checkout**, once at read time and held
   on the project, since the sidebar asks per row per render. The read, and
-  export's write, stamp and confine, run off the main actor: each touches the
+  export's write, stamp and confine, run off the main thread: each touches the
   disk, and on a slow volume would hold the window.
 - **The directory resolves symlinks**, so a committed link cannot carry it out.
 - **Resolved as far as it exists, the rest appended**: the resolver returns a
@@ -30,15 +30,15 @@
   telling where it will lead.
 - **The lists are read lexically and must stay strictly under the root**, the
   file not being there yet. A `..` past the depth reached is refused, so
-  `../{repo}/x`, back in by the root's own name, is refused where Swift took
-  it: mirrored into a worktree, it would land outside it. The daemon's placing
-  uses the same rule (`listed_path_stays_inside`).
+  `../{repo}/x`, back in by the root's own name, is refused: mirrored into a
+  worktree, it would land outside it. The daemon's placing uses the same rule
+  (`listed_path_stays_inside`).
 - **A directory under `~` is refused while the host's home is unknown**:
   unexpanded it reads as a folder named `~` in the checkout, and the create,
   knowing the home, would put it elsewhere.
-- **Three guards come first**, or the resolve would land inside:
-  `appendingPathComponent` takes `/etc/passwd` as relative, `~` is not expanded,
-  and a leading `$` is refused because nothing runs a shell.
+- **A list's entry starting `/`, `~` or `$` is refused first.** Nothing expands
+  the last two, so read as written `~/x` and `$HOME/x` would pass as folders of
+  those names in the checkout.
 - **A refused value is dropped whole and the user's stands.** In a list the
   value is the entry, the rest of the list kept. Pointing outside is the user's
   to do in settings, not the repository's. Cost: a repo can no longer ship
@@ -56,9 +56,8 @@
   adds and before the lists. The watch's last reading can be older than the
   file, and a branch can commit a symlink without moving the file's bytes. The
   answers are those saved at that moment, so a file edited after a yes runs
-  nothing, and the create goes on with the user's own settings. Swift confined
-  the copy it had again, once, before the add. Cost: one read of the host per
-  use.
+  nothing, and the create goes on with the user's own settings. Cost: one read
+  of the host per use.
 - **A create whose folder the file no longer gives is refused**, where its
   pre-create hook pulled a new file or a link into the checkout: the folder was
   already claimed and shown, and the add would follow the link.
@@ -113,9 +112,9 @@
   every word the yes covers is the user's own, and none where no answer was
   given. Comparing the two alone made trusting a file and then exporting it
   revoke the yes.
-- **`carryingOver(from:)` covers every gated field, not the hooks alone.**
-  Gating the directory and the lists on trust blanked them for an untrusted
-  file, and export then wrote the file without those keys.
+- **What export carries over is every gated field, not the hooks alone.** Gating
+  the directory and the lists on trust blanked them for an untrusted file, and
+  export then wrote the file without those keys.
 - **Grey in a hook editor means inherited, nothing else.**
 - **Odd shapes, each from a bug**: no prefix on an existing branch; blank
   worktree directory is the default; `.`, `..` and an empty slug become `_`; a
@@ -133,8 +132,7 @@
   tooltip alone being easy to miss. A press on the (i) again or anywhere outside
   the popover closes it; Escape does not, as the popover never takes the keys.
 - **An (i) holds at most 200 characters once filled in**, leaving what another
-  row's (i) says to it. The translation tests and AgentHooksRowTests hold the
-  count.
+  row's (i) says to it. A test holds each agent hook row to it.
 - **A page taller than its window is split, not scrolled.** A grouped form's
   scroller is an overlay, so what is below the fold says nothing, and forcing
   the indicators changes nothing there. Project Hooks' six editors were 973 pt;
@@ -171,8 +169,8 @@
   one for a screenshot (Docs/develop/rust-helper.md).
 - **Controls are the window's own, on 12 pt text with a 15 pt line**, AppKit's;
   gpui's taller default line made every row 3 pt over its 36 pt minimum.
-- **A file's action shows two lines of its command and the rest in a tooltip**,
-  which Swift did not have: the page's Trust button covers the part cut off.
+- **A file's action shows two lines of its command and the rest in a tooltip**:
+  the page's Trust button covers the part cut off.
 - **A field writes the store as it is typed in**, a number only once it is a
   value the store accepts (a port block start or size from Core's lists). Its
   text entity lives while its page shows, so a page reopened reads the store.
@@ -240,14 +238,12 @@
   the newer.
 - **An editor's tab turns to its worktree through `select`, as a click does.**
   It selected through the store and skipped the question, so a tab opened in
-  another project's worktree ran with that file unasked about
-  (AppModelSharedSettingsTests).
+  another project's worktree ran with that file unasked about.
 - **`config project set` decodes the new settings back before it saves them**,
   and refuses a value the decoder would drop or change: a blank agent id, a tint
   off the palette, `null` on a hook, which has no global to follow. Saved as
   given, it would read as unset on the next load. The trust answers are not
-  settable there at all (agents/command-line.md;
-  AppModelControlProjectSettingsTests).
+  settable there at all (agents/command-line.md).
 - **One voice across the pages** (owner, 2026-11-29): group titles and row
   labels in sentence case, a menu item's title kept only in the menu; no colon
   after a row label, as the project tables and macOS's System Settings write
@@ -264,8 +260,7 @@
   size. Number fields keep a slot for their unit the same way. Every ↻ in the
   window rescans or rereads; none resets, which is ↩.
 - **A greyed switch's caption says where to pick an agent in one sentence**, its
-  place chosen by the page (`AgentPickerPlace`): above, on the picker's own
-  page.
+  place chosen by the page: above, on the picker's own page.
 - **The trust card names only what its page takes from the file**: hooks and
   file lists on Create, hooks on Delete and Environment, actions on Actions.
 - **Its button answers for the bytes drawn with it.** A press redraws the page,
@@ -290,7 +285,6 @@
   helper link.
 - **Install CLI… links `/usr/local/bin/multishell` to this build's helper
   link**, which the daemon repoints as it starts, so the tool survives the app
-  moving. It is offered over nothing or a dangling link only. Swift also
-  offered it over the `bin` link every build shared; Rust's is per variant
-  already (`bin.debug-<name>` for a debug build), so a link to it is that
-  variant's own.
+  moving. It is offered over nothing or a dangling link only. The helper link is
+  per build (`bin.debug-<name>` for a debug build), so a link to another's is
+  that build's own.

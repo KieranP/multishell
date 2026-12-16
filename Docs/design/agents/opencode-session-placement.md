@@ -145,9 +145,9 @@ and which are another session's children. Newest at the bottom.
   not come here. It needs an envelope naming another directory for a child here
   and an unread answer to whether the child's woken run wakes its parent.
 - **The 65 ended children in
-  `aChildTheRosterForgotSendsNoIdleWhenItLeavesWithAWorkerUnderIt`** (round 41)
-  change no report under the parent-fact guard; they are the path on which the
-  roster-based guard round 39 replaced sent the Idle.
+  `a_child_the_roster_forgot_sends_no_idle_when_it_leaves_with_a_worker_under_it`**
+  (round 41) change no report under the parent-fact guard; they are the path on
+  which the roster-based guard round 39 replaced sent the Idle.
 - **A session a hook named is asked about once** (round 55), however that lookup
   ends: a resumed child whose one lookup fails reports as its own session for
   good. Asking again on each hook costs a lookup per tool call, for a

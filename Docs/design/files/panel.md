@@ -14,9 +14,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   50,000 entries with no footer saying so past it. A write there moves no
   status, so an install or a build writing constantly reads nothing again; an
   ignored folder is read from disk each time it opens, the rows it last had
-  shown meanwhile, and once more with each listing while open. The Swift
-  app read it apart, paced to ten times its last cost, which the Rust app has no
-  second read to need.
+  shown meanwhile, and once more with each listing while open.
 - **The index, not `ls-files --cached --others`.** The second walks the tree
   again, 198 ms on Linux's 96,000 files against 27 ms, and prints untracked
   paths first, so a cap would let `node_modules` push tracked files out. Capped
@@ -31,9 +29,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   worktrees/line-count-badge.md has the read.
 - **Glyph tabs named in a tooltip, not a lettered toggle**, "M 4" not saying
   what it was. Changes is a document with a diff: a branch glyph beside the pull
-  request's arrow read as two of the same. The tooltip is drawn in the theme,
-  `.help`'s being the system's grey. No count on the switch, the footer carrying
-  it.
+  request's arrow read as two of the same. The tooltip is drawn in the theme. No
+  count on the switch, the footer carrying it.
 - **Files or Changes is one choice for every worktree, kept with the settings**
   under the `all` and `modified` keys earlier builds wrote, so an older build
   still reads it. The command line says `files` and `git`, `modified` being a
@@ -51,10 +48,9 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   Cmd+Shift+F for Files Pane.
 - **Double-clicking either edge fits its column to its rows**, measured off
   screen at their ideal widths, since a lazy list holds only those on screen:
-  every sidebar row, and the panel's 64 longest by characters, every row of a
-  10,000-row list having taken Swift 3 s; 15,000 rows fit in 50 ms. The Rust
-  app adds a row's parts from its measured texts and the row's own sizes, so
-  no layout runs. A services' page wraps rather than truncates, so there it
+  every sidebar row, and the panel's 64 longest by characters, as it can list
+  thousands. A row's parts are added from its measured texts and its own sizes,
+  so no layout runs. A services' page wraps rather than truncates, so there it
   goes back to the first width.
 - **Each side takes at most half the room it shares with the tabs**, never less
   than its minimum. A fixed 560 pt cap cut a deep path's fit; with none, a fit
@@ -68,8 +64,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   no app here can open a remote host's path, and Copy Path.
 - **The file whose tab is in front is lit**, or the one at the top of the All
   changes tab in front, its change letter's square taking the panel's ground,
-  where the shade met the selection. Up and Down do not walk the Files rows,
-  in the Swift app or this one; they walk the Search page's lines.
+  where the shade met the selection. Up and Down do not walk the Files rows;
+  they walk the Search page's lines.
 - **A name too long for its row is cut in the middle**, keeping its extension;
   a filtered file's folder is cut at its start, keeping the folder nearest it.
 - **No drag out of the panel**, the app's drags carrying its own pasteboard
@@ -80,9 +76,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   status read's own pace paces it. The list shown stays until the next lands.
 - **The rows are built on the main thread from the last listing**, again only
   when the listing, an opened folder, the filter or the page changes, and the
-  list draws only the rows on screen. The Swift app built a large listing off
-  the main actor, 200,000 paths having taken it 1.2 s; the Rust build has not
-  been measured at that size.
+  list draws only the rows on screen. Not measured at the 200,000-path cap.
 - **Only the panel's own worktree keeps its listing**, a Linux-sized one and its
   tree holding about 80 MB; coming back reads it again. What was opened,
   filtered and searched stays for the run.
@@ -110,9 +104,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   and the quick switcher finds none of it either. What was read stays in memory
   while hidden, so turning it on finds the open folders again.
 - **The tree builds without recursion**, a trie of the paths walked with a
-  stack: the Swift app's Dispatch thread, with a 512 KiB stack, overflowed a
-  recursion per path part at about 1,400 parts, and Linux allows a path that
-  deep.
+  stack: a call per path part overflows a small thread's stack at about 1,400
+  parts, and Linux allows a path that deep.
 - **In an ignored folder, a link is a folder only where it leads to one inside
   the worktree**, and a folder reached through one leading out lists nothing:
   listed as a folder, a link out showed another directory's names. A link inside
@@ -131,13 +124,11 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   stacks over the foot, said until the next Send.
 - **No page carries a title of its own**, the glyph tabs naming it; Review alone
   had one (owner's choice, 2026-11-29).
-- **Files, Search, Changes and Review are the glyphs the Rust app draws**; the
-  pull request and CI land with their steps, and a saved mode naming one shows
-  Files until then. The View menu's Files, Changes and Search Pane items take
-  Cmd+Shift+F, C and S on macOS and Ctrl+Alt+F, C and S on Linux, where
-  Ctrl+Shift+letter belongs to the terminal. Each shuts the panel showing its
-  page, as Swift's did. While the panel is shut, the worktree's header carries
-  its toggle, bar under a stage, where the panel cannot show.
+- **The View menu's Files, Changes and Search Pane items take Cmd+Shift+F, C and
+  S on macOS and Ctrl+Alt+F, C and S on Linux**, where Ctrl+Shift+letter belongs
+  to the terminal. Each shuts the panel showing its page. While the panel is
+  shut, the worktree's header carries its toggle, bar under a stage, where the
+  panel cannot show.
 - **The panel's width is saved as `filesPanelWidth`**, beside the sidebar's,
   250 pt at least, 280 at first, and at most half the room left of the sidebar.
 - **Changes carries a ± button beside its filter**, a square the field's height
@@ -153,11 +144,5 @@ Raised by reviews and settled; a review need not raise these again.
   panel states, the second the one the reply lists, and each is the one the
   panel would build on its next draw.
 - **The panel's page named "mode" in code** (2026-11-04 review): the type is
-  `FilesPanelMode`, the UI and these docs say page. AppModel says mode for the
-  value throughout (`setFilesPanelMode`, `showFilesPanel(_ mode:of:)`,
-  `lastReadFilesPanelMode`); renaming the type would touch the persisted
-  `filesPanelMode` key, the command line's setting name and about 140 sites.
-- `FilesPanelRow.activate()` picks between `toggleFolder` and `activateFileRow`
-  in the view (review of 2026-11-27). It dispatches on the row's kind and
-  decides nothing; one async model method would put each folder toggle behind a
-  Task.
+  `FilesPanelMode`, the UI and these docs say page. Renaming the type would
+  touch the persisted `filesPanelMode` key and the command line's setting name.

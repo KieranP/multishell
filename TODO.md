@@ -969,9 +969,9 @@ capture.sh does.
       through `crates.txt`.
   - [x] Phosphor Icons.
   - [ ] The texts of the page's crates that publish none, or `make test` stops.
-- [ ] 23d. Docs/design and Docs/develop with no Swift left.
+- [x] 23d. Docs/design and Docs/develop with no Swift left.
   - [x] dependencies.md.
   - [x] The rest of Docs/develop, and the Docs/DEVELOP.md table.
-  - [ ] Docs/design, where Swift is named only as the reason for a choice.
+  - [x] Docs/design, where Swift is named only as the reason for a choice.
 
 </details>

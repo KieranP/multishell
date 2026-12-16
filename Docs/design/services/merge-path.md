@@ -33,18 +33,9 @@ or more checks the failing one sat among the passing ones.
 - **A merged pull request says "Merged into main" on the card and at the path's
   end.** The card's state line is shared with the row's tooltip; the end is the
   rail's last stop.
-- **"2 of 3 required passed" takes its plural from the total.** The counted part
-  is "3 required passed" inside "%1$d of %2$@": `TranslationTests` hold every
-  counted phrase to one argument, and English reads the same either way. A
-  language whose verb agrees with the passed count would need the rule changed
-  first.
+- **"2 of 3 required passed" takes its plural from the total.** English reads
+  the same either way, and a translation may choose its form by either number.
 - **A merged pull request does not say what is left in the worktree**, which
   issue #39 asked for where Remove is unavailable. The issue took the sidebar to
   grey Remove over uncommitted or unpushed work; it does not, and its removal
   dialog warns of the changed files instead.
-- **The rail turns green in the view, on a step's status being passed.** It
-  reads the status MultishellAppCore decided and tested; a property saying
-  `status == .passed` again would only rename it.
-- **The test that a reason ending in a full stop is not given a second has no
-  format left that could fail it.** It failed on the format it replaced, and
-  stays to catch that format coming back.

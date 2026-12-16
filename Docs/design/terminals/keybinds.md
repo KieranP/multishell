@@ -11,8 +11,8 @@ leaves Ghostty's rules. Newest at the bottom.
 - **`global:` acts in every pane, as `all:` does, and only in this app.** A key
   heard while another app is in front needs accessibility access, which a
   terminal setting is no reason to ask for.
-- **This app's own keys win over a binding**, as in the Swift app, so a menu
-  item always does what it says.
+- **This app's own keys win over a binding**, so a menu item always does what it
+  says.
 - **A sequence begun or a key table active comes before this app's keys**, for
   the keys it names. A binding to `ctrl+a>super+t` could otherwise never finish.
   Its `catch_all` takes none of them, where Ghostty's would: a table with no way

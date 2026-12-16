@@ -16,9 +16,9 @@ The command line's requests on the reports' socket. Newest at the bottom.
   can run a command in a pane, outside any sandbox an agent runs in that lets it
   reach a Unix socket. The socket stays mode 0600, which is all that separates
   users.
-- **Typing is keystrokes, not a paste**: libghostty brackets a paste for a
-  prompt that asked, and zsh holds a bracketed newline in the line rather than
-  running it. `panes paste` is the paste, for text meant to wait at the prompt.
+- **Typing is keystrokes, not a paste**: a paste is bracketed for a prompt that
+  asked, and zsh holds a bracketed newline in the line rather than running it.
+  `panes paste` is the paste, for text meant to wait at the prompt.
 - **A request goes to the helper's own build's socket, never the pane's
   `MULTISHELL_SOCKET`**, so a debug helper run in a release app's tab drives the
   debug app. `MULTISHELL_CONTROL_SOCKET`, for the tests, is read only in a debug
@@ -26,45 +26,20 @@ The command line's requests on the reports' socket. Newest at the bottom.
   another app.
 - **A request is done as the menu item or click it stands for**, through the
   same model call, so a setting written from the command line repaints and
-  refreshes as the Settings window's does. An alert the action raises comes back
-  as the refusal and is taken down, so it does not stand in the app after the
-  command line has had its words. A missing folder's alert is never raised for a
-  request in the Rust app, which answers with its words.
-- **An alert is the request's only where it was made in the request's own
-  task**: one waiting on git or a hook has the app going on around it, and a
-  guess from what was on screen after took a click's alert for its reason and
-  took it down.
-- **What goes back up is what the request's alert covered when it went up**, not
-  what stood when the request began: a click or the model may have raised or
-  taken one down in between, and an alert the user dismissed meanwhile is not
-  brought back. One a click or an answered request raised between two of the
-  request's alerts goes back up instead, or the request's finish wiped it
-  unanswered
-  (`aUsersAlertRaisedBetweenTwoOfARequestsAlertsComesBackWhenItFinishes`).
-- **A request whose alert another request covered still answers with it**, and
-  the later one then takes down to what the earlier one's covered: answered
-  plainly, the first left its own alert to come back up after it had replied,
-  with nothing left to take it down.
-- **A request answers with its newest alert even once it is gone from the
-  screen**, replaced by a click's or dismissed. Answered plainly, a create whose
-  git failed exited 0
-  (`aRequestWhoseAlertAClickReplacedAnswersWithItAndLeavesTheClicksUp`). Only an
-  alert going up in its own request's task is filed, so one a finishing request
-  puts back is not taken for a new one: two requests finishing out of order
-  brought the second's answered alert back over the user's
-  (`twoRequestsAlertsFinishedInReverseOrderAnswerEachAndTheUsersComesBack`).
+  refreshes as the Settings window's does. What a click would raise an alert
+  over comes back as the refusal, in the alert's words, and no alert goes up, so
+  none stands in the app after the command line has had them.
 - **An agent named for a new tab or worktree is checked before anything opens.**
   The launch would otherwise open a plain shell in its place, so a script would
   read a shell as the agent and a retry would answer success.
 - **Nothing a request does waits on a dialog.** A close, removal or quit over a
   working agent is refused unless `--force`: a dialog nobody at the command line
   sees would stand until someone clicks.
-- **A removal forces the branch delete only with `--force-delete-branch`.** The
-  alert's Force Deletion is taken down with the alert, and the worktree is gone
-  by then, so a second request could not reach the branch. Reversed 2026-10-11
-  from `--force` doing both: getting past a working agent then also lost an
-  unmerged branch's commits
-  (`aForcePastAWorkingAgentStillLeavesABranchGitWouldKeep`).
+- **A removal forces the branch delete only with `--force-delete-branch`.** No
+  alert's Force Deletion goes up for a request, and the worktree is gone by
+  then, so a second request could not reach the branch. Reversed 2026-10-11 from
+  `--force` doing both: getting past a working agent then also lost an unmerged
+  branch's commits.
 - **A helper that hangs up cancels its request**, so Ctrl-C on `worktrees add`
   stops the pre-create hook or git as the sheet's Cancel does. The helper shuts
   its writing half after the request, so EOF says nothing; macOS sets POLLHUP
@@ -101,20 +76,18 @@ The command line's requests on the reports' socket. Newest at the bottom.
   turn. A follower whose reader goes ends within the second, though it has
   nothing to print.
 - **A wait with `--scrollback` reads the scrollback at its first look only**,
-  then the screen. Ghostty keeps up to 50 MB of it by default, read under the
-  renderer lock on the main thread, so a full read each look holds the window
-  that long four times a second. Cost: a match that scrolls past a whole screen
-  between two looks is missed, as it is for a wait without the flag.
-- **A pane is read as the engine holds it, not as drawn**, with its soft wraps
+  then the screen. It can be many megabytes and is read on the main thread, so a
+  full read each look would hold the window four times a second. Cost: a match
+  that scrolls past a whole screen between two looks is missed, as it is for a
+  wait without the flag.
+- **A pane is read as the terminal holds it, not as drawn**, with its soft wraps
   joined, so a pane out of view reads as well as one on screen. The screen read
   is the live one, not the viewport, so a pane scrolled up still shows what
   comes in.
 - **A screenshot is the app drawing itself, not a screen capture**, so it asks
-  for no Screen Recording grant. Ghostty presents each frame as an IOSurface on
-  the pane's layer, which AppKit's cached window leaves clear, so the surfaces
-  are drawn first and the cached window over them: a pane's fade and focus ring
-  stay on top, which drawing the surfaces last covered. The helper writes the
-  PNG, so no request names a path the app writes to.
+  for no Screen Recording grant, and on macOS a window hidden or behind another
+  is drawn all the same. The helper writes the PNG, so no request names a path
+  the app writes to.
 - **A reported state goes through the app's own handling of a hook's report**,
   so the answer says what the pane then shows. It is how the dots, banners and
   board are tested without an agent.
@@ -124,26 +97,22 @@ The command line's requests on the reports' socket. Newest at the bottom.
   the sheet's. A dismissal is never a yes: a question is answered no, and the
   trust question is put off, recording nothing, so the next turn to the project
   asks again.
-- **A menu item is chosen by its titles, as a click would**: the menu validates
-  first, so a greyed-out item is refused rather than run, and every action a
-  shortcut reaches is reachable without one. Cost: AppKit inserts View > Enter
-  Full Screen only as the menu first opens, so the bar a request walks lacks it
-  until a person has opened it; `window full-screen` calls the window's own
-  toggle instead.
+- **A menu item is chosen by its titles, as a click would**: a greyed-out item
+  is refused rather than run, and every action a shortcut reaches is reachable
+  without one. Cost: macOS adds View > Enter Full Screen itself, so no request
+  finds it there; `window full-screen` is the command for it.
 - **What a row or a tab shows is listed from the calls its views make**, so a
   test reads the values the screen draws, not a copy.
 - **Every command naming a pane's agent names the one at its prompt**, as its
   mark does. Reading the agent the tab was opened as, `panes show` and
   `tabs list` missed a `claude` typed into a shell tab that `sidebar list` and
-  `board list` showed (`aPaneNamesTheAgentAtItsPromptAsTheSidebarAndBoardDo`).
+  `board list` showed.
 - **`worktrees show` reads git before it answers**, since status is read only
   while the app is frontmost (worktrees/watching-and-status-reads.md), and a
   scripted copy usually is not.
-- **The settings window opens through SwiftUI's own opener**, which only a view
-  can reach, so the root view hands it to the platform: AppKit cannot open a
-  SwiftUI scene. The page and its scope go in one request, so a refusal moves
+- **A settings page and its scope go in one request**, so a refusal moves
   nothing.
-- **`tabs find` answers with its count**, unlike `panes find`, whose engine
+- **`tabs find` answers with its count**, unlike `panes find`, whose search
   counts later: the app answers only once the tab's rows are in hand.
 - **A file tab's arrows and find need the tab on screen.** A hidden tab lets its
   rows go, and its view is what steps, so a step would wait for a show and a
@@ -175,7 +144,7 @@ The command line's requests on the reports' socket. Newest at the bottom.
   than a drag would. That length is known only on screen, from the panes'
   frames. Cost: shares for a tab or worktree out of view, or groups beside a
   file or All changes tab, are taken unchecked.
-- **A panel's width is written to a debug build's own user defaults**
+- **A panel's width is written beside the build's own state file**
   (develop/state-on-disk.md), so a scratch run never moves the installed app's
   edges. A width past what a drag reaches is refused; that reach is measured
   from the window, so with no window open every width is refused.
@@ -214,7 +183,7 @@ The command line's requests on the reports' socket. Newest at the bottom.
   the variable an action and a hook read, so an action's wrapper keeps it at the
   hand-over. Cost: a user's script reading the old names stops finding them, and
   an installed OpenCode plugin is out of date in Settings > Agents until
-  reinstalled. No running shell holds the old names, as none outlives the app.
+  reinstalled.
 - **A pane is also given `MULTISHELL_TAB_ID` and `MULTISHELL_WORKTREE_ID`.** A
   pane never changes tab, so the tab's holds. The worktree's goes stale when its
   tab moves, as the path, the port and the shell's own directory already do, so
@@ -233,30 +202,17 @@ The command line's requests on the reports' socket. Newest at the bottom.
 ### Asked both ways
 
 - **The helper's parse helpers sit beside the command they parse**, each private
-  to its command's file, as `tabOrder` and `worktreeOrder` always have.
+  to its command's file.
 - **`projects fetch` and `refresh` run on after the helper hangs up**, as the
   menu's Fetch and Refresh do: neither holds a stopper to stop, and a fetch left
   to finish only brings the remote's refs up to date.
-- **`reachTerminalTab` throws the tab it reached, `refusalToReachFileTab`
-  returns only a refusal**: the terminal tab's callers use the tab, the file
-  tab's use none, and a throw needs no `?? .noTab` that cannot run.
 - **`ui show pull-request` and `ci` send `showServicePage`, not `showView`**:
   `showView` names a project, the only other view taking an id, and a page is a
   worktree's.
-- **`ui show pull-request` and `ci` test the row's glyphs as `ciRun` and
-  `shownPullRequest` being set**, the values the glyphs draw: the view needs
-  each value to draw it, so a shared Bool would sit beside an unwrap anyway.
-- **A hidden app's window counted as closed.** Unproven: AppKit may say a window
-  of an app hidden with Cmd+H is not visible, which would refuse requests
-  needing it open as `noWindow`; not run, as hiding needs the desktop.
 - **A step or find under another read of the tab is refused for the helper to
-  ask again**, not waited on in the app: the read log holds no waiter, and one
-  would need resuming on a close as well as a finish. Cost: up to fifty asks in
-  the five seconds, and a read landing later is reported as still reading.
-- **`FileTabContent.drawsNoRows` and `FileTabNoticeText.message` each switch
-  over the content**, asked for both ways: one shared test built a localized
-  string per request, and a separate notice type is more than two short switches
-  need.
+  ask again**, not waited on in the app: a wait would need ending on a close as
+  well as a finish. Cost: up to fifty asks in the five seconds, and a read
+  landing later is reported as still reading.
 - **`tabs find --close` ends a find kept over a tab drawn as a notice**, though
   `tabs show` lists no bar there: the find would come back with the rows, and a
   refusal would leave no way to drop it.

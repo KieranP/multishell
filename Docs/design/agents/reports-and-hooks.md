@@ -17,9 +17,8 @@ user's settings file. Newest at the bottom.
   an agent started in a subfolder says that folder, and a nested worktree is the
   one meant.
 - **Each worktree's resolved path is kept, missing or not**: resolved per
-  report, a mount answering only after its timeout stalled the window each time.
-  Foundation leaves a missing path's links unresolved, so one kept then is
-  resolved again once something off the main actor sees the directory.
+  report, a mount answering only after its timeout would stall every report
+  behind it.
 - **The pid a report names is what the session's daemon polls** to clear a
   Working the agent never took back.
 - **A report naming the daemon's own pid is taken as naming none**: from a
@@ -74,9 +73,8 @@ user's settings file. Newest at the bottom.
 - **Cost of the plugin**: JavaScript in the user's agent, so it spawns, unrefs
   and swallows everything, and it is the one integration whose contract we do
   not control from a payload.
-- **The plugin's source is a Swift string, not a `Resources` script** as the
-  shell integration's are: the helper writes it, and from `Contents/Helpers` the
-  resource bundle in `Contents/Resources` is out of its reach.
+- **The plugin's source is built into the daemon and the helper**, as either may
+  write it, on whichever host the agent runs.
 - **Four events are narrowed**, "the agent raised a notification" not being "the
   agent is waiting".
 - **One raises a notification when a background shell finishes** as much as when
@@ -135,10 +133,10 @@ user's settings file. Newest at the bottom.
   an agent runs its hooks through is not ours to choose.
 - **A settings file that is a symlink is written through, not over.** An atomic
   write would leave a regular file where a dotfiles repo's link was.
-- **A settings file that names a key twice is refused**, as JSONC is:
-  JSONSerialization keeps the first and the agents' `JSON.parse` the last, so a
-  rewrite kept the copy the agent ignores. Keys are compared once their escapes
-  are decoded, as both parsers compare them.
+- **A settings file that names a key twice is refused**, as JSONC is: a parser
+  keeps one of the two, and a rewrite could keep the copy the agent ignores.
+  Keys are compared once their escapes are decoded, as both parsers compare
+  them.
 - **The copy kept sits beside the link**, not in the repo it points into, where
   the user's next status would have to explain it.
 - **Nothing under an event is written over.** A string, an object or a shape a
@@ -203,7 +201,7 @@ user's settings file. Newest at the bottom.
 - **Six events, and none says it waits for the user**: PreToolUse fires before
   the approval prompt, and nothing after it. A pane shows Working through a
   permission prompt. Antigravity says waiting through OSC 7501 once the terminal
-  answers its check, which patch 0007 does, and its own reports then decide the
+  answers its check, which the daemon does, and its own reports then decide the
   dot (agents/program-status.md); read from 1.5.3's binary.
 - **Each model call is a turn start**, PreInvocation firing per call with no
   sign of the user's prompt bar `invocationNum`. Antigravity has no worker the
@@ -237,8 +235,8 @@ user's settings file. Newest at the bottom.
   worktree** (round 3): a report from a tab names its session, which decides the
   pane; the directory places only one naming none, and Antigravity lists the
   workspace it started in first.
-- **A named set's `enabled` handled in `hooksObject`, `isLeftEmpty` and
-  `replacingOurs`** (round 3): moving the drop from `removing` to Remove is
+- **A named set's `enabled` handled in `hooks_object`, `is_left_empty` and
+  `replacing_ours`** (round 3): moving the drop from `removing` to Remove is
   another shape for the same tested behaviour, so it stays.
 - **A switched-off Antigravity set still reads as current in Settings** (round
   5): Update keeps the switch as the user left it, and a state of its own for a
@@ -249,7 +247,7 @@ user's settings file. Newest at the bottom.
 - **Antigravity's Stop `fullyIdle` is not read** (round 8): the probe saw it
   true on every Stop, and what false would mean is unread, so a Stop is Done by
   its reason alone.
-- **`ourGroup` deciding a named set's entry shape beside the format switches**
+- **`our_group` deciding a named set's entry shape beside the format switches**
   (round 15): it is the one place both the write and the merge take an entry's
   shape from, so the merge cannot write a shape the write does not.
 - **Other Antigravity products firing our hooks** (round 17): unread whether any
@@ -264,11 +262,11 @@ user's settings file. Newest at the bottom.
 ### Asked both ways
 
 - **Antigravity's Stop listed three times under reported names, and
-  `hooksObject` writing each name once**: round 4 asked for the write-once skip
+  `hooks_object` writing each name once**: round 4 asked for the write-once skip
   so the last of three identical entries did not silently win; round 5 asked to
   drop the three entries for one Stop whose state follows the payload's reason.
   Kept round 4's: every event keeps one state, as the other agents' do, and the
   skip is tested by every install test.
-- **`hookLineNamesEvent` as a switch or `self == .antigravity`**: round 1 wrote
-  the comparison, round 12 asked for a switch so a new spelling must answer, and
-  round 18 asked for the comparison again. Kept round 12's switch.
+- **`hook_line_names_event` as a match or a comparison with Antigravity**: round
+  1 wrote the comparison, round 12 asked for a match so a new spelling must
+  answer, and round 18 asked for the comparison again. Kept round 12's match.

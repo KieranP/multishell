@@ -5,9 +5,9 @@ Why an image's file tab went the way it did. Newest at the bottom.
 - **Text wins where a name types a file as both**, so an SVG opens as text, and
   a `.png` holding text reads as text. A PDF is no image here; a click opens it
   in its default app on this machine (files/rendered-tabs.md). The images a tab
-  draws are BMP, GIF, ICO, JPEG, PNG, TIFF and WebP, what GPUI's decoder reads;
-  Swift's ImageIO also drew HEIC and ICNS. The format comes from the bytes, a
-  JPEG saved as `.png` being common.
+  draws are BMP, GIF, ICO, JPEG, PNG, TIFF and WebP, what GPUI's decoder reads.
+  Cost: HEIC and ICNS are not drawn. The format comes from the bytes, a JPEG
+  saved as `.png` being common.
 - **The committed copy is drawn beside the file where their bytes differ**,
   captioned Before and After, the committed copy being the one rows count from,
   with a hairline between. Where the bytes match, or one side is missing, one
@@ -18,8 +18,7 @@ Why an image's file tab went the way it did. Newest at the bottom.
 - **An image is capped at 32 MiB a copy, against text's 1 MiB**: a picture's
   cost is its pixels, not its file. A copy is held at most 3,072 pixels on its
   longest side, 36 MB, and never scaled up. Cost: GPUI decodes the whole picture
-  before it is scaled, so the peak while decoding grows with the file, where
-  ImageIO scaled as it decoded.
+  before it is scaled, so the peak while decoding grows with the file.
 - **Copies are decoded off the main thread as a read lands**, so the first frame
   drawn after it has them; handed to GPUI as bytes, a copy was decoded on first
   draw and the tab showed empty boxes until a later frame.
@@ -41,8 +40,7 @@ Why an image's file tab went the way it did. Newest at the bottom.
 
 ## Reviewed and left as is
 
-Raised by reviews and settled; a review need not raise these again. The Swift
-build's entries on ImageIO, object ids and its debug readout went with it.
+Raised by reviews and settled; a review need not raise these again.
 
 - **An image read loads the file whole though it has not changed** (2026-11-06
   review), a git change or a scope switch reading every tab again: the reads are

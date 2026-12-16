@@ -22,8 +22,8 @@ Newest at the bottom.
   `*.log`, as `git add -f` puts in (git 2.56.1).
   `ls-files -ci --exclude-standard` lists them, 0.14 s on 100,000 tracked files
   against the grep's 1.04 s, and a grep of those paths alone follows, merged
-  into path order. Most worktrees have none, so no second grep. The Rust daemon
-  lists them after the first grep, not beside it, so one stop ends both.
+  into path order. Most worktrees have none, so no second grep. The daemon lists
+  them after the first grep, not beside it, so one stop ends both.
 - **Matches found by colour, not by searching the line again.** `--color=always`
   with only `color.grep.match` set wraps each match in `ESC[7m` and `ESC[m`, so
   a regular expression, a case fold and a whole word mark exactly what git
@@ -47,10 +47,9 @@ Newest at the bottom.
 - **Read as git prints, answered once.** The daemon parses git's output as it
   comes and stops git just past the cap, past it and not at it: the list is
   marked capped only on a match it cuts. The app gets the whole list in one
-  reply, so a large repository shows nothing until git ends, where the Swift app
-  showed its first files as they came; a reply per batch would need a request
-  that answers more than once, which the protocol has no form for. A new query
-  sends a stop for the running one, which ends its git.
+  reply, so a large repository shows nothing until git ends; a reply per batch
+  would need a request that answers more than once, which the protocol has no
+  form for. A new query sends a stop for the running one, which ends its git.
 - **Text holding a newline finds nothing, and git never runs.** git splits a
   pattern at each newline and finds a line holding either part.
 - **150 ms after the last key, and one search at a time per worktree.** A new
@@ -65,31 +64,11 @@ Newest at the bottom.
   git lists with no match coloured, an expression matching empty text such as
   `^`, counts as one, or the cap would never come. The row cuts again to keep
   the first match within 16 characters of its start in a narrow panel.
-- **The Rust app searches again when the worktree's git status moves while the
-  page shows**, the list swapped in once the new search ends. A change git
-  ignores moves no status, nor does a change to git's own files. Cost: an edit
-  that leaves a file's change and line counts as they were searches nothing
-  until the next. The Swift app's rule, which the watcher's paths would bring:
-- **Searched again when the worktree's files change while the page shows** in a
-  window someone can see, the whole list swapped in once the new search ends,
-  one at a time with one asked meanwhile running after. A change git ignores
-  searches nothing, `npm install` writing there constantly, and so does a change
-  to git's own files alone, a prompt's `git status` writing the index on every
-  command. So does a change inside a submodule or a nested clone, which the
-  search never reads; `.gitmodules` names the first, one small file read per
-  batch, and a `.git` at a folder's top the second, each folder asked once per
-  batch. A change to a listed file, or a folder holding one, runs it again
-  without asking git, which may read the folder as ignored once `git rm` takes
-  the file from the index. The changes let pass as ignored are kept until the
-  search next runs and asked about again when git moves, as a checkout may write
-  a forced-in file a batch before the index: one `check-ignore` of their top
-  folders per move while any are kept. The check runs after the status reads, so
-  no badge waits on it. Cost: untracking an ignored file, or `git add -f` or an
-  `info/exclude` edit touching a file unchanged since the search, shows once a
-  file in the worktree next changes. Any other change, during the first search
-  too, while the page is away or the window covered marks the search stale, and
-  it runs again once shown, front or behind; showing it with nothing changed
-  runs no git.
+- **The page searches again when the worktree's git status moves while it
+  shows**, or on showing it where one moved since, the list swapped in once the
+  new search ends. A change git ignores moves no status, nor does a change to
+  git's own files. Cost: an edit that leaves a file's change and line counts as
+  they were searches nothing until the next.
 - **The query and results are kept per worktree for the run**, as find text is
   per pane. A new query shows every file, none collapsed from the last, and no
   line selected, so Return opens its first line. Not saved: a stale list after a
@@ -111,9 +90,9 @@ Newest at the bottom.
   rerun no longer lists gives way to the first. A key context around
   the field binds Up and Down, which a one-line field leaves free.
 - **A line's row is 2 pt shorter than its file's**, and the footer spins while
-  git runs, a rerun of the rows shown included. The Rust list lays out only the
-  rows near the screen, so a step from the field to a row far off scrolls by
-  the heights it has measured.
+  git runs, a rerun of the rows shown included. The list lays out only the rows
+  near the screen, so a step from the field to a row far off scrolls by the
+  heights it has measured.
 - **Why a search failed can be selected and copied**, git's words on a pattern
   being what one looks up. It is a text field that takes no edit and no Tab.
 - **No replace.** File tabs are read only, and edits across a project are an
@@ -139,21 +118,9 @@ Newest at the bottom.
   forced in past the ignore rules come after, as their grep runs second.
 - **Up and Down walk the rows on screen while a new query's search runs.** They
   are the rows the user sees; Return alone waits, as it opens a file.
-- **A watcher batch matches its paths before the search's ignore check, not
-  after.** The status loop already asks git per worktree on the same match, so a
-  worktree added during either await costs one batch matched to its parent,
-  which the next event or the sixty-second round reads again.
-- **Rows are rebuilt from the results on every state write**, Up and Down
-  included. 5,500 rows took 4.7 ms a step in a debug build, inside a key
-  repeat's 33 ms; a cache would be one more thing to keep in step.
 - **A matching line is a hit and a coloured range in it a match**, from git's
-  output to the row (`TextSearchHit`, `TextSearchHitRow`, `selectedHit`), so a
-  row's `matches` never reads as a match holding matches. The user-facing words
-  stay "match" and "matches".
-- **Deleting a folder git ignores searches once again.** git reads a gone
-  `dist/` as not ignored. Skipping every path gone from disk was tried and
-  missed a deleted `.gitignore`, which adds matches, and a file deleted while a
-  search ran, which the shown list did not hold yet.
+  output to the row, so a row's `matches` never reads as a match holding
+  matches. The user-facing words stay "match" and "matches".
 - **A double-click on the panel's edge puts Search back to its first width**, as
   Review's. Its rows cut their lines, up to 1,000 units each, so fitting them
   would mean measuring 5,000 rows to reach the widest the panel goes anyway.
@@ -168,42 +135,18 @@ Newest at the bottom.
   line.** A file tab cuts each line there, so the match is not on screen, and
   the tab moves only through its find.
 - **Files keep git's byte order.** A second piece of one path, from the grep of
-  forced-in files, joins its row. The Swift app sorted by its string order, so a
-  decomposed name sorted after `f.txt`.
-- **The tests that `files search` and a query typed back keep the list shown
-  wait a second for it to change.** A kept search holds its batches until git
-  ends, so there is no event to wait on; the second starts once fake git has
-  printed its lines.
-- **`NestedRepositoryFolders` walks a path down; `RepositoryLocation` walks it
-  up.** The watcher stops at the first `.git` from the top and keeps each answer
-  for the batch; a file tab wants the innermost for one file. One walk up would
-  stat every folder a build writes inside a clone.
-- **The field's claim runs a turn after it appears even if it has gone.** Cmd+F
-  and a worktree switch are two key presses, so no switch removes the bar inside
-  the turn before its claim.
+  forced-in files, joins its row.
 - **A space or a lone `!` typed in the paths field searches again.** The
   pathspecs are the same, but the next word typed searches anyway. Comparing
   pathspecs instead would mean moving the results' query along with the field's
   wherever the two are compared.
-- **A Cmd+Shift+S request stays if its page shuts before the field appears.**
-  Two key presses are two events, and SwiftUI draws the field between them, so
-  the field takes the request first.
 - **The toggles' `Aa`, `wd` and `.*` are not in the catalogue.** They are
-  glyphs, the same in every language, drawn verbatim from a `String`; their help
-  text is translated.
-- **One name tracked in both NFC and NFD makes two rows in the Rust app**,
-  results keyed by bytes; Swift's string `==` folded them into one. On APFS
-  they are one file anyway.
+  glyphs, the same in every language; their tooltips are translated.
+- **One name tracked in both NFC and NFD makes two rows**, results being keyed
+  by bytes. On APFS they are one file anyway.
 - **A change outside the paths field's paths still searches again.** The rerun
   reads only those paths, so it costs what the search does; dropping changes
   here would mean a second reading of git's pathspec rules, globs and magic.
-- **A folder `.gitmodules` names counts as a submodule, gitlink or not.** The
-  index takes a git run per batch to read; a stale entry left after
-  `git rm --cached` hides that folder's changes until another one searches
-  again.
-- **The unasked focus tests wait 30 main-actor turns, not for an event.** The
-  claim is queued as the field appears, so it runs within the first turns
-  whatever the load; nothing marks a claim that declined.
 - **A match overlapping an earlier copy of its text selects that copy.** A file
   tab's find walks matches that do not overlap, as an editor's does, so `==` in
   `x ===` is found at the first `=`; finding git's would change what Cmd+G steps
