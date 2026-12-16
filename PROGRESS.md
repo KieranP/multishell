@@ -1376,12 +1376,21 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>b2d351bf Signing the app bundle (19b)</summary>
+
+- Bundles are signed with this Mac's own certificate where there is one, else ad hoc, under the hardened runtime and with the entitlements.
+- `MULTISHELL_SIGN_IDENTITY` names another certificate, and `-` signs ad hoc without reading the keychain.
+- The six crates only Linux links have their licence texts.
+
+</details>
+
+<details>
 <summary>98c4cba9 The Review page and comment counts (13c)</summary>
 
 - The Files panel has a Review page listing the worktree's comments by file, with their lines, state and scope.
 - A click on a comment shows its card, outlined, in All changes where that is in front, else in the file's own tab.
 - Tab titles, Files and Changes rows and All changes headers count the comments to send, and the Review glyph has a dot while any wait.
 - A comment's menu has Delete or Dismiss, and the page has Clear sent.
-- View > Review Pane is on, on Cmd+Shift+R on macOS and Ctrl+Alt+R on Linux.
+- View > Review Pane opens it: Cmd+Shift+R on macOS, Ctrl+Alt+R on Linux.
 
 </details>

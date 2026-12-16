@@ -123,6 +123,44 @@ verify_binary() {
     [ -z "$libraries" ] || die "error: $binary needs libraries macOS does not ship:" "$libraries"
 }
 
+# The certificate make-signing-identity.sh makes, or the one asked for. Ad hoc
+# without it, so a fresh clone builds.
+signing_identity() {
+    local identity="${MULTISHELL_SIGN_IDENTITY:-Multishell Dev}"
+    if [ "$identity" != - ] && ! security find-certificate -c "$identity" >/dev/null 2>&1; then
+        echo "note: no '$identity' certificate; signing ad hoc, so macOS will ask" >&2
+        echo "      for each permission again after a rebuild. Create one with" >&2
+        echo "      make signing-identity" >&2
+        identity=-
+    fi
+    printf %s "$identity"
+}
+
+# A debugger attaches to a debug build only with get-task-allow, and
+# notarisation refuses a release that has it; Docs/design/signing.md.
+write_entitlements() {
+    local kept="$1" written="$2" config="$3"
+    cp "$kept" "$written"
+    [ "$config" != release ] || return 0
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.get-task-allow bool true" "$written"
+}
+
+sign() {
+    local identity="$1" path="$2" entitlements="${3:-}" timestamp=none output
+    # A call to Apple's server, which notarisation requires and a local build
+    # would only fail offline for.
+    [[ "$identity" != "Developer ID"* ]] || timestamp=
+    local -a options=(--force --options runtime "--timestamp${timestamp:+=$timestamp}")
+    [ -z "$entitlements" ] || options+=(--entitlements "$entitlements")
+    if output="$(codesign "${options[@]}" --sign "$identity" "$path" 2>&1)"; then return 0; fi
+    # Apple silicon kills what is not signed, so there is nothing to install.
+    [ "$identity" != - ] || die "error: could not sign $path:" "$output"
+    # Said aloud, as a silent fall back is what the certificate is there to avoid.
+    echo "warning: signing $path as '$identity' failed; signing ad hoc" >&2
+    echo "         $output" >&2
+    sign - "$path" "$entitlements"
+}
+
 # Beside the old one first, so a copy that fails leaves what was installed.
 install_bundle() {
     local app="$1" directory="$2" name staged
