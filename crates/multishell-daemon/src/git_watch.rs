@@ -66,6 +66,7 @@ enum Command {
         reply: oneshot::Sender<()>,
     },
     Fetched(PathBuf),
+    LookForGitAgain,
     StandInServices {
         stand_in: Option<Arc<ServiceStandIn>>,
         reply: oneshot::Sender<()>,
@@ -80,13 +81,9 @@ impl GitWatchHandle {
     ) -> GitWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(async move {
-            let git = git_executable().await;
-            let services = git
-                .clone()
-                .map(|git| ServiceWatchHandle::start(git, frames.clone(), services));
-            GitWatch::new(frames, git, services, counters)
-                .run(received)
-                .await;
+            let mut watch = GitWatch::new(frames, None, Some(services), counters);
+            watch.adopt_git(git_executable().await);
+            watch.run(received).await;
         });
         GitWatchHandle(commands)
     }
@@ -129,6 +126,15 @@ impl GitWatchHandle {
         let commands = self.0.clone();
         move || {
             let _watch_ended = commands.send(Command::Fetched(project));
+        }
+    }
+
+    /// What to call once the login shell has answered again, as git may be
+    /// installed since, or somewhere else.
+    pub(crate) fn login_shell_noter(&self) -> impl FnOnce() + Send + 'static {
+        let commands = self.0.clone();
+        move || {
+            let _watch_ended = commands.send(Command::LookForGitAgain);
         }
     }
 }
@@ -244,6 +250,8 @@ struct GitWatch {
     git: Option<PathBuf>,
     /// `None` without git, which is how their tools find a repository.
     services: Option<ServiceWatchHandle>,
+    /// Taken as git is first found, which starts them.
+    services_setup: Option<ServiceWatchSetup>,
     frames: mpsc::Sender<Frame>,
     outbox: Vec<GitStateEvent>,
     /// Answered once the outbox is sent, so an asker has heard what moved.
@@ -268,13 +276,14 @@ impl GitWatch {
     fn new(
         frames: mpsc::Sender<Frame>,
         git: Option<PathBuf>,
-        services: Option<ServiceWatchHandle>,
+        services_setup: Option<ServiceWatchSetup>,
         counters: Arc<DebugCounters>,
     ) -> GitWatch {
         let (finished, finished_reads) = mpsc::unbounded_channel();
         GitWatch {
             git,
-            services,
+            services: None,
+            services_setup,
             frames,
             outbox: Vec::new(),
             askers_to_answer: Vec::new(),
@@ -316,6 +325,7 @@ impl GitWatch {
                             services.fetched(project);
                         }
                     }
+                    Some(Command::LookForGitAgain) => self.adopt_git(git_executable().await),
                     Some(Command::StandInServices { stand_in, reply }) => {
                         if let Some(services) = &self.services {
                             services.stand_in(stand_in, reply);
@@ -339,6 +349,27 @@ impl GitWatch {
             }
             for asker in self.askers_to_answer.drain(..) {
                 let _asker_gone = asker.send(());
+            }
+        }
+    }
+
+    /// Where there was none, each project is listed and read as one back from
+    /// missing. One no longer found leaves the one in use.
+    fn adopt_git(&mut self, found: Option<PathBuf>) {
+        let Some(git) = found.filter(|found| self.git.as_ref() != Some(found)) else {
+            return;
+        };
+        let had_git = self.git.replace(git.clone()).is_some();
+        if let Some(services) = &self.services {
+            services.adopt_git(git);
+        } else if let Some(setup) = self.services_setup.take() {
+            let services = ServiceWatchHandle::start(git, self.frames.clone(), setup);
+            services.order(self.order.clone());
+            self.services = Some(services);
+        }
+        if !had_git {
+            for project in self.projects.keys() {
+                self.find_git_directory(project.clone(), false);
             }
         }
     }

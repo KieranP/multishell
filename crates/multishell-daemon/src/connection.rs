@@ -390,16 +390,14 @@ async fn answer(
         | RequestBody::ReadPageImage { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
-            let note_fetch = match (&later, &own.git_watch) {
+            let once_done: Box<dyn FnOnce() + Send> = match (&later, &own.git_watch) {
                 (RequestBody::Fetch { project }, Some(watch)) => {
-                    Some(watch.fetch_noter(project.clone()))
+                    Box::new(watch.fetch_noter(project.clone()))
                 }
-                _ => None,
-            };
-            let once_done = || {
-                if let Some(note_fetch) = note_fetch {
-                    note_fetch();
+                (RequestBody::AskLoginShellAgain, Some(watch)) => {
+                    Box::new(watch.login_shell_noter())
                 }
+                _ => Box::new(|| {}),
             };
             reply_later(
                 request.id,

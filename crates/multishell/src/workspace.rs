@@ -740,6 +740,9 @@ impl Workspace {
         }
         let file = match choice {
             SwitcherChoice::OpeningFile(file) => file,
+            SwitcherChoice::MenuItem(command) => {
+                return cx.defer(move |cx| menus::perform(command, cx));
+            }
             SwitcherChoice::FolderRefused(words) => {
                 return alert_in_main_window(&words.title, &words.message, cx);
             }
@@ -758,8 +761,8 @@ impl Workspace {
         .detach();
     }
 
-    /// A row chosen by Return, a click or a request. A file and a refused folder are
-    /// left to the caller: a click opens a PDF in its app, a request refuses it.
+    /// A row chosen by Return, a click or a request. A menu item, a file and a refused
+    /// folder are left to the caller: a click opens a PDF in its app, a request refuses it.
     pub(crate) fn choose_switcher_row(
         &mut self,
         target: SwitcherTarget,
@@ -1154,6 +1157,13 @@ impl Workspace {
         if opens_first_tab {
             crate::agent_launch::open_default_tab(&id, None, cx);
         }
+    }
+
+    /// As the window settles once the store changes, for a request that must hear
+    /// now what opening them alerts.
+    pub(crate) fn open_panes_now(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.settle_tab_areas(cx);
+        self.settle_panes(window, cx);
     }
 
     /// A pane for each session of every worktree with an area.

@@ -15,7 +15,10 @@ use uuid::Uuid;
 
 use super::shell_start::OpenedPane;
 use super::tab_descriptions::show_tab;
-use super::{alert_answer, main_window, no_window, not_ready, requested_agent, shown_reply};
+use super::{
+    alert_answer, main_window, no_window, not_ready, reply_unless_alerted, requested_agent,
+    shown_reply, unless_alerted,
+};
 use crate::agent_launch;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
@@ -120,19 +123,22 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> Result<OpenedP
     let command = order.command.clone();
     let task = order.task.clone();
     let axis = order.axis;
-    let split = handle.update(cx, |workspace, _, cx| {
-        workspace.tab_area_of(&tab.worktree_id, cx);
-        match &agent {
-            Some(agent) => {
-                agent_launch::split_agent_pane(target, axis, agent, task.as_deref(), is_in_view, cx)
+    let split = |cx: &mut App| {
+        handle.update(cx, |workspace, _, cx| {
+            workspace.tab_area_of(&tab.worktree_id, cx);
+            match &agent {
+                Some(agent) => {
+                    let task = task.as_deref();
+                    agent_launch::split_agent_pane(target, axis, agent, task, is_in_view, cx)
+                }
+                None => change(cx, |store| {
+                    store.split_pane(target, axis, command, is_in_view)
+                })
+                .flatten(),
             }
-            None => change(cx, |store| {
-                store.split_pane(target, axis, command, is_in_view)
-            })
-            .flatten(),
-        }
-    });
-    match split {
+        })
+    };
+    match unless_alerted(split, cx).map_err(refused)? {
         Ok(Some(pane)) => Ok(OpenedPane {
             pane,
             printed: json!({ "pane": wire_uuid::text(pane.uuid()) }),
@@ -146,10 +152,11 @@ pub(super) fn select_pane(id: Uuid, cx: &mut App) -> ControlReply {
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
-    match handle.update(cx, |workspace, _, cx| workspace.show_pane(id, cx)) {
+    let select = |cx: &mut App| match handle.update(cx, |it, _, cx| it.show_pane(id, cx)) {
         Ok(shown) => shown_reply(shown, ControlRefusal::NoPane { id }),
         Err(_) => no_window(),
-    }
+    };
+    reply_unless_alerted(select, cx)
 }
 
 /// Refused over a working agent unless `force`, as quitting is.
@@ -264,13 +271,14 @@ pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> Co
     if let Some(words) = worktrees::folder_refusal(&to, cx) {
         return refused(alert_answer(words));
     }
-    match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
+    let move_tab = |cx: &mut App| match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
         Some(true) => {
             turned_to_selected_worktree(cx);
             ControlReply::done()
         }
         _ => refused(ControlRefusal::TabNotMoved { id }),
-    }
+    };
+    reply_unless_alerted(move_tab, cx)
 }
 
 fn share_reply(refusal: ShareRefusal, shares: &[f64]) -> ControlReply {

@@ -26,7 +26,8 @@ const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LoginEnvironment {
-    /// The login shell asked, which a tab's command also runs through.
+    /// As `$SHELL` names it, though `/bin/sh` answered for one since removed or
+    /// one that takes no `-l -i -c`.
     pub(crate) shell: PathBuf,
     pub(crate) variables: HashMap<String, String>,
     /// Why the daemon's own environment stands in: the shell could not run,
@@ -95,7 +96,7 @@ impl LoginEnvironment {
             environment: &environment,
             removed: &[],
         };
-        let fallback = |reason: String| LoginEnvironment::fallback(&program, reason);
+        let fallback = |reason: String| LoginEnvironment::fallback(shell, reason);
         let output = match run_bounded(&launch, bound, None).await {
             Ok(BoundedEnd::Exited(output)) => output,
             Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) => {
@@ -111,7 +112,7 @@ impl LoginEnvironment {
             return fallback("the shell printed no PATH".to_owned());
         }
         LoginEnvironment {
-            shell: program,
+            shell: shell.to_owned(),
             variables,
             fallback_reason: None,
         }
@@ -182,6 +183,7 @@ mod tests {
     use std::time::Instant;
 
     use multishell_test_support::rerun::is_rerun_holding;
+    use multishell_test_support::scratch::{scratch_dir, write_script};
     use multishell_test_support::shells::{ScratchShell, is_installed, long_history};
 
     use super::*;
@@ -288,6 +290,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shell_since_removed_is_still_named_while_sh_answers_with_a_path() {
+        let removed = Path::new("/missing/zsh");
+        let home = scratch_dir("shell gone");
+
+        let environment = LoginEnvironment::capture(removed, home.path(), &[], PATIENCE).await;
+
+        assert_eq!(environment.fallback_reason, None);
+        assert!(environment.path().is_some());
+        let shells = crate::shell_detection::host_shells(&environment, "");
+        assert_eq!(shells.login_shell, removed);
+        assert!(!shells.is_login_shell_installed);
+        let agents = crate::agent_detection::host_agents(&environment);
+        assert_eq!(agents.shell, Path::new("/bin/sh"));
+    }
+
+    #[tokio::test]
     async fn the_daemons_own_environment_stands_in_without_what_its_launching_shell_kept() {
         let kept = [("__MISE_DIFF", "launching"), ("MISE_DATA_DIR", "chosen")];
         let test = "login_environment::tests::the_daemons_own_environment_stands_in_without_what_its_launching_shell_kept";
@@ -295,9 +313,9 @@ mod tests {
             return;
         }
 
-        let environment =
-            LoginEnvironment::capture(Path::new("/missing/zsh"), Path::new("/"), &[], PATIENCE)
-                .await;
+        let folder = scratch_dir("shell that fails");
+        let failing = write_script("exit 1", &folder.path().join("zsh")).unwrap();
+        let environment = LoginEnvironment::capture(&failing, Path::new("/"), &[], PATIENCE).await;
 
         assert!(environment.fallback_reason.is_some());
         assert_eq!(environment.variables.get("__MISE_DIFF"), None);

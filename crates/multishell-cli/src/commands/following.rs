@@ -1,7 +1,7 @@
 //! What the app keeps adding to, printed a record a line as it lands, until as many as asked, the
 //! app goes or no one reads on.
 
-use std::io::{self, Write};
+use std::io;
 use std::time::{Duration, SystemTime};
 
 use multishell_daemon::control::ControlRequest;
@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::Environment;
 use crate::control::output;
+use crate::standard_output::{end_unread, print_text};
 use crate::usage_error::{Failure, Outcome};
 
 /// A sample lands once a second, so a look sooner finds nothing more.
@@ -64,7 +65,7 @@ pub(super) fn follow(following: Following<'_>, environment: &Environment) -> Out
     while left > 0 {
         std::thread::sleep(LOOK_INTERVAL);
         if is_output_unread() {
-            return Ok(0);
+            end_unread();
         }
         // By the wall clock, as the other stands still while the machine sleeps.
         let since_last_look = looked_at.elapsed().unwrap_or_default();
@@ -72,26 +73,15 @@ pub(super) fn follow(following: Following<'_>, environment: &Environment) -> Out
         let looked = records(&look_back(since_last_look), environment)?;
         let fresh = looked.iter().filter(|record| record.sequence >= next);
         let fresh: Vec<_> = fresh.take(left).collect();
-        if !print_lines(fresh.iter().map(|record| line_of(&record.value)))? {
-            return Ok(0);
-        }
+        print_lines(fresh.iter().map(|record| line_of(&record.value)))?;
         left -= fresh.len();
         next = next.max(number_after(&looked));
     }
     Ok(0)
 }
 
-/// `false` once no one reads on, which `println!` panics at.
-pub(super) fn print_lines(mut lines: impl Iterator<Item = String>) -> Result<bool, Failure> {
-    let mut stdout = io::stdout().lock();
-    let written = lines
-        .try_for_each(|line| writeln!(stdout, "{line}"))
-        .and_then(|()| stdout.flush());
-    match written {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(false),
-        Err(error) => Err(Failure::Said(format!("writing the output: {error}"))),
-    }
+pub(super) fn print_lines(lines: impl Iterator<Item = String>) -> Result<(), Failure> {
+    print_text(&lines.map(|line| line + "\n").collect::<String>())
 }
 
 /// Whether the reader of our output has gone, so a follower with nothing to print

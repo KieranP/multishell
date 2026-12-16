@@ -182,9 +182,10 @@ Version 10 added these, each run off the read loop.
 - **`FindEditors`** (version 12) answers the catalogue editors whose command is
   on the login shell's PATH. The app adds the applications Launch Services knows
   by bundle id, a lookup the daemon, with no AppKit, cannot make.
-- **`AskLoginShellAgain`** runs the host's login shell afresh and answers once
-  it has, so the finds sent after it look on the PATH it gives. The app sends it
-  on a Refresh. A daemon under test answers without starting the shell.
+- **`AskLoginShellAgain`** runs the host's login shell afresh and answers once it
+  has, so the finds sent after it look on the PATH it gives, and the asking
+  connection's watch looks for git again. The app sends it on a Refresh. A daemon
+  under test answers without starting the shell.
 - **`RunEditor`** (version 14, its place 16) runs an editor's own command on a
   worktree or a file, at a line and column where one is given, through the
   project's shell, and answers as it ends, which may be as the editor closes.

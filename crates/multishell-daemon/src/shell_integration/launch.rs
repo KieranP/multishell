@@ -8,6 +8,7 @@ use multishell_core::integrations::shells::any_shell_quoted;
 
 use super::IntegrationFiles;
 use super::scripts::{USER_ZDOTDIR_VARIABLE, leading_path_statement};
+use crate::executable::is_runnable_file;
 
 const LOGIN_FLAG: &str = "-l";
 /// Runs a tab's command where the login shell would refuse `-l -i -c`.
@@ -106,8 +107,12 @@ fn leading_path_line(shell: &Path, flags: &[&str]) -> String {
 }
 
 /// The program and flags a command line runs through so it finds the user's
-/// PATH: the login shell where it takes `-l -i -c`, else what it can.
+/// PATH: the login shell where it takes `-l -i -c`, else what it can. A shell
+/// since removed, as `$SHELL` can still name, would start nothing.
 pub(crate) fn command_line_invocation(shell: &Path) -> (PathBuf, &'static [&'static str]) {
+    if !is_runnable_file(shell) {
+        return (PathBuf::from(FALLBACK_SHELL), &["-c"]);
+    }
     match executable_name(shell) {
         "csh" | "tcsh" => (shell.to_owned(), &["-i", "-c"]),
         "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "mksh" => {
@@ -235,19 +240,21 @@ mod tests {
     #[test]
     fn a_tab_command_runs_through_the_shell_then_hands_over_to_it_with_its_integration() {
         let files = files();
-        let zsh = shell_start(Path::new("/bin/zsh"), Some(&files), None);
+        let shells = scratch_dir("tab-shells");
+        let zsh = write_script("exit 0", &shells.path().join("zsh")).unwrap();
         let words = ["npm".to_owned(), "run dev".to_owned()];
 
-        let start = command_then_shell(&words, Path::new("/bin/zsh"), &zsh);
+        let start = command_then_shell(&words, &zsh, &shell_start(&zsh, Some(&files), None));
 
-        assert_eq!(start.program, Path::new("/bin/zsh"));
+        assert_eq!(start.program, zsh);
         assert_eq!(start.arguments[..3], ["-l", "-i", "-c"]);
         let zdotdir = any_shell_quoted(&format!("ZDOTDIR={}", files.zsh_directory().display()));
         assert_eq!(
             start.arguments[3],
             format!(
-                "{}\nnpm 'run dev'\nexec env {zdotdir} /bin/zsh -l",
-                leading_path_statement("zsh")
+                "{}\nnpm 'run dev'\nexec env {zdotdir} {} -l",
+                leading_path_statement("zsh"),
+                any_shell_quoted(&zsh.display().to_string())
             )
         );
         assert!(start.environment.is_empty());
@@ -256,16 +263,39 @@ mod tests {
     #[test]
     fn a_shell_that_refuses_the_login_flag_or_is_unknown_runs_the_command_as_it_can() {
         let words = ["true".to_owned()];
-        let tcsh = shell_start(Path::new("/bin/tcsh"), None, None);
-        let nu = shell_start(Path::new("/opt/nu"), None, None);
+        let shells = scratch_dir("tab-shells");
+        let [tcsh, nu] =
+            ["tcsh", "nu"].map(|name| write_script("exit 0", &shells.path().join(name)).unwrap());
 
-        let through_tcsh = command_then_shell(&words, Path::new("/bin/tcsh"), &tcsh);
-        let through_nu = command_then_shell(&words, Path::new("/opt/nu"), &nu);
+        let through_tcsh = command_then_shell(&words, &tcsh, &shell_start(&tcsh, None, None));
+        let through_nu = command_then_shell(&words, &nu, &shell_start(&nu, None, None));
 
+        assert_eq!(through_tcsh.program, tcsh);
         assert_eq!(through_tcsh.arguments[..2], ["-i", "-c"]);
-        assert_eq!(through_tcsh.arguments[2], "true\nexec /bin/tcsh -l");
+        let tcsh = any_shell_quoted(&tcsh.display().to_string());
+        assert_eq!(through_tcsh.arguments[2], format!("true\nexec {tcsh} -l"));
         assert_eq!(through_nu.program, Path::new(FALLBACK_SHELL));
         assert_eq!(through_nu.arguments[..1], ["-c"]);
+    }
+
+    #[test]
+    fn a_shell_since_removed_or_a_folder_of_its_name_runs_a_command_line_through_sh() {
+        let scratch = scratch_dir("shell gone");
+        let folder = scratch.path().join("zsh");
+        std::fs::create_dir(&folder).unwrap();
+
+        for gone in [
+            folder.as_path(),
+            Path::new("/missing/zsh"),
+            Path::new("/missing/tcsh"),
+        ] {
+            assert_eq!(
+                command_line_invocation(gone),
+                (PathBuf::from(FALLBACK_SHELL), &["-c"][..]),
+                "{}",
+                gone.display()
+            );
+        }
     }
 
     #[test]

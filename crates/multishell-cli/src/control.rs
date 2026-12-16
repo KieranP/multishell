@@ -12,6 +12,7 @@ use multishell_daemon::helper_socket::{MAX_LINE_LEN, SocketError, request};
 use uuid::Uuid;
 
 use crate::Environment;
+use crate::standard_output::print_line;
 use crate::usage_error::Failure;
 pub(crate) use refusal_wording::wording;
 
@@ -187,7 +188,7 @@ pub(crate) fn ask_once_read(
 
 fn print_answer(text: Option<String>) -> Result<i32, Failure> {
     if let Some(text) = text {
-        println!("{text}");
+        print_line(&text)?;
     }
     Ok(0)
 }

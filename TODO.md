@@ -102,8 +102,6 @@ To run once:
   serve; two apps of one build on one host share its daemon.
 - Keys typed while a host is away go nowhere, as remote-hosts.md binds.
 - A minimized window reads as covered on Linux; GNOME takes Ctrl+Alt+arrows.
-- Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
-  base's tip" is refused by the daemon, not before the run.
 - Git config and ignore files draw as plain text, as no grammar crate for them
   takes our tree-sitter.
 - File tabs read UTF-8, else Windows-1252, where Swift also guessed Shift-JIS
@@ -953,7 +951,10 @@ capture.sh does.
   - [x] Worktrees added from another machine on a share, a tag named like the
         base, an abort past a failing conflict read, the list after a branch
         moved, and merge verdicts gone stale.
-  - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
+  - [x] `ui switcher` on a command row, and it, `ui menu`, `actions run` or a
+        request that selects a worktree or opens or moves a tab or pane finding
+        an agent not installed, answered with the alert's words.
+  - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
   - [ ] Found by reading the docs against the code: a server a hook leaves in the
         background gets SIGPIPE, a hook ending as its timeout fires reads as

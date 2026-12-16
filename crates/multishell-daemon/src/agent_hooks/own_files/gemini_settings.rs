@@ -12,7 +12,6 @@ use crate::agent_hooks::integration::home_directory;
 
 /// The completion behaviours Gemini reads as a turn a shell's end starts.
 const WAKING_COMPLETION_BEHAVIORS: [&str; 2] = ["inject", "notify"];
-const DEFAULT_SYSTEM_SETTINGS: &str = "/Library/Application Support/GeminiCli/settings.json";
 
 type Settings = Map<String, Value>;
 
@@ -44,6 +43,14 @@ fn variable<'a>(environment: &'a HashMap<String, String>, name: &str) -> Option<
         .filter(|it| !it.is_empty())
 }
 
+/// As Gemini's docs/reference/configuration.md names them.
+fn default_system_settings(system: &str) -> &'static str {
+    match system {
+        "macos" => "/Library/Application Support/GeminiCli/settings.json",
+        _ => "/etc/gemini-cli/settings.json",
+    }
+}
+
 /// System defaults, user, project, system; the project's only where Gemini
 /// trusts it.
 fn layers_in_merge_order(
@@ -51,7 +58,8 @@ fn layers_in_merge_order(
     directory: Option<&str>,
 ) -> Vec<Settings> {
     let system_file = PathBuf::from(
-        variable(environment, "GEMINI_CLI_SYSTEM_SETTINGS_PATH").unwrap_or(DEFAULT_SYSTEM_SETTINGS),
+        variable(environment, "GEMINI_CLI_SYSTEM_SETTINGS_PATH")
+            .unwrap_or(default_system_settings(std::env::consts::OS)),
     );
     let defaults_file = variable(environment, "GEMINI_CLI_SYSTEM_DEFAULTS_PATH").map_or_else(
         || system_file.with_file_name("system-defaults.json"),
@@ -267,6 +275,18 @@ mod tests {
             r#"{"experimental":{"modelSteering":true},"experimental":{"modelSteering":false},"tools":{"shell":{"backgroundCompletionBehavior":"inject"}}}"#,
         );
         assert!(!files.wakes());
+    }
+
+    #[test]
+    fn the_system_settings_are_where_gemini_documents_them_on_each_system() {
+        assert_eq!(
+            default_system_settings("macos"),
+            "/Library/Application Support/GeminiCli/settings.json"
+        );
+        assert_eq!(
+            default_system_settings("linux"),
+            "/etc/gemini-cli/settings.json"
+        );
     }
 
     #[test]

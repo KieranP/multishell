@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use multishell_test_support::rerun::is_rerun_holding;
+use multishell_test_support::scratch::scratch_dir;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
@@ -7,11 +9,13 @@ use crate::git::test_repository::{git_in, repository, try_git};
 use crate::git::{
     MergeEvidence, StatusCounting, UpdateMethod, git_on_path, record_directory_from_git_file,
 };
+use crate::services::environment_finding_no_tool;
 use crate::worktrees::{UpdateAbort, UpdateAbortOutcome};
 use crate::{Client, DaemonSetup, connect_in_process};
 
 /// Long enough for FSEvents' latency, the settle and git on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(15);
+const LATE_GIT: &str = "MULTISHELL_TEST_LATE_GIT";
 
 struct Watching {
     client: Client,
@@ -761,6 +765,58 @@ async fn with_no_git_on_the_path_a_due_scan_does_not_wake_the_watch_again_at_onc
         "wakes again at once: {wake:?} vs {:?}",
         Instant::now()
     );
+}
+
+#[tokio::test]
+async fn git_installed_after_the_watch_began_is_found_as_the_login_shell_is_asked_again() {
+    let test = "git_watch::tests::git_installed_after_the_watch_began_is_found_as_the_login_shell_is_asked_again";
+    let bin = scratch_dir("late-git");
+    let git = git_on_path().unwrap_or_default();
+    let held = [
+        ("PATH", bin.path().to_str().unwrap()),
+        (LATE_GIT, git.to_str().unwrap()),
+    ];
+    if !is_rerun_holding(&held, test) {
+        return;
+    }
+    let git = std::env::var_os(LATE_GIT).unwrap();
+    let link = PathBuf::from(std::env::var_os("PATH").unwrap()).join("git");
+    std::os::unix::fs::symlink(&git, &link).unwrap();
+    let (_scratch, top) = repository();
+    std::fs::remove_file(&link).unwrap();
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch
+        .until(|event| matches!(event, GitStateEvent::ProjectPresence { .. }).then_some(()))
+        .await;
+
+    std::os::unix::fs::symlink(&git, &link).unwrap();
+    watch.client.ask_login_shell_again().await.unwrap();
+
+    let listed_again = watch
+        .until(|event| match event {
+            GitStateEvent::WorktreesChanged { project } => Some(project),
+            _ => None,
+        })
+        .await;
+    assert_eq!(listed_again, top);
+    watch.status_where(&top, |_| true).await;
+}
+
+#[tokio::test]
+async fn the_services_start_once_git_is_found_and_a_git_gone_since_stays_in_use() {
+    let (frames, _received) = mpsc::channel(16);
+    let setup = ServiceWatchSetup {
+        environment: Some(Arc::new(environment_finding_no_tool())),
+        ..ServiceWatchSetup::default()
+    };
+    let mut watch = GitWatch::new(frames, None, Some(setup), Arc::default());
+    assert!(watch.services.is_none());
+
+    watch.adopt_git(git_on_path());
+    watch.adopt_git(None);
+
+    assert!(watch.services.is_some());
+    assert_eq!(watch.git, git_on_path());
 }
 
 async fn finished_within(watch: &mut GitWatch, wait: Duration) -> Option<Finished> {

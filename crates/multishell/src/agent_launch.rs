@@ -8,7 +8,7 @@ mod host_agents;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use gpui::{App, Global, Window};
+use gpui::{App, Global};
 use multishell_core::model::tabs::{GroupId, TerminalTab};
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::id::SessionId;
@@ -18,10 +18,9 @@ use multishell_daemon::{HostAgents, SessionSummary};
 
 use crate::agents::agent_at_prompt;
 use crate::alert_words::no_agent_chosen;
-use crate::alerts::show_alert;
 use crate::window_requests::MainWindow;
 use crate::words::t;
-use crate::workspace::alert;
+use crate::workspace::{alert, alert_in_main_window};
 use crate::workspace_state::{change, saved_workspace};
 use command::{StartFacts, agent_start};
 pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
@@ -254,13 +253,21 @@ pub(crate) fn pane_start(session: SessionId, host: Option<&str>, cx: &mut App) -
     }
 }
 
-pub(crate) fn alert_missing_agent(name: &str, window: &mut Window, cx: &mut App) {
-    drop(show_alert(
+pub(crate) fn alert_missing_agent(name: &str, cx: &mut App) {
+    alert_in_main_window(
         &t!("error-not-installed-title", agent = name),
         &t!("error-agent-not-installed-message", agent = name),
-        window,
         cx,
-    ));
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn hear_that_no_agent_is_installed(cx: &mut App) {
+    let agents = HostAgents {
+        shell: "/bin/zsh".into(),
+        ..HostAgents::default()
+    };
+    hear_agents_for_test(None, agents, cx);
 }
 
 /// Whether an agent in any of the sessions reported it is still working.

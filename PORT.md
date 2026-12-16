@@ -40,11 +40,10 @@ done. What is open:
 - **12. File tabs**: rendered Markdown and SVG tabs (12h), in a web view on
   macOS and the default browser on Linux. The page's HTML and the switch are in;
   nothing draws the page yet.
-- **18. Debug tools**: Debug Info and the sidebar's quick stats are in;
-  `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
-- **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
-  whole Swift app four times, and its findings are being fixed.
+- **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
+  four times, and its findings are being fixed. Heavy terminal output and an
+  idle shell still cost more than Swift's (22f).
 
 Step 14, which the owner asked for first, is done, so the worktrees below that
 were paused for it take up their next items.
@@ -55,14 +54,14 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
+| `step-3`         | paused: 3n's fonts, written and not yet built; next, 3m      |
 | `rendered-pages` | 12h: pages in the default browser on Linux, in progress      |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | 12h: the Mac's web view; next, 22e's wording and dialogs     |
-| `files-parity`   | merged, nothing uncommitted                                  |
+| `files-parity`   | 22f: why heavy terminal output is slow, in progress          |
 | `step-2`         | nothing uncommitted, free                                    |
-| `step-16`        | 22e's helper texts and refusals, in progress                 |
+| `step-16`        | 22e: `worktrees create` and the hooks' faults, in progress   |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 
 ## What binds and what does not

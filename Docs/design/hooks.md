@@ -17,6 +17,8 @@
   leave the shell anywhere. Cost: only exported variables reach it; an rc file's
   functions and aliases, `nvm use` among them, do not. A shell that would refuse
   the flags, nu or xonsh, is passed over for `/bin/sh` alone, with no rc files.
+  So is a `$SHELL` since removed, which would run no hook, find no PATH and end
+  every tab's command; Settings still names the one `$SHELL` does.
 - **No history file.** An interactive shell takes an inherited `HISTFILE` for
   its own: bash truncated a zsh user's history to its rc file's size, and ksh
   rewrote it in its format, a few bytes long. So hooks and the login capture run

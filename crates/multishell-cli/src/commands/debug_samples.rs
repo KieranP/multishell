@@ -36,10 +36,8 @@ pub(super) fn run_samples(arguments: &[String], environment: &Environment) -> Ou
                 last: last.unwrap_or(1),
             };
             let backlog = records(&newest, environment)?;
-            if last.is_some()
-                && !print_lines(backlog.iter().map(|record| record.value.to_string()))?
-            {
-                return Ok(0);
+            if last.is_some() {
+                print_lines(backlog.iter().map(|record| record.value.to_string()))?;
             }
             let following = Following {
                 next: number_after(&backlog),

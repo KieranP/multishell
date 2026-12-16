@@ -163,7 +163,7 @@ impl OpenPanes {
                 ..
             } = started;
             if let Some(name) = missing_agent {
-                agent_launch::alert_missing_agent(&name, window, cx);
+                agent_launch::alert_missing_agent(&name, cx);
             }
             let run_first = if let Some(action) = project_actions::take_pending_start(id, cx) {
                 home.environment.extend(action.environment);

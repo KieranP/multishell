@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::agent_launch::{self, FirstTab};
 use crate::alert_words::AlertWords;
+use crate::alerts::outcome_or_newest_alert;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
@@ -39,7 +40,7 @@ use crate::services;
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
-use crate::workspace::{Shown, Workspace, worktree_in_view};
+use crate::workspace::{Shown, Workspace, workspace_window, worktree_in_view};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
     self, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
@@ -548,16 +549,18 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> Result<OpenedPane, ControlReply
     };
     let command = order.command.clone();
     let task = order.task.clone();
-    let opened = handle.update(cx, |workspace, _, cx| {
-        workspace.tab_area_of(&worktree, cx)?;
-        match &agent {
-            Some(agent) => {
-                agent_launch::open_agent_tab(&worktree, None, agent, task.as_deref(), cx)
+    let open = |cx: &mut App| {
+        handle.update(cx, |workspace, _, cx| {
+            workspace.tab_area_of(&worktree, cx)?;
+            match &agent {
+                Some(agent) => {
+                    agent_launch::open_agent_tab(&worktree, None, agent, task.as_deref(), cx)
+                }
+                None => change(cx, |store| store.open_tab(&worktree, None, command)).flatten(),
             }
-            None => change(cx, |store| store.open_tab(&worktree, None, command)).flatten(),
-        }
-    });
-    match opened {
+        })
+    };
+    match unless_alerted(open, cx).map_err(ControlReply::refused)? {
         Ok(Some(tab)) => Ok(OpenedPane {
             pane: tab.focused_session_id,
             printed: json!({
@@ -591,15 +594,32 @@ fn alert_answer(AlertWords { title, message }: AlertWords) -> ControlRefusal {
     ControlRefusal::Alert { title, message }
 }
 
+/// An alert `act` raises at once answers its request instead. The panes it opens
+/// are made now, not as the window settles: an agent not installed is found then.
+fn unless_alerted<T>(act: impl FnOnce(&mut App) -> T, cx: &mut App) -> Result<T, ControlRefusal> {
+    let act_and_open_panes = |cx: &mut App| {
+        let outcome = act(cx);
+        if let Some(window) = workspace_window(cx) {
+            let _closed = window.update(cx, Workspace::open_panes_now);
+        }
+        outcome
+    };
+    outcome_or_newest_alert(act_and_open_panes, cx).map_err(alert_answer)
+}
+
+fn reply_unless_alerted(act: impl FnOnce(&mut App) -> ControlReply, cx: &mut App) -> ControlReply {
+    unless_alerted(act, cx).unwrap_or_else(ControlReply::refused)
+}
+
 fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
-    let shown = handle.update(cx, |workspace, _, cx| workspace.show_tab(id, cx));
-    match shown {
+    let select = |cx: &mut App| match handle.update(cx, |it, _, cx| it.show_tab(id, cx)) {
         Ok(shown) => shown_reply(shown, ControlRefusal::NoTab { id }),
         Err(_) => no_window(),
-    }
+    };
+    reply_unless_alerted(select, cx)
 }
 
 fn list_projects(cx: &App) -> ControlReply {
@@ -994,15 +1014,17 @@ fn auto_rename_worktree(id: &str, cx: &mut App) -> ControlReply {
 }
 
 fn select_worktree(id: &str, cx: &mut App) -> ControlReply {
-    match ready_worktree(id, cx) {
-        Ok(worktree) => {
-            worktrees::show_creation(None, cx);
-            change(cx, |store| store.select_worktree(Some(&worktree)));
-            turned_to_selected_worktree(cx);
-            ControlReply::done()
-        }
-        Err(refusal) => ControlReply::refused(refusal),
-    }
+    let worktree = match ready_worktree(id, cx) {
+        Ok(worktree) => worktree,
+        Err(refusal) => return ControlReply::refused(refusal),
+    };
+    let select = |cx: &mut App| {
+        worktrees::show_creation(None, cx);
+        change(cx, |store| store.select_worktree(Some(&worktree)));
+        turned_to_selected_worktree(cx);
+        ControlReply::done()
+    };
+    reply_unless_alerted(select, cx)
 }
 
 fn set_worktree_hidden(id: &str, is_hidden: bool, cx: &mut App) -> ControlReply {
@@ -1107,6 +1129,124 @@ mod tests {
             assert_eq!(told, json!(is_on));
             assert_eq!(ticked, is_on);
         }
+    }
+
+    #[test]
+    fn a_selected_worktree_whose_first_tab_lacks_its_agent_is_refused_with_the_alerts_words_once() {
+        let (_folder, mut store) = crate::workspace::tests::store_with_one_project();
+        store.set_opens_terminal_on_select(true);
+        store.set_auto_starts_agent(true);
+        store.set_preferred_agent(Some("claude"));
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+        cx.run_until_parked();
+        cx.update(agent_launch::hear_that_no_agent_is_installed);
+        let id = control_id::worktree("/repos/demo");
+
+        let first = cx.update(|cx| select_worktree(&id, cx));
+        cx.run_until_parked();
+        let second = cx.update(|cx| select_worktree(&id, cx));
+        cx.run_until_parked();
+
+        assert!(
+            matches!(&first.refusal, Some(ControlRefusal::Alert { title, .. })
+                if title == "Claude Code is not installed"),
+            "{first:?}"
+        );
+        assert_eq!(second, ControlReply::done());
+        assert!(!cx.has_pending_prompt());
+        let opened = cx.update(|cx| saved_workspace(cx).unwrap().sessions.len());
+        assert_eq!(opened, 1);
+    }
+
+    #[test]
+    fn a_request_first_opening_a_worktree_whose_saved_agent_is_missing_is_refused_with_the_alert() {
+        use multishell_core::model::settings::ProjectAction;
+        use multishell_core::shared::layout::SplitAxis;
+        use multishell_daemon::control::SplitPaneOrder;
+
+        struct SavedTabs {
+            here: Uuid,
+            there: Uuid,
+            pane_there: Uuid,
+        }
+        type Ask = fn(&SavedTabs, &mut App) -> Option<ControlRefusal>;
+        const FEATURE: &str = "/repos/feature";
+        let asks: [(&str, Ask); 6] = [
+            ("tabs select", |tabs, cx| select_tab(tabs.there, cx).refusal),
+            ("panes select", |tabs, cx| {
+                pane_requests::select_pane(tabs.pane_there, cx).refusal
+            }),
+            ("tabs open", |_, cx| {
+                let order = NewTabOrder {
+                    worktree_id: control_id::worktree(FEATURE),
+                    agent_id: None,
+                    task: None,
+                    command: None,
+                };
+                new_tab(&order, cx).err()?.refusal
+            }),
+            ("panes split", |tabs, cx| {
+                let order = SplitPaneOrder {
+                    axis: SplitAxis::Horizontal,
+                    tab_id: Some(tabs.there),
+                    pane_id: None,
+                    agent_id: None,
+                    task: None,
+                    command: None,
+                };
+                pane_requests::split_pane(&order, cx).err()?.refusal
+            }),
+            ("tabs move", |tabs, cx| {
+                pane_requests::move_tab_to_worktree(tabs.here, &control_id::worktree(FEATURE), cx)
+                    .refusal
+            }),
+            ("actions run", |_, cx| {
+                let consent = RunConsent {
+                    restart: false,
+                    over_working_agent: false,
+                };
+                action_requests::run_action(&control_id::worktree(FEATURE), "Serve", consent, cx)
+                    .refusal
+            }),
+        ];
+
+        let mut answered_otherwise = Vec::new();
+        for (command, ask) in asks {
+            let (_folder, mut store) = crate::workspace::tests::store_with_one_project();
+            let repository = Path::new("/repos/demo");
+            let project = store.workspace().project(repository).unwrap();
+            let mut settings = project.settings.clone();
+            settings.actions = vec![ProjectAction::new("Serve", "npm run dev")];
+            store.set_project_settings(repository, settings);
+            let here = store.open_tab(repository, None, None).unwrap().id.uuid();
+            let there = store
+                .open_tab(Path::new(FEATURE), None, None)
+                .unwrap()
+                .clone();
+            store.set_session_agent(there.focused_session_id, "claude", "Claude Code");
+            store.select_worktree(Some(repository));
+            let tabs = SavedTabs {
+                here,
+                there: there.id.uuid(),
+                pane_there: there.focused_session_id.uuid(),
+            };
+            let (cx, window) = crate::workspace::tests::window_over(store);
+            cx.run_until_parked();
+
+            let refusal = cx.update(|cx| {
+                cx.set_global(MainWindow(window));
+                agent_launch::hear_that_no_agent_is_installed(cx);
+                ask(&tabs, cx)
+            });
+            cx.run_until_parked();
+
+            let is_the_alert = matches!(&refusal, Some(ControlRefusal::Alert { title, .. })
+                if title == "Claude Code is not installed");
+            if !is_the_alert || cx.has_pending_prompt() {
+                answered_otherwise.push((command, refusal, cx.has_pending_prompt()));
+            }
+        }
+        assert!(answered_otherwise.is_empty(), "{answered_otherwise:?}");
     }
 
     #[test]

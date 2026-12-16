@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use multishell_daemon::control::{ControlRefusal, ControlReply, ControlRequest};
 use multishell_test_support::wait::poll_until;
-use support::{Listener, PATIENCE, Running, run, start_printing_to};
+use support::{Listener, PATIENCE, Running, run, start_printing_to, start_with_outputs};
 
 const CONTROL_SOCKET: &str = "MULTISHELL_CONTROL_SOCKET";
+const SIGPIPE: i32 = 13;
 
 fn numbered(sequences: std::ops::Range<usize>) -> ControlReply {
     let samples: Vec<String> = sequences
@@ -112,7 +113,24 @@ fn a_reader_that_goes_ends_the_following_with_nothing_new_to_print() {
     app.wait_for_lines(2);
     drop(running.child.stdout.take());
 
-    assert_eq!(ended(&mut running).code(), Some(0));
+    assert_eq!(ended(&mut running).signal(), Some(SIGPIPE));
+}
+
+#[test]
+fn a_reader_gone_before_the_last_samples_asked_for_are_printed_ends_the_following() {
+    let app = Listener::new(Some(numbered(0..2)));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+
+    let mut running = start_with_outputs(
+        writer.into(),
+        Stdio::null(),
+        &["debug", "samples", "--follow", "--last", "2"],
+        &[(CONTROL_SOCKET, &app.path_text())],
+    );
+
+    assert_eq!(ended(&mut running).signal(), Some(SIGPIPE));
+    assert_eq!(app.lines().len(), 1);
 }
 
 #[test]

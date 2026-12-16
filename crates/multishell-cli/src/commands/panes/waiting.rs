@@ -14,6 +14,7 @@ use crate::Environment;
 use crate::command_options::CommandOptions;
 use crate::control::output_unless_cut_short;
 use crate::reports::state_list;
+use crate::standard_output::print_line;
 use crate::usage_error::{Failure, Outcome, UsageError};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,7 +59,7 @@ pub(super) fn wait_for_pane(
             )));
         }
         if let Some(found) = look(id, &mut goal, remaining, environment)? {
-            println!("{found}");
+            print_line(&found)?;
             return Ok(0);
         }
         std::thread::sleep(LOOK_INTERVAL.min(remaining));

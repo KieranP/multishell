@@ -34,6 +34,9 @@ of what is out and the workers launched under others. Newest at the bottom.
   steering is on and a finished shell injects or notifies, read from its
   settings at each Done in Gemini's order, system defaults first and a project's
   own only in a folder Gemini trusts, by its own rule.
+- **Gemini's system settings are in `/etc/gemini-cli` on Linux** and in
+  `/Library/Application Support/GeminiCli` on macOS, as its configuration
+  reference says.
 - **Codex does not**: a child's answer is recorded with `trigger_turn: false`,
   so its last worker out pays.
 - **Under an empty `HOME` Gemini's settings are read from Node's temporary

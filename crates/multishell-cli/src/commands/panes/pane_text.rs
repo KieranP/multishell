@@ -9,6 +9,7 @@ use crate::Environment;
 use crate::command_options::CommandOptions;
 use crate::control::output;
 use crate::json_output::print_json;
+use crate::standard_output::print_line;
 use crate::usage_error::Outcome;
 
 pub(super) fn read_pane(id: Uuid, option_words: &[String], environment: &Environment) -> Outcome {
@@ -23,7 +24,7 @@ pub(super) fn read_pane(id: Uuid, option_words: &[String], environment: &Environ
     let first = last_lines.map_or(0, |count| lines.len().saturating_sub(count));
     let text = lines[first..].join("\n");
     if options.has("plain") {
-        println!("{text}");
+        print_line(&text)?;
     } else {
         print_json(&json!({ "pane": wire_uuid::text(id), "text": text }))?;
     }

@@ -98,6 +98,7 @@ pub(crate) struct ScannedBranches {
 
 enum Command {
     Order(GitWatchOrder),
+    AdoptGit(PathBuf),
     /// `None` where git could not read the refs.
     Scanned {
         project: PathBuf,
@@ -151,6 +152,11 @@ impl ServiceWatchHandle {
 
     pub(crate) fn order(&self, order: GitWatchOrder) {
         let _watch_ended = self.0.send(Command::Order(order));
+    }
+
+    /// For the reads begun after it.
+    pub(crate) fn adopt_git(&self, git: PathBuf) {
+        let _watch_ended = self.0.send(Command::AdoptGit(git));
     }
 
     pub(crate) fn scanned(&self, project: PathBuf, branches: Option<ScannedBranches>) {
@@ -331,6 +337,7 @@ impl ServiceWatch {
                 command = commands.recv() => match command {
                     None => break,
                     Some(Command::Order(order)) => self.apply_order(order),
+                    Some(Command::AdoptGit(git)) => self.git = git,
                     Some(Command::Scanned { project, branches }) => {
                         self.take_scan(&project, branches);
                     }

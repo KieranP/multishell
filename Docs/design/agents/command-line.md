@@ -75,6 +75,9 @@ The command line's requests on the reports' socket. Newest at the bottom.
   `debug log` with `--follow`, as often as a sample lands, each a main-thread
   turn. A follower whose reader goes ends within the second, though it has
   nothing to print.
+- **The helper ends by SIGPIPE, saying nothing, once nobody reads its output**,
+  as `multishell help | head -1` leaves it and as any command ends. A shell
+  under `pipefail` reads 141.
 - **A wait with `--scrollback` reads the scrollback at its first look only**,
   then the screen. It can be many megabytes and is read on the main thread, so a
   full read each look would hold the window four times a second. Cost: a match
