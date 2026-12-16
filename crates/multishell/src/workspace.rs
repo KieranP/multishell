@@ -47,6 +47,7 @@ use crate::panel_widths::{
 };
 use crate::platform::beep;
 use crate::presentations::PresentationKind;
+use crate::project_glyphs::project_glyph;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::questions::{QuestionHold, hold_for_sheet, is_question_standing};
 use crate::quick_switcher::{
@@ -58,7 +59,7 @@ use crate::shared_settings::{
     self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
 };
 use crate::side_columns::SideColumnWidths;
-use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
+use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot};
 use crate::tabs::{OpenPanes, PanePlace, TabArea, TabPosition};
 use crate::terminal::TerminalPane;
 use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};

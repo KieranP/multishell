@@ -173,11 +173,12 @@ mod tests {
     use super::super::pane_row::pane_row;
     use super::super::project_row::ProjectRowSlot;
     use super::super::project_row::{
-        HostLabel, ToggleFacts, project_glyph, project_row, project_row_look, toggle_area,
+        HostLabel, ToggleFacts, project_row, project_row_look, toggle_area,
     };
     use super::super::worktree_row::{WorktreeRowLook, branch_name_form, worktree_row};
     use super::*;
     use crate::agents::{BoardLane, sample_worker};
+    use crate::project_glyphs::FOLDER;
     use crate::tabs::PaneRow;
     use crate::workspace::tests::{store_with_one_project, window_over};
 
@@ -367,7 +368,7 @@ mod tests {
                         is_expanded: true,
                         folder: String::new(),
                         is_missing: false,
-                        glyph: project_glyph(None),
+                        glyph: FOLDER,
                         tint: None,
                         slot: ProjectRowSlot::Icon,
                     };

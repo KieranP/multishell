@@ -217,6 +217,21 @@ fn no_tint_picked_over_the_files_tint_stands_over_it() {
 }
 
 #[test]
+fn the_folder_picked_over_the_files_icon_stands_over_it() {
+    let mut scratch = scratch();
+    let mut page = page(
+        &mut scratch,
+        SettingsSection::General,
+        r#"{ "iconGlyph": "folder.fill" }"#,
+    );
+
+    page.click("project-icon-field");
+    page.click("icon-palette-folder");
+
+    assert_eq!(page.own().icon_glyph.as_deref(), Some("folder"));
+}
+
+#[test]
 fn a_files_action_takes_keys_by_its_name_until_an_own_one_of_that_name_has_them() {
     let file = r#"{ "actions": [{ "name": "Serve", "command": "bin/dev" }] }"#;
     let mut scratch = scratch();

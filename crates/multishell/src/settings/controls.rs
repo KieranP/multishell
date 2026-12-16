@@ -94,6 +94,33 @@ pub(crate) fn pop_up_face(
         )
 }
 
+/// A pop-up whose choice is a glyph, only as wide as it and the chevron.
+pub(crate) fn glyph_pop_up_face(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    glyph: impl IntoElement,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    control_face(id, colors)
+        .role(Role::ComboBox)
+        .aria_label(label.into())
+        .aria_value(value.into())
+        .relative()
+        .flex_none()
+        .gap(px(6.0))
+        .px(px(BUTTON_SIDE_INSET))
+        .cursor_pointer()
+        .child(glyph)
+        .child(
+            svg()
+                .flex_none()
+                .path(Icon::ChevronDown.path())
+                .size(px(POP_UP_CHEVRON_SIZE))
+                .text_color(colors.secondary_text),
+        )
+}
+
 pub(crate) fn text_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

@@ -65,15 +65,20 @@ pointer. Newest at the bottom.
   being saved as their number, but no longer follow the terminal's.
 - **The icon comes from a grouped palette read by shape**, not a menu of names
   read line by line: the menu held the list to a few dozen where the palette
-  carries hundreds. Still keyboard-drivable.
+  carries hundreds. Still keyboard-drivable: it opens on the icon drawn, the
+  arrows ring a cell and Return picks it. A bar under it jumps to a group.
 - **Emoji are gone**, having looked out of place. A glyph is a symbol name or
   nothing, one rule read the same way everywhere, so a leftover neither masks
   the icon a repo's file names nor is written back into it. Cost: a project that
   had one draws the folder.
-- **The Rust build draws 25 of the palette's symbols, hand-drawn after them**, as
-  Apple's licence keeps SF Symbols to its own platforms; `lock` is drawn filled
-  and `shippingbox` as the cube. Any other name draws the folder until the
-  picker lands (step 16) with a drawing per symbol it offers.
+- **A saved icon is an SF Symbol's name, drawn by Phosphor Icons** (MIT), as
+  Apple's licence keeps its symbols to its own platforms. Each name offered has
+  a drawing of its own. Where Phosphor has no such thing the nearest stands in: a
+  shrimp for the tortoise, a butterfly for the lizard, an ear for the AirPods,
+  a baby for the teddy bear. The folder is our own drawing.
+- **The palette stays inside the window**, where Swift's popover could leave it,
+  so in Settings' fixed height it slides up over its own field. Escape, a pick
+  or a press outside closes it.
 - **Sidebar rows compare everything but their closures**, so SwiftUI skips a row
   whose state has not moved. The closures are rebuilt on every render and never
   compare equal. Without the comparison each rebuild re-ran every row's tooltips

@@ -15,8 +15,9 @@ use crate::components::context_menu::{
 };
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
+use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
-use crate::sidebar::{icon_tint_slot, project_glyph};
+use crate::sidebar::icon_tint_slot;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::project_picker_labels;
@@ -123,7 +124,13 @@ fn search_field(view: &SettingsView, colors: SettingsColors) -> AnyElement {
 }
 
 /// A white glyph centred on a coloured rounded square.
-fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> AnyElement {
+fn tile(
+    glyph_path: &'static str,
+    color: Hsla,
+    side: f32,
+    radius: f32,
+    glyph_side: f32,
+) -> AnyElement {
     div()
         .flex_none()
         .flex()
@@ -134,7 +141,7 @@ fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> Any
         .bg(color)
         .child(
             svg()
-                .path(icon.path())
+                .path(glyph_path)
                 .size(px(glyph_side))
                 .text_color(gpui::white()),
         )
@@ -172,7 +179,7 @@ fn scope_picker(
             let tint = icon_tint_slot(settings.icon_tint())
                 .map_or(general, |slot| theme.project_icon_rgb(slot).into());
             tile(
-                project_glyph(settings.icon_glyph.as_deref()),
+                project_glyph(settings.icon_glyph.as_deref()).path,
                 tint,
                 SCOPE_TILE_SIDE,
                 WELL_RADIUS,
@@ -180,7 +187,7 @@ fn scope_picker(
             )
         }
         None => tile(
-            Icon::SettingsGeneral,
+            Icon::SettingsGeneral.path(),
             general,
             SCOPE_TILE_SIDE,
             WELL_RADIUS,
@@ -355,7 +362,7 @@ fn row(
         .on_click(cx.listener(move |view, _, _, cx| view.show(target.clone(), cx)))
         .children(page.map(|page| {
             tile(
-                glyph(page),
+                glyph(page).path(),
                 tile_color(page),
                 PAGE_TILE_SIDE,
                 PAGE_TILE_RADIUS,

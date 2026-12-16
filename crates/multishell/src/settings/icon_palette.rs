@@ -1,307 +1,342 @@
-//! A project's icon: the glyphs the sidebar can draw and the theme's sixteen
-//! tints, picked with the pointer or, for the glyphs, the arrows and Return.
+//! The grid of glyphs a project's icon is picked from, popped up under its
+//! field: groups under pinned headers, a bar that jumps to one, and the arrows.
+
+mod layout;
+
+use std::sync::LazyLock;
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, KeyDownEvent, Role, SharedString, Stateful, div,
-    prelude::*, px, svg,
+    AnyElement, Axis, Context, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollHandle, Stateful,
+    Window, div, point, prelude::*, px, svg,
 };
-use multishell_core::model::project::{Project, ProjectId};
-use multishell_core::model::settings::SharedProjectSettings;
+use multishell_core::model::project::ProjectId;
 
+use self::layout::{CELL_SIDE, CONTENT_WIDTH, HEADER_HEIGHT, PaletteLayout, Step};
 use super::colors::SettingsColors;
-use super::form::{FormRow, group, label_with_info};
 use super::project_pages::write_project;
 use super::window::SettingsView;
-use crate::appearance::Appearance;
+use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::tooltip::WithTooltip;
-use crate::icons::Icon;
+use crate::project_glyphs::{OFFERED_GLYPHS, PROJECT_GLYPH_GROUPS, ProjectGlyph};
 use crate::shared_settings::settings_in_file;
-use crate::sidebar::{DRAWN_PROJECT_GLYPHS, icon_tint_slot, project_glyph};
-use crate::theme::ANSI_SLOT_COUNT;
-use crate::words::t;
 
-const CELL_SIDE: f32 = 26.0;
-const GLYPH_SIDE: f32 = 15.0;
-const SPACING: f32 = 4.0;
-const COLUMNS: usize = 12;
-const SWATCH_SIDE: f32 = 16.0;
-const SELECTED_RING: f32 = 2.0;
-/// The glyph a project with none chosen has.
-const FOLDER: &str = "folder";
+pub(super) const PALETTE_WIDTH: f32 = 302.0;
+const PALETTE_HEIGHT: f32 = 360.0;
+const CELL_GLYPH_SIDE: f32 = 16.0;
+const CELL_RADIUS: f32 = 5.0;
+const HIGHLIGHT_RING: f32 = 2.0;
+const HEADER_TEXT_SIZE: f32 = 10.0;
+const GRID_BAR_GAP: f32 = 6.0;
+const GROUP_BAR_HEIGHT: f32 = 31.0;
+const GROUP_BAR_SIDE_INSET: f32 = 8.0;
+const GROUP_BUTTON_HEIGHT: f32 = 20.0;
+const GROUP_BUTTON_TOP_INSET: f32 = 4.0;
+const GROUP_GLYPH_SIDE: f32 = 13.0;
+const RULE_THICKNESS: f32 = 1.0;
+const GRID_HEIGHT: f32 = PALETTE_HEIGHT - GRID_BAR_GAP - GROUP_BAR_HEIGHT;
+const SCROLL_BAR: &str = "icon-palette-scroll-bar";
 
-/// Where the arrows are in the palette, which takes them while focused.
-pub(super) struct IconWalk {
+static LAYOUT: LazyLock<PaletteLayout> = LazyLock::new(|| {
+    let sizes = PROJECT_GLYPH_GROUPS.iter().map(|it| it.glyphs.len());
+    PaletteLayout::new(sizes, GRID_HEIGHT)
+});
+
+/// The palette while it is up, its cells named by their place among those offered.
+pub(super) struct IconPalette {
     focus: FocusHandle,
-    pub(super) highlighted: Option<usize>,
+    focus_before: Option<FocusHandle>,
+    highlighted: usize,
+    scroll: ScrollHandle,
 }
 
-impl IconWalk {
-    pub(super) fn new(cx: &App) -> IconWalk {
-        IconWalk {
-            focus: cx.focus_handle().tab_stop(true),
-            highlighted: None,
-        }
+impl IconPalette {
+    fn scroll_to(&self, offset: f32) {
+        self.scroll.set_offset(point(px(0.0), px(-offset)));
+    }
+
+    /// GPUI holds a wheel's offset within the ends only as it next lays out.
+    fn scrolled(&self, cx: &Context<SettingsView>) -> f32 {
+        let extent = self.scroll.extent(cx);
+        extent.offset.clamp(0.0, LAYOUT.furthest_scroll())
+    }
+
+    fn walk(&mut self, step: Step) {
+        self.highlighted = LAYOUT.destination(self.highlighted, step);
+        self.scroll_to(LAYOUT.scroll_centring(self.highlighted));
     }
 }
 
-/// Each drawing once, the folder first as the way back to no glyph.
-fn offered_glyphs() -> Vec<(&'static str, Icon)> {
-    let mut offered: Vec<(&'static str, Icon)> = vec![(FOLDER, Icon::Folder)];
-    for (name, icon) in DRAWN_PROJECT_GLYPHS {
-        if offered.iter().all(|(_, it)| *it != icon) {
-            offered.push((name, icon));
+impl SettingsView {
+    /// Opened on the glyph drawn now, with the keyboard.
+    pub(super) fn toggle_icon_palette(
+        &mut self,
+        drawn: ProjectGlyph,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        // The press goes on to the window's root, which would take the keyboard.
+        window.prevent_default();
+        if self.icon_palette.is_some() {
+            self.close_icon_palette(window, cx);
+            return;
         }
+        let palette = IconPalette {
+            focus: cx.focus_handle(),
+            focus_before: window.focused(cx),
+            highlighted: place_of(drawn),
+            scroll: ScrollHandle::new(),
+        };
+        palette.scroll_to(LAYOUT.scroll_centring(palette.highlighted));
+        window.focus(&palette.focus, cx);
+        self.icon_palette = Some(palette);
+        cx.notify();
     }
-    offered
+
+    /// The keyboard goes back where it was, unless the press that closed the
+    /// palette took it elsewhere.
+    pub(super) fn close_icon_palette(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        let Some(palette) = self.icon_palette.take() else {
+            return;
+        };
+        if let Some(before) = palette.focus_before
+            && palette.focus.is_focused(window)
+        {
+            window.focus(&before, cx);
+        }
+        cx.notify();
+    }
+
+    fn pick_glyph(
+        &mut self,
+        project: &ProjectId,
+        place: usize,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        if let Some(glyph) = OFFERED_GLYPHS.get(place) {
+            let file = settings_in_file(project, cx).cloned();
+            write_project(
+                project,
+                |settings| settings.pick_icon_glyph(Some(glyph.name), file.as_ref()),
+                cx,
+            );
+        }
+        self.close_icon_palette(window, cx);
+    }
+
+    fn palette_key_down(
+        &mut self,
+        project: &ProjectId,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        let Some(palette) = &mut self.icon_palette else {
+            return;
+        };
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "left" => palette.walk(Step::Left),
+            "right" => palette.walk(Step::Right),
+            "up" => palette.walk(Step::Up),
+            "down" => palette.walk(Step::Down),
+            "enter" => {
+                let highlighted = palette.highlighted;
+                self.pick_glyph(project, highlighted, window, cx);
+            }
+            "escape" => self.close_icon_palette(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
 }
 
-/// The cell an arrow leads to from `cell`; Up and Down keep the column, and
-/// an arrow with nowhere to go stays. `None` for any other key.
-fn step(cell: usize, key: &str, count: usize) -> Option<usize> {
-    let last = count.checked_sub(1)?;
-    let is_on_last_row = cell / COLUMNS == last / COLUMNS;
-    Some(match key {
-        "left" => cell.saturating_sub(1),
-        "right" => (cell + 1).min(last),
-        "up" => cell.checked_sub(COLUMNS).unwrap_or(cell),
-        "down" if is_on_last_row => cell,
-        "down" => (cell + COLUMNS).min(last),
-        _ => return None,
-    })
+fn place_of(glyph: ProjectGlyph) -> usize {
+    let place = OFFERED_GLYPHS.iter().position(|it| *it == glyph);
+    place.unwrap_or_default()
 }
 
-fn pick_glyph(project: &ProjectId, name: &str, cx: &mut App) {
-    let file = settings_in_file(project, cx).cloned();
-    let glyph = (name != FOLDER).then_some(name);
-    write_project(
-        project,
-        |settings| settings.pick_icon_glyph(glyph, file.as_ref()),
-        cx,
-    );
-}
-
-fn pick_tint(project: &ProjectId, slot: Option<usize>, cx: &mut App) {
-    let file = settings_in_file(project, cx).cloned();
-    let stored = slot.and_then(|it| i64::try_from(it).ok());
-    write_project(
-        project,
-        |settings| settings.pick_icon_tint(stored, file.as_ref()),
-        cx,
-    );
-}
-
-/// Shows the icon drawn, the file's included; a pick writes the user's over it.
-pub(super) fn icon_group(
-    view: &SettingsView,
-    project: &Project,
-    in_force: &Project,
-    file: &SharedProjectSettings,
+pub(super) fn icon_palette(
+    palette: &IconPalette,
+    project: &ProjectId,
+    drawn: ProjectGlyph,
     colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    let bar = scroll_bar(
+        SCROLL_BAR,
+        Axis::Vertical,
+        palette.scroll.clone(),
+        colors.secondary_text,
+        window,
+        cx,
+    );
+    let grid = div()
+        .id("icon-palette-grid")
+        .debug_selector(|| "icon-palette-grid".to_owned())
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(&palette.scroll)
+        .child(rows_in_view(palette, project, drawn, colors, window, cx));
+    let project = project.clone();
+    div()
+        .id("icon-palette")
+        .track_focus(&palette.focus)
+        .on_key_down(cx.listener(move |view, event, window, cx| {
+            view.palette_key_down(&project, event, window, cx);
+        }))
+        .w_full()
+        .h(px(PALETTE_HEIGHT))
+        .flex()
+        .flex_col()
+        .gap(px(GRID_BAR_GAP))
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .h(px(GRID_HEIGHT))
+                .child(grid)
+                .child(bar),
+        )
+        .child(group_bar(colors, cx))
+        .into_any_element()
+}
+
+/// As tall as every row, holding only those in view.
+fn rows_in_view(
+    palette: &IconPalette,
+    project: &ProjectId,
+    drawn: ProjectGlyph,
+    colors: SettingsColors,
+    window: &Window,
     cx: &Context<SettingsView>,
 ) -> AnyElement {
-    let mut rows = vec![
-        FormRow::Row(
+    let scrolled = palette.scrolled(cx);
+    let has_keyboard = palette.focus.is_focused(window);
+    let cells = LAYOUT.cells_in_view(scrolled).filter_map(|placed| {
+        let glyph = *OFFERED_GLYPHS.get(placed.index)?;
+        let is_highlighted = has_keyboard && palette.highlighted == placed.index;
+        let project = project.clone();
+        Some(
+            cell(glyph, glyph == drawn, is_highlighted, colors)
+                .absolute()
+                .left(px(placed.left))
+                .top(px(placed.top))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.pick_glyph(&project, placed.index, window, cx);
+                })),
+        )
+    });
+    let headers = LAYOUT.headers_in_view(scrolled).filter_map(|placed| {
+        let group = PROJECT_GLYPH_GROUPS.get(placed.group)?;
+        Some(
             div()
+                .debug_selector(move || format!("icon-palette-header-{}", placed.group))
+                .absolute()
+                .left_0()
+                .top(px(placed.top))
+                .w_full()
+                .h(px(HEADER_HEIGHT))
                 .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(label_with_info(
-                    "project-icon",
-                    t!("project-icon-label").into(),
-                    Some(t!("project-icon-info").into()),
-                    colors,
-                ))
-                .child(palette(view, in_force, colors, cx))
-                .into_any_element(),
-        ),
-        FormRow::Row(
-            div()
-                .flex()
-                .flex_row()
                 .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(label_with_info(
-                    "project-tint",
-                    t!("project-tint-label").into(),
-                    Some(t!("project-tint-info").into()),
-                    colors,
-                ))
-                .child(tints(in_force, colors, cx))
-                .into_any_element(),
-        ),
-    ];
-    if project.settings.takes_icon_from(file) {
-        rows.push(FormRow::Caption(
-            t!(
-                "project-icon-from-file",
-                file = SharedProjectSettings::FILE_NAME
-            )
-            .into(),
-        ));
-    }
-    group(None, rows, colors)
+                .bg(colors.popover().background)
+                .text_size(px(HEADER_TEXT_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.secondary_text)
+                .child((group.title)()),
+        )
+    });
+    div()
+        .relative()
+        .mx_auto()
+        .w(px(CONTENT_WIDTH))
+        .h(px(LAYOUT.height()))
+        .children(cells)
+        .children(headers)
+        .into_any_element()
 }
 
-fn palette(
-    view: &SettingsView,
-    in_force: &Project,
+/// Filled where it is the project's icon, ringed where the arrows are.
+fn cell(
+    glyph: ProjectGlyph,
+    is_drawn: bool,
+    is_highlighted: bool,
     colors: SettingsColors,
-    cx: &Context<SettingsView>,
-) -> AnyElement {
-    let theme = cx.global::<Appearance>().theme;
-    let tint = icon_tint_slot(in_force.settings.icon_tint());
-    let glyph_color = tint.map_or(colors.text, |slot| theme.project_icon_rgb(slot).into());
-    let drawn = project_glyph(in_force.settings.icon_glyph.as_deref());
-    let offered = offered_glyphs();
-    let chosen = offered.iter().position(|(_, icon)| *icon == drawn);
-    let highlighted = view.icon_walk.highlighted;
-    let cells: Vec<AnyElement> = offered
+) -> Stateful<gpui::Div> {
+    let name = glyph.name;
+    let color = if is_drawn { gpui::white() } else { colors.text };
+    div()
+        .id(name)
+        .debug_selector(move || format!("icon-palette-{name}"))
+        .role(Role::Button)
+        .aria_label(name)
+        .with_tooltip(name)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(CELL_SIDE))
+        .rounded(px(CELL_RADIUS))
+        .when(is_drawn, |cell| cell.bg(colors.accent))
+        .when(is_highlighted, |cell| {
+            cell.border(px(HIGHLIGHT_RING)).border_color(colors.accent)
+        })
+        .child(
+            svg()
+                .flex_none()
+                .path(glyph.path)
+                .size(px(CELL_GLYPH_SIDE))
+                .text_color(color),
+        )
+}
+
+/// A button per group, its first glyph standing for it.
+fn group_bar(colors: SettingsColors, cx: &Context<SettingsView>) -> AnyElement {
+    let buttons = PROJECT_GLYPH_GROUPS
         .iter()
         .enumerate()
-        .map(|(index, (name, icon))| {
-            let (name, project) = (*name, in_force.id().clone());
+        .map(|(index, group)| {
+            let title = (group.title)();
             div()
-                .id(SharedString::from(format!("project-icon-{name}")))
-                .debug_selector(move || format!("project-icon-{name}"))
+                .id(("icon-palette-group", index))
+                .debug_selector(move || format!("icon-palette-group-{index}"))
                 .role(Role::Button)
-                .aria_label(name)
+                .aria_label(title.clone())
+                .with_tooltip(title)
+                .flex_1()
+                .h(px(GROUP_BUTTON_HEIGHT))
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(px(CELL_SIDE))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .with_tooltip(name)
-                .when(chosen == Some(index), |cell| {
-                    cell.border(px(SELECTED_RING)).border_color(colors.accent)
-                })
-                .when(highlighted == Some(index), |cell| cell.bg(colors.well))
-                .hover(|cell| cell.bg(colors.well))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.icon_walk.highlighted = Some(index);
-                    pick_glyph(&project, name, cx);
-                    cx.notify();
-                }))
-                .child(
+                .children(group.glyphs.first().map(|glyph| {
                     svg()
-                        .path(icon.path())
-                        .size(px(GLYPH_SIDE))
-                        .text_color(glyph_color),
-                )
-                .into_any_element()
-        })
-        .collect();
-    let mut cells = cells.into_iter();
-    let rows = offered.chunks(COLUMNS).map(|row| {
-        div()
-            .flex()
-            .flex_row()
-            .gap(px(SPACING))
-            .children(cells.by_ref().take(row.len()).collect::<Vec<_>>())
-    });
-    let rows: Vec<_> = rows.collect();
-    let project = in_force.id().clone();
+                        .path(glyph.path)
+                        .size(px(GROUP_GLYPH_SIDE))
+                        .text_color(colors.secondary_text)
+                }))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(palette) = &view.icon_palette {
+                        palette.scroll_to(LAYOUT.scroll_to_group(index));
+                        cx.notify();
+                    }
+                }))
+        });
     div()
-        .id("project-icon-palette")
-        .debug_selector(|| "project-icon-palette".to_owned())
-        .track_focus(&view.icon_walk.focus)
-        .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
-            if event.keystroke.modifiers.modified() {
-                return;
-            }
-            let offered = offered_glyphs();
-            let from = view.icon_walk.highlighted.or(chosen).unwrap_or_default();
-            let key = event.keystroke.key.as_str();
-            if let Some(next) = step(from, key, offered.len()) {
-                view.icon_walk.highlighted = Some(next);
-            } else if let ("enter", Some((name, _))) = (
-                key,
-                view.icon_walk.highlighted.and_then(|it| offered.get(it)),
-            ) {
-                pick_glyph(&project, name, cx);
-            } else {
-                return;
-            }
-            cx.stop_propagation();
-            cx.notify();
-        }))
-        .flex()
-        .flex_col()
-        .gap(px(SPACING))
-        .children(rows)
-        .into_any_element()
-}
-
-fn tints(in_force: &Project, colors: SettingsColors, cx: &Context<SettingsView>) -> AnyElement {
-    let theme = cx.global::<Appearance>().theme;
-    let chosen = icon_tint_slot(in_force.settings.icon_tint());
-    let swatch = |id: String, slot: Option<usize>, help: String| -> Stateful<gpui::Div> {
-        let project = in_force.id().clone();
-        let selector = id.clone();
-        div()
-            .id(SharedString::from(id))
-            .debug_selector(move || selector)
-            .role(Role::Button)
-            .aria_label(help.clone())
-            .size(px(SWATCH_SIDE))
-            .rounded_full()
-            .cursor_pointer()
-            .with_tooltip(help)
-            .on_click(move |_, _, cx| pick_tint(&project, slot, cx))
-    };
-    let ringed = |swatch: Stateful<gpui::Div>, slot| {
-        swatch.when(chosen == slot, |swatch| {
-            swatch.border(px(SELECTED_RING)).border_color(colors.accent)
-        })
-    };
-    let none = swatch("project-tint-none".to_owned(), None, t!("project-no-tint"))
-        .border(px(1.0))
-        .border_color(colors.outline);
-    let slots = (0..ANSI_SLOT_COUNT).map(|slot| {
-        let color: gpui::Hsla = theme.project_icon_rgb(slot).into();
-        let help = t!("project-tint-slot", slot = slot);
-        let swatch = swatch(format!("project-tint-{slot}"), Some(slot), help).bg(color);
-        ringed(swatch, Some(slot))
-    });
-    div()
+        .flex_none()
+        .h(px(GROUP_BAR_HEIGHT))
+        .border_t(px(RULE_THICKNESS))
+        .border_color(colors.rule)
+        .pt(px(GROUP_BUTTON_TOP_INSET))
+        .px(px(GROUP_BAR_SIDE_INSET))
         .flex()
         .flex_row()
-        .gap(px(SPACING))
-        .child(ringed(none, None))
-        .children(slots)
+        .children(buttons)
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_drawing_is_offered_once_from_the_folder_on() {
-        let offered = offered_glyphs();
-        assert_eq!(offered[0], (FOLDER, Icon::Folder));
-        for (index, (_, icon)) in offered.iter().enumerate() {
-            assert!(offered[index + 1..].iter().all(|(_, it)| it != icon));
-        }
-        assert!(
-            DRAWN_PROJECT_GLYPHS
-                .iter()
-                .all(|(_, icon)| offered.iter().any(|(_, it)| it == icon))
-        );
-    }
-
-    #[test]
-    fn the_arrows_walk_the_rows_and_stay_where_there_is_nowhere_to_go() {
-        let count = COLUMNS + 3;
-        assert_eq!(step(0, "left", count), Some(0));
-        assert_eq!(step(COLUMNS - 1, "right", count), Some(COLUMNS));
-        assert_eq!(step(1, "down", count), Some(COLUMNS + 1));
-        assert_eq!(step(COLUMNS + 1, "up", count), Some(1));
-        assert_eq!(step(COLUMNS - 1, "down", count), Some(count - 1));
-        assert_eq!(step(COLUMNS + 1, "down", count), Some(COLUMNS + 1));
-        assert_eq!(step(3, "up", count), Some(3));
-        assert_eq!(step(count - 1, "right", count), Some(count - 1));
-        assert_eq!(step(0, "a", count), None);
-    }
 }
