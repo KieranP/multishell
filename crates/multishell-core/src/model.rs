@@ -3,6 +3,7 @@
 
 pub mod port_block;
 pub mod project;
+pub mod review_comment;
 pub mod session;
 pub mod settings;
 pub mod tabs;

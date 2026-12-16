@@ -996,9 +996,13 @@ impl GitWatch {
             let paths = if targets.projects_with_git_changes.contains(&row.project) {
                 None
             } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                let embedded = targets
+                    .embedded_repositories_with_git_changes
+                    .get(&row.real_folder);
                 Some(
                     paths
                         .iter()
+                        .chain(embedded.into_iter().flatten())
                         .map(|path| path.to_string_lossy().into_owned())
                         .collect(),
                 )

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::control_key::ControlKey;
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
 use crate::git::TextSearchQuery;
@@ -80,6 +81,31 @@ pub enum ControlRequest {
         #[serde(with = "wire_uuid")]
         id: Uuid,
         action: FindBarAction,
+    },
+    /// Keystrokes, not a paste, so a shell runs the line where Return follows.
+    TypeIntoPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        text: String,
+        #[serde(rename = "pressingReturn")]
+        pressing_return: bool,
+    },
+    PasteIntoPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        text: String,
+    },
+    PressKeys {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        keys: Vec<ControlKey>,
+    },
+    /// The text on the pane's screen, or of every line it keeps.
+    ReadPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        #[serde(rename = "includingScrollback")]
+        including_scrollback: bool,
     },
     ClearPaneState {
         #[serde(with = "wire_uuid")]
@@ -869,6 +895,46 @@ mod tests {
                 },
                 format!(
                     r#"{{"request":{{"findInPane":{{"action":{{"next":{{}}}},"id":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::TypeIntoPane {
+                    id: id(),
+                    text: "ls".to_owned(),
+                    pressing_return: true,
+                },
+                format!(
+                    r#"{{"request":{{"typeIntoPane":{{"id":"{id_text}","pressingReturn":true,"text":"ls"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::PasteIntoPane {
+                    id: id(),
+                    text: "ls".to_owned(),
+                },
+                format!(
+                    r#"{{"request":{{"pasteIntoPane":{{"id":"{id_text}","text":"ls"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::PressKeys {
+                    id: id(),
+                    keys: vec![ControlKey {
+                        key: "c".to_owned(),
+                        modifiers: vec![crate::control::ControlKeyModifier::Control],
+                    }],
+                },
+                format!(
+                    r#"{{"request":{{"pressKeys":{{"id":"{id_text}","keys":[{{"key":"c","modifiers":["ctrl"]}}]}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::ReadPane {
+                    id: id(),
+                    including_scrollback: false,
+                },
+                format!(
+                    r#"{{"request":{{"readPane":{{"id":"{id_text}","includingScrollback":false}}}},"v":1}}"#
                 ),
             ),
             (

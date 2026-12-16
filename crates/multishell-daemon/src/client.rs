@@ -836,6 +836,21 @@ impl Client {
         }
     }
 
+    /// Whether a file tab's file is gone from disk, as its read would say.
+    pub fn is_file_gone(
+        &self,
+        worktree: PathBuf,
+        path: String,
+    ) -> impl Future<Output = Result<bool, ClientError>> + use<> {
+        let reply = self.request(RequestBody::IsFileGone { worktree, path });
+        async move {
+            match reply.await? {
+                ReplyBody::IsFileGone(is_gone) => Ok(is_gone),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
     /// Sent as it is called; the helper may have gone, which is no failure.
     pub fn answer_window_request(&self, ask: WindowAsk, reply: ControlReply) {
         self.routes.withdrawals().remove(&ask);

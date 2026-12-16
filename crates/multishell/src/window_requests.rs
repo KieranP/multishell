@@ -43,6 +43,7 @@ mod main_window_requests;
 mod pane_description;
 mod pane_find_requests;
 mod pane_requests;
+mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
 mod state_clearing_requests;
@@ -102,6 +103,19 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::FindInPane { id, action } => {
             return pane_find_requests::find_in_pane(id, &action, ask, client, cx);
         }
+        ControlRequest::TypeIntoPane {
+            id,
+            text,
+            pressing_return,
+        } => pane_terminal_requests::type_into_pane(id, &text, pressing_return, cx),
+        ControlRequest::PasteIntoPane { id, text } => {
+            pane_terminal_requests::paste_into_pane(id, &text, cx)
+        }
+        ControlRequest::PressKeys { id, keys } => pane_terminal_requests::press_keys(id, &keys, cx),
+        ControlRequest::ReadPane {
+            id,
+            including_scrollback,
+        } => pane_terminal_requests::read_pane(id, including_scrollback, cx),
         ControlRequest::ClearPaneState { id } => {
             return state_clearing_requests::clear_pane_state(id, ask, client, cx);
         }

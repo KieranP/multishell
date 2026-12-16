@@ -11,6 +11,7 @@ use super::{select_main_worktree, stages};
 use crate::app::log_error;
 use crate::hosts::Hosts;
 use crate::projects;
+use crate::review_comments::{delete_review_files, read_review_files_of_new_worktrees};
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
@@ -139,8 +140,11 @@ fn take_list(
         .collect();
     let forgotten = change(cx, |store| {
         store.replace_worktrees(discovered, project, &removing)
-    });
-    stages::forget(&forgotten.unwrap_or_default(), cx);
+    })
+    .unwrap_or_default();
+    stages::forget(&forgotten, cx);
+    delete_review_files(&forgotten, cx);
+    read_review_files_of_new_worktrees(cx);
     let has_selection =
         saved_workspace(cx).is_some_and(|workspace| workspace.selected_worktree().is_some());
     if !has_selection {

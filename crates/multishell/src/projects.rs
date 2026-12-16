@@ -17,6 +17,7 @@ use multishell_daemon::{Client, ClientError, FolderKind};
 use serde_json::{Value, json};
 
 use crate::hosts::{HostState, Hosts};
+use crate::review_comments::release_review_files;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -199,7 +200,8 @@ pub(crate) fn not_added_alert(
 /// Its worktrees, tabs and shells go with it; nothing on disk is touched.
 pub(crate) fn remove_project(id: &ProjectId, cx: &mut App) {
     worktrees::stop_in_project(id, cx);
-    change(cx, |store| store.remove_project(id));
+    let closed = change(cx, |store| store.remove_project(id)).unwrap_or_default();
+    release_review_files(&closed, cx);
     forget_missing(id, cx);
 }
 

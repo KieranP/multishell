@@ -405,6 +405,12 @@ pub(crate) enum RequestBody {
         path: String,
         order: FileReadOrder,
     },
+    /// Whether a hidden file tab's file is gone, cheaper than its whole read.
+    IsFileGone {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+    },
     /// Each agent's hook file on the host and whether ours are in it.
     ReadAgentHooks,
     /// Answered with every agent's file as the change left it.
@@ -460,6 +466,7 @@ pub(crate) enum ReplyBody {
     FileOpening(FileOpening),
     LinkOpening(LinkOpening),
     FileRead(Box<FileRead>),
+    IsFileGone(bool),
     AgentHooks(Vec<AgentHookFile>),
     Done,
 }

@@ -235,6 +235,12 @@ pub(crate) async fn read_file(
     read
 }
 
+/// As `read_file` would say, reading at most an empty file. Blocking.
+pub(crate) fn is_file_gone(path: &str, worktree: &Path) -> bool {
+    const ONLY_AN_EMPTY_FILE: u64 = 0;
+    FileOnDisk::read(path, worktree, ONLY_AN_EMPTY_FILE) == FileOnDisk::Gone
+}
+
 /// What a read's rows say of its file's change, `Nothing` where only git can.
 enum RowsTell {
     Change(Option<ChangeKind>),

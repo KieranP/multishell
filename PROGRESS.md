@@ -1177,3 +1177,44 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The tests of an agent's first command run in each shell again. They had all run in `/bin/sh` since a shell could be chosen.
 
 </details>
+
+<details>
+<summary>eb2134db Questions before a quit, a close or an unsafe paste (5g, 17a, 17b)</summary>
+
+- Cmd+Q and the window's close button ask while a shell on this machine is live, and say how many hold a working agent; `multishell quit` still asks nothing.
+- Closing a pane or tab whose agent is working asks first.
+- A paste Ghostty's rule calls unsafe shows its text in a sheet, with Paste on Return; the sheet goes if its pane ends.
+- A placeholder where no worktree is selected, with New Project where there is no project; the project menu's Refresh and Reveal.
+- One module for alerts, in place of a copy of the OK prompt at each caller.
+
+</details>
+
+<details>
+<summary>40fba35d Scroll bars, a hidden tab's file, and review comments kept (12r, 12s, 12t, 12u, 13a)</summary>
+
+- A thumb over the edge of the Files, Changes and Search lists, file tabs and All changes, hiding a second after a scroll unless the system keeps them shown.
+- A tab behind another is struck through once its file goes, and not once it is back.
+- A click on a file, or a switcher row, that opens nothing beeps.
+- A commit in a repository embedded in a worktree reads its open files again.
+- Review comments are read from and written to the files the Swift app kept, byte for byte; one that will not read is set aside with an alert. Nothing writes a comment yet.
+
+</details>
+
+<details>
+<summary>76e93258 The helper types, pastes, presses, reads and waits in a pane (3l)</summary>
+
+- `panes type`, `paste` and `key` reach a pane's program as a person's typing would, the keyboard staying where it was.
+- `panes read` prints a pane's screen or scrollback, and `panes wait` returns once its state or a line of its text is the one asked for.
+- A paste from the helper is never asked about, as no request waits on a dialog.
+
+</details>
+
+<details>
+<summary>46103c7d Merge from Base and Rebase onto Base, from a worktree's menu (20b)</summary>
+
+- A worktree's menu merges its base in or rebases onto it, fetching the base first; its row spins and names the step.
+- It asks first where an agent is working there or a rebase would rewrite a pushed branch, and says by name why it will not run.
+- A worktree being updated cannot be removed.
+- Refresh, from the menu or the helper, reads a project's default branch and merged badges again too.
+
+</details>

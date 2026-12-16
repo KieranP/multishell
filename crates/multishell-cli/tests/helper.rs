@@ -237,7 +237,7 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
 
 #[test]
 fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 2] = [&["panes", "read"], &["debug", "log"]];
+    let lines: [&[&str]; 1] = [&["debug", "log"]];
     for line in lines {
         let output = run(line, &[]);
 

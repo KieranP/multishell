@@ -3,6 +3,7 @@
 //! lines, byte for byte; see Docs/develop/rust-helper.md.
 
 pub mod control_id;
+mod control_key;
 mod reply;
 mod request;
 mod session_report;
@@ -10,6 +11,7 @@ mod worker_report;
 
 pub mod wire_uuid;
 
+pub use control_key::{ControlKey, ControlKeyModifier};
 pub use multishell_core::shared::json::pretty_text as pretty_json;
 /// What a split, a move or a resize request names, and checks, as the helper does.
 pub use multishell_core::shared::layout::{SplitAxis, TabPlacement, all_weights_usable};

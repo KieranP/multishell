@@ -509,7 +509,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 47] = [
+    let lines: [&[&str]; 56] = [
         &["projects", "remove"],
         &["projects", "remove", "widgets"],
         &["projects", "expand", "p-89abcdef", "--force"],
@@ -547,6 +547,15 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["panes", "find", &tab, ""],
         &["panes", "find", &tab, "TODO", "--close"],
         &["panes", "show"],
+        &["panes", "type", &tab],
+        &["panes", "type", &tab, "ls", "--press"],
+        &["panes", "paste", &tab, "ls", "--enter"],
+        &["panes", "key", &tab],
+        &["panes", "key", &tab, "hyper-c"],
+        &["panes", "read", &tab, "--lines", "0"],
+        &["panes", "wait", &tab],
+        &["panes", "wait", &tab, "--state", "finished"],
+        &["panes", "wait", &tab, "--text", "x", "--timeout", "86401"],
         &["config", "global", "set", "themeID"],
         &["config", "elsewhere", "list"],
         &["window", "size", "1280"],

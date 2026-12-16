@@ -7,7 +7,7 @@ mod wording;
 use std::collections::HashMap;
 use std::path::Path;
 
-use gpui::{AnyWindowHandle, App, AsyncApp, Global, PromptLevel, Window};
+use gpui::{AnyWindowHandle, App, AsyncApp, Global};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::worktrees::{
@@ -19,11 +19,11 @@ use multishell_daemon::{Client, ClientError, DefaultBranchName};
 use super::refresh_project;
 use super::stages::stage_of;
 use crate::agent_launch::working_agent_in;
+use crate::alerts::confirm;
 use crate::git_state::{default_branch_of, read_status_now};
 use crate::hosts::Hosts;
 use crate::platform::beep;
 use crate::shared_settings::project_in_force;
-use crate::words::t;
 use crate::workspace::{alert_in_main_window, is_trust_question_up};
 use crate::workspace_state::saved_workspace;
 
@@ -357,20 +357,6 @@ fn set_step(worktree: &Path, step: Option<BaseUpdateStep>, cx: &mut App) {
         None => steps.remove(worktree),
     };
     cx.refresh_windows();
-}
-
-/// `false` for Cancel, and where the window closes first.
-fn confirm(
-    title: &str,
-    message: &str,
-    action: &str,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl Future<Output = bool> + use<> {
-    let cancel = t!("action-cancel");
-    let buttons = [action, cancel.as_str()];
-    let answer = window.prompt(PromptLevel::Warning, title, Some(message), &buttons, cx);
-    async move { answer.await == Ok(0) }
 }
 
 #[cfg(test)]

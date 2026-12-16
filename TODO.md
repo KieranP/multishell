@@ -198,9 +198,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's panes commands:
+- [x] 3l. The helper's panes commands:
   - [x] `panes show`.
-  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
+  - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.
@@ -232,8 +232,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 5. Projects</summary>
+<details>
+<summary>[x] 5. Projects</summary>
 
 - [x] 5a. The state directory, and the Swift state file loaded and saved
       unchanged.
@@ -242,7 +242,7 @@ capture.sh does.
 - [x] 5d. The projects filter, sort menu and removal prompt.
 - [x] 5e. Project icons and tints for 25 of Swift's symbol names.
 - [x] 5f. `projects add` and `projects list`.
-- [ ] 5g. The no-selection placeholder, with New Project when there is no
+- [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
 - [x] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
       `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and
@@ -419,12 +419,12 @@ capture.sh does.
       an image's or a capped file's notice.
 - [x] 12q. The tab's change dot for images, binary, too large, unreadable and
       empty new files.
-- [ ] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
+- [x] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
       back.
-- [ ] 12s. A beep when a click cannot open a file or a switcher row's place.
-- [ ] 12t. Scrollbars in the file lists, search results, file tabs and All
+- [x] 12s. A beep when a click cannot open a file or a switcher row's place.
+- [x] 12t. Scrollbars in the file lists, search results, file tabs and All
       changes; none is drawn in code, so check on screen.
-- [ ] 12u. A file in an embedded repository or submodule read against that
+- [x] 12u. A file in an embedded repository or submodule read against that
       repository, and read again as its git moves.
 
 </details>
@@ -432,9 +432,9 @@ capture.sh does.
 <details open>
 <summary>[ ] 13. Review</summary>
 
-- [ ] 13a. Core: the comment model, kept in one review file per worktree:
-  - [ ] An unreadable file set aside with an alert, and one for a failed save.
-  - [ ] Sent comments dropped after a week; the file deleted with its worktree
+- [x] 13a. Core: the comment model, kept in one review file per worktree:
+  - [x] An unreadable file set aside with an alert, and one for a failed save.
+  - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
 - [ ] 13b. Comments on lines in file, diff and All changes tabs:
   - [ ] The composer, from the gutter's + or a drag down it, or Comment on
@@ -630,10 +630,12 @@ capture.sh does.
 <details open>
 <summary>[ ] 17. Dialogs, alerts and menus</summary>
 
-- [ ] 17a. A generic alert; the quit prompt while any terminal is live, unless
-      Settings turns it off; the close prompt for a working agent or an unsent
-      review comment; closing the window quits.
-- [ ] 17b. The unsafe-paste confirmation.
+- [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
+      live, which `multishell quit` skips; the close prompt for a working agent;
+      closing the window quits.
+- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
+      comments are in.
+- [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [ ] Multishell: About with the version and commit, Services, Hide, Hide
         Others and Show All.
