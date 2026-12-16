@@ -71,27 +71,30 @@ step that replaces them lands; what each says a user sees binds both.
   against the worktree's scheme. DNS prefetch is off.
 - **A remote image is fetched by the app from a public address alone** (user's
   call, 2026-12-03): an untrusted README could otherwise send a GET to this Mac
-  or its network, which GitHub's image proxy never reaches. WebKit hands the app
-  no `https:` load, and a content rule list matched only the name written, so
-  `https://a@127.0.0.1/` or a public name resolving to a local address got
-  through (round 14). So the page names each `https:` image, a Markdown image or
-  a raw HTML `src` or `srcset`, under the app's `multishell-remote:` scheme. The
-  app resolves its host, connects to the first public address the resolver gives
-  (public by the Ruby ssrf_filter gem's lists, Swift having none), checks TLS
-  against the host's name, and asks with no cookie or referrer. A redirect is
-  followed five times at most, `https:` only, each one resolved and checked
-  again. Only a 200 with an `image/` type is drawn, and a reply read past 32
-  MiB, its head and chunk framing counted, is refused. A `.local` host is never
-  looked up: no answer could be public, and asking can raise macOS's Local
-  Network prompt (round 22). The content policy refuses anything else naming
-  `https:`, a CSS background say; raw HTML that names `multishell-remote:`
-  itself, in a style or a `poster`, is fetched as an image is, from a public
-  address alone. Lookups run four at a time on a queue of their own: a stalled
-  resolver held a thread per image, and file reads queued behind them (round
-  15). Connections run six at a time, as a browser opens to one host: each holds
-  its reply whole, and a page of forty images held forty open (round 19). Cost:
-  a hand-written HTTP/1.1 exchange, one connection per image, and a host whose
-  first public address is unreachable from here is not tried at another.
+  or its network, which GitHub's image proxy never reaches. So the page names
+  each `https:` image, a Markdown image or a raw HTML one, under a
+  `multishell-remote:` scheme, and nothing it names over `https:` itself, a CSS
+  background say, is fetched. HTML that writes that scheme itself is fetched as
+  an image is. The app resolves its host, connects to the first public address
+  the resolver gives (public by the Ruby ssrf_filter gem's lists,
+  Rust's own `is_global` being unstable), checks TLS against the host's name,
+  and asks with no cookie or referrer. A redirect is followed five times at
+  most, `https:` only, each one resolved and checked again. Only a 200 with an
+  `image/` type is drawn, and one past 32 MiB is refused. A `.local` host is
+  never looked up: no answer could be public, and asking can raise macOS's Local
+  Network prompt (round 22). Lookups run four at a time: a stalled resolver held
+  a thread per image, and file reads queued behind them (round 15). Connections
+  run six at a time, as a browser opens to one host: each holds its reply whole,
+  and a page of forty images held forty open (round 19). Cost: one connection
+  per image, and a host whose first public address is unreachable from here is
+  not tried at another.
+- **hyper speaks HTTP over a connection we open**, not a whole client such as
+  reqwest: the address checked is then the one connected to, and a client's
+  resolver hook never sees a host written as an address.
+- **rustls checks a certificate against the system's trusted roots**, not the
+  system's own checker, which may fetch an issuer or a revocation list from any
+  address an untrusted certificate names. Cost: a revoked certificate is taken.
+  Its aws-lc-rs provider is used, as rustls deprecates its ring one.
 - **A worktree image comes through the app's own `multishell-file:` scheme**,
   the page's address being the file's own there, so relative paths resolve from
   its folder and `/` from the worktree's root, as GitHub resolves them. WebKit
@@ -176,18 +179,15 @@ step that replaces them lands; what each says a user sees binds both.
 - **A page's late report landing on a hidden tab** (round 15): disproven. A
   let-go tab offers no Rendered switch, so the model drops the report
   (AppModelRenderedPageTests).
-- **A whole reply refused for a TLS close without `close_notify`** (round 17):
-  unproven. Any receive error refuses the reply, so a cut body is never drawn;
-  img.shields.io, raw.githubusercontent.com, upload.wikimedia.org and
+- **A reply refused for a TLS close without `close_notify`** (round 17): kept.
+  It happens only to one that gives no length or chunks, whose body may then be
+  cut; img.shields.io, raw.githubusercontent.com, upload.wikimedia.org and
   avatars.githubusercontent.com all closed cleanly.
 - **A worktree image's `stopped` id left after a late stop** (round 17):
   unproven. It needs WebKit to stop a task it has finished, which no run has
   shown.
 - **Open Link from a link's context menu doing nothing** (round 17): unproven.
   It rests on WebKit sending that load as `.other`, which no run has shown.
-- **A whole reply refused when its server keeps the connection open** (round
-  18): unproven. The app asks with `Connection: close`, which RFC 9112 bids the
-  server honour, and no host found ignores it.
 - **A link's `ping` sending a request to this Mac** (round 19): disproven. A
   clicked `<a ping>` aimed at a loopback server sent nothing in three seconds,
   while a plain WebKit view pinged it at once.
@@ -196,13 +196,8 @@ step that replaces them lands; what each says a user sees binds both.
   footprint after twenty saves of an image-heavy README has not been measured.
 - **A connection slot kept by a fetch cancelled as it got one** (round 20):
   disproven. A request whose task is cancelled before it connects ends at once
-  and gives its slot back (PublicHTTPSClientTests).
+  and gives its slot back (tested in `remote_images`).
 - **A gzip reply to a request for `identity` drawn as an image** (round 20):
   left. Refused or handed on, it draws nothing either way.
 - **192.88.99.0/24 missing from the IPv4 list** (round 20): disproven.
   ssrf_filter's list as of 2026-12-03 has no such block.
-- **A chunked reply joined into a second copy** (round 21): kept. A body sent
-  with its length is a slice of the reply; a chunked one is joined, holding up
-  to twice the 32 MiB cap until the exchange returns, six at most at once.
-- **The test server's `start()` after `stop()` never returning** (round 21):
-  unproven. No test restarts a server.
