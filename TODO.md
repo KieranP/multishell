@@ -209,8 +209,8 @@ capture.sh does.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
