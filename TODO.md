@@ -206,8 +206,8 @@ capture.sh does.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
@@ -631,6 +631,12 @@ capture.sh does.
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
+- [ ] 16n. The differences 22e's sweep found:
+  - [x] The Shortcuts page's questions and recorder keys, the empty search, the
+        scope card's name, and `multishell.json` finding a project's Actions.
+  - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
+        Global column and the export's alert.
+  - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 
 </details>
 

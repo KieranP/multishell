@@ -2,7 +2,7 @@
 //! and the words its search looks through.
 
 use gpui::{Hsla, Rgba};
-use multishell_core::model::settings::ShortcutCommand;
+use multishell_core::model::settings::{SharedProjectSettings, ShortcutCommand};
 use multishell_core::shared::text::folded_contains;
 
 use super::location::{SettingsPage, SettingsScope, SettingsSection};
@@ -219,6 +219,10 @@ fn project_row_labels(page: SettingsPage) -> Vec<String> {
             t!("actions-column-command"),
             t!("actions-column-keys"),
             t!("actions-add"),
+            t!(
+                "inherited-from-file",
+                file = SharedProjectSettings::FILE_NAME
+            ),
         ],
         SettingsPage::Agents => vec![
             t!("agents-section-preferred"),
@@ -336,5 +340,14 @@ mod tests {
         assert_eq!(found("rename model"), [SettingsPage::Agents]);
         assert_eq!(found("theme files"), [SettingsPage::Appearance]);
         assert_eq!(found("ui font"), [SettingsPage::Appearance]);
+    }
+
+    #[test]
+    fn a_projects_actions_page_is_found_by_the_name_of_the_file_it_reads() {
+        let project = SettingsScope::Project("/repos/demo".into());
+        let found = pages_matching(&project, "multishell.json", |page| {
+            search_terms(page, &project)
+        });
+        assert_eq!(found, [SettingsPage::Actions]);
     }
 }

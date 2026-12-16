@@ -13,8 +13,11 @@ use crate::workspace_state::saved_workspace;
 /// Bundled, so the sidebar's branch names have a monospaced face on every machine.
 pub(crate) const EMBEDDED_FAMILY: &str = "JetBrains Mono";
 
+pub(super) const EMBEDDED_REGULAR: &[u8] =
+    include_bytes!("../../resources/fonts/JetBrainsMono-Regular.ttf");
+
 const EMBEDDED_FACES: [&[u8]; 4] = [
-    include_bytes!("../../resources/fonts/JetBrainsMono-Regular.ttf"),
+    EMBEDDED_REGULAR,
     include_bytes!("../../resources/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../resources/fonts/JetBrainsMono-Italic.ttf"),
     include_bytes!("../../resources/fonts/JetBrainsMono-BoldItalic.ttf"),

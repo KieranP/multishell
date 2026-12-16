@@ -269,12 +269,16 @@ impl Screen {
 const PASTE_BRACKETS_LENGTH: usize = 12;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::terminal::input::{committed_key, key_input};
     use crate::theme::default_theme;
 
-    pub(super) fn screen_of(columns: u16, rows: u16, settings: &TerminalSettings) -> Screen {
+    pub(in crate::terminal) fn screen_of(
+        columns: u16,
+        rows: u16,
+        settings: &TerminalSettings,
+    ) -> Screen {
         let colors = TerminalColors::new(default_theme(), settings);
         let size = TerminalSize {
             columns,

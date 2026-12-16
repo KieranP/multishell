@@ -14,6 +14,7 @@ use super::stages::{Stage, stage_of};
 use multishell_daemon::SharedSettingsReading;
 
 use crate::agent_launch::FirstTab;
+use crate::alert_words::AlertWords;
 use crate::hosts::Hosts;
 use crate::scratch_project::{Scratch, scratch};
 use crate::shared_settings::{
@@ -51,7 +52,7 @@ impl Scratch {
         });
     }
 
-    fn export(&mut self) -> Result<(), String> {
+    fn export(&mut self) -> Result<(), AlertWords> {
         let project = self.repository.clone();
         let client = self.cx.update(|cx| Hosts::client(None, cx)).unwrap();
         let exporting = self
@@ -473,11 +474,28 @@ fn an_export_over_a_file_that_will_not_parse_leaves_it_and_says_so() {
     scratch.set_own_hook("npm ci");
     scratch.write("<<<<<<< HEAD");
 
-    let problem = scratch.export().unwrap_err();
+    let words = scratch.export().unwrap_err();
 
-    assert!(problem.contains("so Export left it as it is"), "{problem}");
+    assert_eq!(words.title, "Settings not exported");
+    assert!(
+        words.message.contains("so Export left it as it is"),
+        "{words:?}"
+    );
     let file = scratch.repository.join(".multishell.json");
     assert_eq!(std::fs::read_to_string(file).unwrap(), "<<<<<<< HEAD");
+}
+
+#[test]
+fn an_export_whose_write_fails_is_told_as_any_failure_is_in_its_own_words() {
+    let mut scratch = scratch();
+    scratch.set_own_hook("npm ci");
+    let away = scratch.root.join("moved away");
+    std::fs::rename(&scratch.repository, away).unwrap();
+
+    let words = scratch.export().unwrap_err();
+
+    assert_eq!(words.title, "Something went wrong");
+    assert_eq!(words.message, "entity not found");
 }
 
 #[test]

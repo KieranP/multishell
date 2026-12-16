@@ -15,6 +15,7 @@ use self::layout::{CELL_SIDE, CONTENT_WIDTH, HEADER_HEIGHT, PaletteLayout, Step}
 use super::colors::SettingsColors;
 use super::project_pages::write_project;
 use super::window::SettingsView;
+use crate::components::screen_reader::announcement;
 use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::tooltip::WithTooltip;
 use crate::project_glyphs::{OFFERED_GLYPHS, PROJECT_GLYPH_GROUPS, ProjectGlyph};
@@ -211,7 +212,21 @@ pub(super) fn icon_palette(
                 .child(bar),
         )
         .child(group_bar(colors, cx))
+        .children(
+            highlighted_name(palette, drawn, window)
+                .map(|name| announcement("icon-palette-highlighted", name)),
+        )
         .into_any_element()
+}
+
+/// The keyboard stays on the palette, so a screen reader is told the cell the
+/// arrows reach.
+fn highlighted_name(palette: &IconPalette, drawn: ProjectGlyph, window: &Window) -> Option<String> {
+    let glyph = OFFERED_GLYPHS.get(palette.highlighted)?;
+    palette
+        .focus
+        .is_focused(window)
+        .then(|| spoken::selectable(glyph.name, *glyph == drawn))
 }
 
 /// As tall as every row, holding only those in view.

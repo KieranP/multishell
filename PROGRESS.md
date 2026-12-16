@@ -1632,6 +1632,30 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>d314a07f Drawn characters and text lines (3m)</summary>
+
+- Box-drawing, block, braille, Powerline and legacy computing characters are drawn by the app in Ghostty's shapes, so they fill their cells and join.
+- Curly, double, dotted and dashed underlines, and overlines, drawn where the font's file puts them.
+- A bar cursor straddles the edge between two cells, and cursors are one device pixel thick, as in Ghostty.
+- `minimum-contrast` leaves the colours of characters that are pictures alone.
+- A full screen of plain text paints in 1.39 ms of processor time, from 3.31 ms, and one of underlined text in 1.44 ms, from 8.01 ms.
+
+</details>
+
+<details>
+<summary>79a66186 Settings pages as Swift's, first two parts (16n)</summary>
+
+- The question about keys another command holds ends with a recording and not with any click, and one question shows at a time.
+- Escape cancels a recording whatever is held, and a key typed in another window ends it.
+- An empty Settings search has its glyph and hint, and `multishell.json` finds a project's Actions page.
+- Agent pop-ups list what the host has and the chosen one, marked where it is missing.
+- A greyed switch shows its stored position, and the flags field takes no typing while no agent is chosen.
+- A Global value wraps to two lines and is spoken whole.
+- An export whose write fails reads as any other failure.
+
+</details>
+
+<details>
 <summary>b082e684 Menus, the New Worktree sheet and removals as Swift's (22e)</summary>
 
 - An open menu and its submenus take the keyboard: arrows, letters, Return, Space and Escape, and a screen reader hears each item a key lights.
