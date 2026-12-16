@@ -72,7 +72,7 @@ fn apart(found: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
 
 /// Every index where `pattern` starts, overlapping ones included, in one
 /// pass (Knuth-Morris-Pratt): a start-by-start scan of a repeated line took 20 s.
-fn starts_of_occurrences<T: PartialEq>(text: &[T], pattern: &[T]) -> Vec<usize> {
+pub(super) fn starts_of_occurrences<T: PartialEq>(text: &[T], pattern: &[T]) -> Vec<usize> {
     if pattern.is_empty() || pattern.len() > text.len() {
         return Vec::new();
     }

@@ -436,17 +436,19 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs:
-  - [ ] The composer, from the gutter's + or a drag down it, or Comment on
+- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
+      is in file and diff tabs; All changes has none of them yet:
+  - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
-  - [ ] A draft kept while its tab is hidden or its layout changes; a second
+  - [x] A draft kept while its tab is hidden or its layout changes; a second
         composer refused over unsaved text; closing the tab asking first.
-  - [ ] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
+  - [x] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
-  - [ ] A removed line's comment shown only under the scope it was written in.
-  - [ ] All changes' folds held open two lines around a comment.
+  - [x] A removed line's comment shown only under the scope it was written in.
+  - [ ] All of it in All changes, its folds held open two lines around a
+        comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
         dot on the Review glyph while comments wait.
@@ -633,8 +635,7 @@ capture.sh does.
 - [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
       live, which `multishell quit` skips; the close prompt for a working agent;
       closing the window quits.
-- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
-      comments are in.
+- [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [ ] Multishell: About with the version and commit, Services, Hide, Hide

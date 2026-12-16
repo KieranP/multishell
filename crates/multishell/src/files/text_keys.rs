@@ -261,8 +261,10 @@ impl FileTab {
         );
         self.select(selection.with_caret(caret.point), cx);
         self.last_caret = Some(caret);
-        self.list
-            .scroll_to_item(caret.point.row, ScrollStrategy::Nearest);
+        self.list.scroll_to_item(
+            self.cards.gaps.slot_of(caret.point.row),
+            ScrollStrategy::Nearest,
+        );
         self.write_selection_clipboard(cx);
         cx.notify();
     }

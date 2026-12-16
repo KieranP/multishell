@@ -1,6 +1,9 @@
 //! Each worktree's review comments, read once as it is first listed and gone
 //! with it; see Docs/design/files/review-comments.md.
 
+pub(crate) mod chip;
+pub(crate) mod line_label;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,9 +34,9 @@ impl Review {
     }
 }
 
-struct ReviewComments {
+pub(crate) struct ReviewComments {
     directory: PathBuf,
-    /// Only worktrees with a file, so a removal deletes nothing for the rest.
+    /// Only worktrees with a file or a comment, so a removal deletes nothing for the rest.
     by_worktree: HashMap<WorktreeId, Review>,
     worktrees_read: HashSet<WorktreeId>,
     /// Stops repeat alerts until a save lands. Apart from the state file's, so
@@ -176,19 +179,63 @@ fn unreadable_message(unreadable: &UnreadableReviewFile) -> String {
     }
 }
 
+pub(crate) fn comments_in<'a>(worktree: &WorktreeId, cx: &'a App) -> &'a [ReviewComment] {
+    cx.try_global::<ReviewComments>()
+        .and_then(|reviews| reviews.by_worktree.get(worktree))
+        .map_or(&[], |review| &review.comments)
+}
+
+/// Written off the main thread at once, a comment being rarer than a keystroke;
+/// the file's ticket keeps the writes in order. `false` where nothing changed,
+/// as for a worktree no longer listed.
+pub(crate) fn change_comments(
+    worktree: &WorktreeId,
+    cx: &mut App,
+    change: impl FnOnce(&mut Vec<ReviewComment>),
+) -> bool {
+    let is_listed = saved_workspace(cx).is_some_and(|it| it.worktree(worktree).is_some());
+    if !is_listed || !cx.has_global::<ReviewComments>() {
+        return false;
+    }
+    let before = comments_in(worktree, cx);
+    let mut comments = before.to_vec();
+    change(&mut comments);
+    // Taking the global to write redraws every tab reading it.
+    if comments == before {
+        return false;
+    }
+    let reviews = cx.global_mut::<ReviewComments>();
+    let directory = &reviews.directory;
+    let review = reviews
+        .by_worktree
+        .entry(worktree.clone())
+        .or_insert_with(|| Review {
+            file: Arc::new(ReviewFile::new(worktree, directory)),
+            comments: Vec::new(),
+        });
+    review.comments.clone_from(&comments);
+    let file = review.file.clone();
+    save_in_background(file, comments, cx);
+    true
+}
+
+fn save_in_background(file: Arc<ReviewFile>, comments: Vec<ReviewComment>, cx: &mut App) {
+    let ticket = file.issue_ticket();
+    let saving = cx.background_spawn(async move { file.save(&comments, &ticket) });
+    cx.spawn(async move |cx| {
+        let outcome = saving.await;
+        cx.update(|cx| report_save(outcome, cx));
+    })
+    .detach();
+}
+
 /// The worktrees are gone from disk, and their comments with them.
 pub(crate) fn delete_review_files(worktrees: &[WorktreeId], cx: &mut App) {
     if !cx.has_global::<ReviewComments>() {
         return;
     }
     for file in cx.global_mut::<ReviewComments>().empty(worktrees) {
-        let ticket = file.issue_ticket();
-        let deleting = cx.background_spawn(async move { file.save(&[], &ticket) });
-        cx.spawn(async move |cx| {
-            let outcome = deleting.await;
-            cx.update(|cx| report_save(outcome, cx));
-        })
-        .detach();
+        save_in_background(file, Vec::new(), cx);
     }
 }
 
@@ -211,6 +258,12 @@ fn report_save(outcome: Result<(), ReviewSaveError>, cx: &mut App) {
         let title = t!("error-something-went-wrong");
         alert_in_main_window(&title, &error.to_string(), cx);
     }
+}
+
+/// Comments kept in `directory`, none of them yet.
+#[cfg(test)]
+pub(crate) fn set_comments_for_test(directory: PathBuf, cx: &mut App) {
+    cx.set_global(ReviewComments::new(directory));
 }
 
 #[cfg(test)]

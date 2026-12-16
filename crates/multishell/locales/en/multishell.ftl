@@ -20,6 +20,7 @@ branch-name-clashes = git will not make { $branch } beside the branch { $existin
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
 close-pane-title = Close this pane?
 close-tab-title = Close this tab?
+close-review-draft-message = The review comment being written in it is lost with it.
 dialog-agent-still-working = An agent here reported that it is still working. Closing ends it.
 empty-add-project = Add a project to get started
 empty-add-project-detail = Point Multishell at a git repository. Its worktrees appear in the sidebar, and each one gets its own set of terminals.
@@ -919,6 +920,27 @@ error-unmoved-review-message =
     It could not be moved aside, so it stays at { $path } and its comments are not shown.
 
     { $error }
+review-add = Add comment
+review-card = { $lines }, { $state }
+review-chip-lines-changed = Lines changed
+review-chip-outdated = Outdated
+review-chip-sent = Sent to { $agent }
+review-chip-to-send = To send
+review-comment-on-lines = Comment on Lines…
+review-composer-line = Comment on line { $line }
+review-composer-lines = Comment on lines { $first }–{ $last }
+review-composer-placeholder = What should the agent change here?
+review-composer-removed-line = Comment on removed line { $line }
+review-composer-removed-lines = Comment on removed lines { $first }–{ $last }
+review-delete = Delete
+review-dismiss = Dismiss
+review-edit = Edit
+review-line = Line { $line }
+review-lines = Lines { $first }–{ $last }
+review-quote-heading = When you wrote it, the lines read:
+review-removed-line = Removed line { $line }
+review-removed-lines = Removed lines { $first }–{ $last }
+review-save = Save
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.

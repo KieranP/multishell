@@ -16,6 +16,7 @@ use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_heig
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
+use super::text_selection::SelectedColumn;
 use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
 use crate::appearance::Appearance;
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
@@ -97,6 +98,8 @@ impl FileTab {
         let Shown::Text(rows) = &self.shown else {
             return div().into_any_element();
         };
+        let rows = &rows.clone();
+        self.settle_cards(rows, window, cx);
         let theme = cx.global::<Appearance>().theme;
         let (family, size) = file_font(cx);
         let height = row_height(size);
@@ -115,6 +118,10 @@ impl FileTab {
             && let Some(column) = columns.get_mut(selection.column.index())
         {
             column.selected = Some(selection.range.clone());
+        }
+        for (index, column) in columns.iter_mut().enumerate() {
+            let side = SelectedColumn::at(index, split);
+            column.gutter_mark = self.gutter.mark_in(side);
         }
         let stepped = self.stepped_rows(cx);
         let widest_text = widest_chars(&columns) as f32 * digit_width;
@@ -427,6 +434,7 @@ impl Render for FileTab {
             Shown::Nothing => Some(div().into_any_element()),
         };
         let body = body.unwrap_or_else(|| self.text_body(window, cx));
+        self.take_keyboard_from_undrawn_composer(window, cx);
         let takes_find = matches!(self.shown, Shown::Text(_) | Shown::Notice(_));
         let overlay = self.find_overlay(cx);
         let menu = self.open_bar_menu(content.offered, theme, metrics, cx);

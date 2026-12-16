@@ -361,6 +361,11 @@ fn bind_keys(cx: &mut App) {
         text_field::multi_line_shortcuts(),
         cx,
     );
+    bind_keys_in(
+        text_field::DRAFT_KEY_CONTEXT,
+        text_field::draft_shortcuts(),
+        cx,
+    );
     bind_keys_in(quick_switcher::KEY_CONTEXT, quick_switcher::shortcuts(), cx);
     bind_keys_in(
         quick_switcher::FIELD_KEY_CONTEXT,
@@ -501,6 +506,7 @@ mod tests {
                 .chain(terminal::find_shortcuts(os))
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
+                .chain(text_field::draft_shortcuts())
                 .chain(files_panel::search_shortcuts())
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())

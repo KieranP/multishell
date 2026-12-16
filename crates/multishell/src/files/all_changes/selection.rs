@@ -501,7 +501,7 @@ impl DragSelecting for AllChangesTab {
         cx.notify();
     }
 
-    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+    fn release_rows(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.button == MouseButton::Left {
             self.end_selecting(cx);
         }
