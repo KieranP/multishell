@@ -15,7 +15,14 @@ const SOURCES: [&str; 6] = [
     "../../Cargo.toml",
 ];
 
+/// What a bundle's build sets, so that About names the commit its Info.plist does.
+const GIVEN_COMMIT: &str = "MULTISHELL_COMMIT";
+
 fn main() {
+    println!("cargo::rerun-if-env-changed={GIVEN_COMMIT}");
+    if std::env::var_os(GIVEN_COMMIT).is_some() {
+        return;
+    }
     for source in SOURCES {
         println!("cargo::rerun-if-changed={source}");
     }
@@ -31,7 +38,7 @@ fn main() {
         status.extend(SOURCES);
         let is_dirty = git(&status).is_some_and(|changed| !changed.is_empty());
         let mark = if is_dirty { "-dirty" } else { "" };
-        println!("cargo::rustc-env=MULTISHELL_COMMIT={commit}{mark}");
+        println!("cargo::rustc-env={GIVEN_COMMIT}={commit}{mark}");
     }
 }
 

@@ -1333,3 +1333,44 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - `worktrees show` names a merge or rebase stopped there and the step of an update under way.
 
 </details>
+
+<details>
+<summary>966703ad Programs' clipboard and colour queries (3j)</summary>
+
+- A program's clipboard write lands, and its read is answered where the Ghostty file says `clipboard-read = allow` (OSC 52 and kitty's 5522).
+- A program that asked to hear of pastes is told of one and reads the text itself.
+- Programs that ask are told the theme's colours and whether it is light or dark, and hear it turn.
+- The cursor is a lock at a password prompt. Secure keyboard entry on macOS is still open.
+
+</details>
+
+<details>
+<summary>71cef597 The macOS app bundle (19a)</summary>
+
+- `make app` and `make release` build Multishell.app, and `make install` puts the release one in `INSTALL_DIR`.
+- A debug bundle has its worktree's name, bundle id, state file and socket.
+- Each bundle carries the licences of the crates it links, and a crate published without a text fails `make test`.
+- About names the bundle's version and commit.
+- `make clean` removes a build folder cargo did not create, which it refused.
+
+</details>
+
+<details>
+<summary>0ffd6030 The worktree menu in the header and on cards (17e, 15f)</summary>
+
+- The detail header and board cards have the worktree's menu, the same one as its sidebar row.
+- Rename from either opens the field on the sidebar's row, expanding the project or section that hides it.
+- A long branch name in the header, or under a custom name, gives up its prefix before its leaf, and the header's names have tooltips.
+- A test holds the quick switcher to listing no greyed command.
+
+</details>
+
+<details>
+<summary>bb8ef785 One question at a time (17d)</summary>
+
+- One question stands at a time in the whole app: a click for a second beeps, whichever window it is in.
+- A question closes, answered no, as the worktree, project, tab, pane or window it is about goes.
+- Linux draws its own alerts, which take Return and Escape.
+- An alert a click in Settings can cause is shown over Settings while it is in front.
+
+</details>

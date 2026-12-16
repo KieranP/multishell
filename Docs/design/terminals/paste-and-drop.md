@@ -40,13 +40,21 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   bracketed paste, macOS's bash 3.2 or a REPL; refused unasked, it typed nothing
   and said nothing. The sheet goes if its pane ends, and a paste under another
   sheet is refused.
-- **A program's clipboard read or write libghostty would ask about is still
-  refused unasked**, OSC 52 and kitty's protocol alike. Cost: a program that
-  reads the clipboard that way gets nothing here.
-- **A read with nothing to hand back is unavailable, not refused**, answered
-  before libghostty's callback returns, as Ghostty's app does. Started first and
-  refused after, an empty clipboard read as a denial to a kitty-protocol
-  program.
+- **A program's clipboard read or write Ghostty would ask about is refused
+  unasked**, OSC 52 and kitty's protocol alike. A write lands by default, and a
+  read needs the user's `clipboard-read = allow`. Cost: without that line a
+  program that reads the clipboard gets nothing here.
+- **A program may always list what the clipboard holds**, as in kitty, which is
+  text or nothing.
+- **A program that hears of pastes (mode 5522) is told of the user's paste and
+  reads it itself**, with no leave needed for that one read and no question
+  about unsafe text, as nothing is typed. A drop and `panes paste` still type.
+- **One app answers a program**, the one whose pane has the keyboard before any
+  other attached to the session. With none attached the host refuses, so no
+  program is left waiting.
+- **A read with nothing to hand back succeeds with nothing**, as Ghostty's app
+  answers. Refused instead, an empty clipboard read as a denial to a
+  kitty-protocol program.
 - **A copied image pastes as a file saved to the drops directory**, since a pane
   takes only text and an agent reads an image from a file.
 - **Text beats an image**, as Office and Keynote put a picture of a copied
@@ -65,7 +73,7 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   picture copied twice is one file there.
 - **Only the user's own paste saves an image.** A paste key `panes key` presses
   types the path their paste saved, else nothing, so no script fills the disk. A
-  program's read is to do the same once programs may read the clipboard.
+  program's read hands back that path the same way.
 - **A PNG, JPEG, GIF or WebP is written as it came**, 3 ms for a 6 MB PNG;
   re-encoding a 12 MP JPEG as PNG took 877 ms and tripled it, and a GIF lost its
   animation. Each is written as it is read, so one image at a time is held.

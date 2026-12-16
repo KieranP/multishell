@@ -10,14 +10,14 @@ use super::dropped_files::FilesOverPane;
 use super::*;
 use crate::drops_directory::DropsDirectory;
 
-struct PaneWithDrops {
-    files: FilesOverPane,
+pub(super) struct PaneWithDrops {
+    pub(super) files: FilesOverPane,
     drops: PathBuf,
     _scratch: TempDir,
 }
 
 impl PaneWithDrops {
-    fn new(files: FilesOverPane) -> PaneWithDrops {
+    pub(super) fn new(files: FilesOverPane) -> PaneWithDrops {
         PaneWithDrops::with_drops_named("drops", files)
     }
 
@@ -35,7 +35,7 @@ impl PaneWithDrops {
         }
     }
 
-    fn copy(&self, images: &[(ImageFormat, &[u8])], text: Option<&str>) {
+    pub(super) fn copy(&self, images: &[(ImageFormat, &[u8])], text: Option<&str>) {
         let mut entries: Vec<_> = images
             .iter()
             .map(|(format, bytes)| Image::from_bytes(*format, bytes.to_vec()).into())
@@ -47,15 +47,15 @@ impl PaneWithDrops {
             .write_to_clipboard(ClipboardItem { entries });
     }
 
-    fn paste(&mut self) {
+    pub(super) fn paste(&mut self) {
         self.files.pane.press(KeybindAction::PasteFromClipboard);
     }
 
-    fn typed_before_end(&mut self) -> String {
+    pub(super) fn typed_before_end(&mut self) -> String {
         self.files.typed_before_end().replace("\r\n", "")
     }
 
-    fn saved(&self) -> Vec<PathBuf> {
+    pub(super) fn saved(&self) -> Vec<PathBuf> {
         let mut saved: Vec<PathBuf> = entries_of(&self.drops)
             .iter()
             .flat_map(|directory| entries_of(directory))

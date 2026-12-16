@@ -99,14 +99,24 @@ it reads. Newest at the bottom.
   without the keyboard (terminals/links.md). A monitor per pane ran every click
   past every pane's hit test.
 - **A program asking whether the terminal is light or dark is told the theme's
-  answer**, not the system's.
-- **Secure keyboard entry is on while a pane at a password prompt has the
-  keyboard**, which libghostty spots by the program turning echo off. Off
-  altogether where the user's `macos-auto-secure-input` says so, as
-  accessibility and snippet tools need. It is one switch for the whole Mac, so
-  every enable is balanced and it is let go while another app is in front.
-- **Cost: the pane shows libghostty's lock cursor at the prompt**, not whether
-  macOS took the switch, and a keybind toggle shows nothing.
+  answer**, not the system's, and one that asked to hear of it (mode 2031) is
+  told as the theme turns. One asking for the colours themselves gets those its
+  pane is drawn in. Cost: with two apps on one session, the last to set a theme
+  is the one a program hears.
+- **The cursor is a lock at a password prompt**, as in Ghostty, even where the
+  program hid it. The session's host looks for a program reading a line it does
+  not echo, every 200 ms while the pane has the keyboard, nothing announcing it.
+- **Cost: on a Mac, another app that watches the keyboard can still see a
+  password typed in a pane.** The lock marks a password prompt and nothing more.
+  macOS turns secure keyboard entry on only through Carbon's
+  `EnableSecureEventInput` and `DisableSecureEventInput`, which no crate wraps
+  safely, and this code holds no `unsafe`. So `macos-auto-secure-input` is read
+  and does nothing, and no menu item or setting offers it.
+- **Secure keyboard entry, once it can be had**, goes on while a pane at a
+  password prompt has the keyboard, and stays off where
+  `macos-auto-secure-input` says so, as accessibility and snippet tools need. It
+  is one switch for the whole Mac, so every enable is balanced and it is let go
+  while another app is in front.
 - **The right-hand Option key is told apart**, so `macos-option-as-alt = left`
   leaves the right one typing accents.
 - **An astral character an input method commits in two UTF-16 halves is joined

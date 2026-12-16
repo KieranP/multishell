@@ -20,7 +20,7 @@ use crate::terminal::pointer_routing::{
     MouseCapture, WheelRoute, asks_for_link, first_held, program_button, released_unheard,
     wheel_arrow, wheel_route,
 };
-use crate::terminal::screen::PointerReport;
+use crate::terminal::screen::{PasteOrigin, PointerReport};
 use crate::terminal::wheel_scroll::{
     WheelDelta, WheelRule, WheelScroll, sideways_wheel_button, viewport_scroll, wheel_button,
 };
@@ -126,12 +126,17 @@ impl TerminalPane {
     }
 
     fn paste_on_middle_click(&mut self, cx: &mut Context<Self>) {
-        let text = match self.settings.middle_click_action {
-            MiddleClickAction::ClipboardPaste => self.clipboard_text(InputSource::User, cx),
-            MiddleClickAction::PrimaryPaste => selection_clipboard::read(cx),
-            MiddleClickAction::Ignore => None,
+        let (text, origin) = match self.settings.middle_click_action {
+            MiddleClickAction::ClipboardPaste => (
+                self.clipboard_text(InputSource::User, cx),
+                PasteOrigin::Clipboard,
+            ),
+            MiddleClickAction::PrimaryPaste => {
+                (selection_clipboard::read(cx), PasteOrigin::Selection)
+            }
+            MiddleClickAction::Ignore => return,
         };
-        let _nothing_to_paste = self.paste(text, cx);
+        let _nothing_to_paste = self.paste_copied(text, origin, cx);
     }
 
     /// A move over the pane with no button of its held.
