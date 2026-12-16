@@ -1,83 +1,63 @@
-# Terminals, shells and frontends
+# Terminals and shells
 
-What a terminal engine, a shell, a command wrapper or a second frontend needs
-beyond the code itself.
+What another shell, a command wrapper or a change of terminal engine needs
+beyond the code itself. Paths are from `crates/multishell-daemon/`.
 
-- **A terminal engine.** There is one, named outright where the Mac half builds
-  the model (design/terminals/engine-and-config.md). A replacement implements
-  the surface-host protocol and is passed to the model there.
-- **What a host owes**: the session environment to the child, a finished command
-  reported if the engine can tell, paste framed as a bracketed paste, typed text
-  sent unbracketed as keystrokes so a shell runs the line, and each session's
-  pty path and foreground pid where it knows them, without which Debug Info puts
-  every pane under Other processes.
-- **A host pastes copied files as the delegate's `textForPastedFiles` words
-  them**, so an agent gets mentions, and a copied image as a file saved to the
-  drops directory, only for the user's own paste
-  (design/terminals/paste-and-drop.md).
-- **A host that cannot give a pane's text, frame, last drawn image or terminal
-  memory returns `nil`**: `panes read`, `tabs show` and `debug screenshot` are
-  refused or leave it out, and Debug Info counts that memory in the app's row. A
-  host that sends no search counts through `didCount` leaves `panes find`
-  printing what it has at its two-second limit.
-- **A host judges a clicked link itself** before anything opens it, and hands a
-  text file to the delegate's `didAskToEdit` for the user's editor. Nothing
-  forces either. Left to libghostty, a link once ran whatever a program printed,
-  and from Ghostty `ad97d33` one from a pane's text opens nothing
-  (design/terminals/links.md).
-- **Two engines at once needs a multiplexer**, one host per kind and a map from
-  session to kind, so a running terminal keeps the engine that opened it.
-- **A shell with command-status hooks.** A folder in the libraries' resources,
-  copied whole in the manifest, whose init file carries the helper's and the
-  agents' placeholders and joins the rest through `# include` lines, a
-  `leading-path` file of its own among them. Then a path in `Paths`, a generator
-  in the integration scripts, a write in `ShellIntegration.write`, and a case in
-  `ShellLaunch.initFileArguments`, the one way in for both a fresh tab and the
-  shell taking over when an agent quits. Add its generated file to
-  `everyGeneratedFileParsesInItsShell` and
-  `everyPlaceholderIsFilledInAndTheAgentsAreNamed`. A shell macOS does not ship
-  gets its Homebrew paths in `InstalledShells`, as fish has, so a machine
-  without it drops those tests' cases.
-- **It reports a command started and finished through the helper**, naming the
-  program where it is one of the agents, and does nothing when the session
-  variable is unset.
-- **The engine's own shell integration is off**
-  (design/terminals/shell-integration.md), so prompt marks, the directory
-  report, the cursor's shape and the `sudo` and `ssh` wrappers are the new
-  shell's scripts to write, bar what it writes itself, as fish 4 does its marks
-  and directory. Without them its panes go without click-to-move, a clicked
-  relative path resolves from where the pane started, and the shape and the
-  wrappers are gone.
-- **`ShellIntegration.write`'s new parameter takes a default**, so the test
-  callers that pass every path still compile without it, and write that shell's
-  file into the debug build's own integration folder.
-- **As a login shell it runs agents' lines only if it is in
-  `ShellInvocation.interactiveLoginShells`**; left out, they run through
-  `/bin/sh` and miss its PATH. One whose syntax is not sh's also needs a branch
-  picking its `leading-path` file in
-  `ShellIntegrationScripts.leadingPathStatement(forShellNamed:)`, as fish has,
-  or the line opens with a statement it cannot parse.
-- **A shell that reads quotes unlike sh needs a branch in `ShellLine`'s scan**,
-  as fish has for `\'` inside single quotes, or a placeholder in a custom agent
-  or editor line runs as its variable's name (ShellLineTests). Every word the
-  app types still goes through `AnyShellQuoting`, so check the new shell reads
-  its spelling alike.
-- **Add it to the searched shells if Homebrew leaves it out of `/etc/shells`**,
-  and give it a row in COMPAT.md's table: the picker offers it, so a reader has
-  to be told what it does not get.
-- **A command wrapper.** A function in each shell's `command-wrappers` file,
-  zsh's, bash's and fish's, run only where the user's
-  `shell-integration-features` name it and standing back where they have a
-  function of that name. Nothing holds the three files to one list. The bash one
-  must also run under macOS's bash 3.2, which
-  ShellIntegrationScriptsTests+CommandWrappers runs beside Homebrew's.
-- **A second frontend.** A target in this package depending on the five
-  libraries, the package exporting no library product; fix the model to its view
-  type once, and implement the platform, surface host and notifier ports.
-- **A port may do less.** Trash may delete outright, handing over to a running
-  copy may return and leave the alert standing, a platform with no display link
-  may never call back and leave the frame rate blank, and a notifier that needs
-  no permission answers unavailable to both questions, which keeps the settings
-  page from promising a dialog. A platform with no windows or menu bar lists
-  none, and refuses every `window` request, choosing a menu item and
-  `debug screenshot`.
+## The terminal engine
+
+- **There is one, libghostty-vt, in two places**: the daemon keeps a session's
+  state in one and the app draws each pane from another
+  (rust-daemon/overview.md). A replacement has to serve both, and must give what
+  the app builds on: OSC 133 marks, OSC 7501, Kitty keys and images, a VT
+  snapshot of the screen, and reflow on a resize.
+- **What Ghostty's app did around its engine is ours**: drawing, key encoding,
+  the config file, links, paste safety and the clipboard. A newer libghostty-vt
+  can change the engine's half of one, so after moving its pin read what it says
+  of each.
+- **A program's queries are answered once**, by the daemon, but for the
+  clipboard's, which only the app can read. The app's engine sees the same bytes
+  and its other answers are dropped, or a program would read each twice.
+
+## A shell with integration
+
+- **Its scripts are a folder in `resources/shell-integration/`**, an init file
+  that joins the others through `# include` lines. Name each in
+  `src/shell_integration/scripts.rs`, with the function that makes the startup
+  file, and write that file in `contents` in `src/shell_integration.rs`.
+- **How it is started so only our sessions read that file** is an arm of
+  `shell_start` in `src/shell_integration/launch.rs`. It must read the user's
+  own startup files first and write to none of them.
+- **As a login shell it runs agents' and actions' lines only if
+  `command_line_invocation` names it.** Left out, they run through `/bin/sh` and
+  miss the PATH its startup files give.
+- **One whose syntax is not sh's needs a `leading-path` file** and an arm in
+  `leading_path_statement`, as fish has, or every such line opens with a
+  statement it cannot parse.
+- **One that reads quotes unlike sh needs a branch in `ShellLine`**, in
+  `multishell-core/src/integrations/shells/line.rs`, as fish has for `\'` inside
+  single quotes. Without it a placeholder in a custom agent or editor line runs
+  as its variable's name. Check that it reads `any_shell_quoted`'s spelling too.
+- **It does nothing when the pane variable is unset**, since a shell the user
+  starts outside the app may read the same file.
+- **The scripts owe what the engine's own integration would do**: prompt marks,
+  the directory report, the title, the cursor's shape, and the `sudo` and `ssh`
+  wrappers. Leave out what the shell writes itself, as fish 4 does its marks and
+  directory. Without them click-to-move is gone and a relative path clicked is
+  looked for where the pane started.
+- **It reports a command's start and end through the helper**, naming the
+  program where it is one of the agents.
+- **Add it to `EXTRA_SHELL_NAMES_TO_SEARCH` if Homebrew leaves it out of
+  `/etc/shells`**, and give it a row in COMPAT.md's table. The picker offers
+  every shell it finds, so a reader has to be told what one does not get.
+- **Its generated file is parsed by the shell itself** in
+  `script_tests/generated_files.rs`. Add it there. Where macOS does not ship the
+  shell, a machine without it must drop the case, and the Linux container needs
+  it installed, in `Scripts/linux/Containerfile`.
+
+## A command wrapper
+
+- **It is a function in each shell's `command-wrappers` file**, zsh's, bash's
+  and fish's. Nothing holds the three to one list.
+- **It is defined only where the user's `shell-integration-features` name it**,
+  and stands back where they have a function of that name.
+- **The bash one must run under macOS's bash 3.2** as well as a 5.

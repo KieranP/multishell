@@ -71,9 +71,9 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   `{"bytes":[…]}` (`protocol/wire_path.rs`). A value JSON refuses fails its own
   request with `Unencodable`, never the process or the connection. Git's paths,
   its arguments, a hook's `cd` and a Trash entry's name are bytes too. The state
-  file keys a worktree's port, tabs and name by its path as JSON text, as
-  Swift's did, so a worktree git lists at a folder that is not UTF-8 is left out
-  of the sidebar rather than failing every save.
+  file keys a worktree's port, tabs and name by its path as JSON text, so a
+  worktree git lists at a folder that is not UTF-8 is left out of the sidebar
+  rather than failing every save.
 
 ## Worktrees
 
@@ -83,16 +83,16 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   connection's read loop, so a slow git or a hook never holds up a pty.
 - **`JudgeRemoval` goes before the pre-delete hook**: refused over work held
   there, or told another directory took the path, where no hook runs.
-- **The branch goes last, in its own request.** Swift deleted it after the
-  post-delete hook; one removal request would have run it before. `RemoveBranch`
-  keeps a branch the project's checkout is on and the one origin names as its
-  default, and a detached checkout keeps none. A refusal carries the branch's
-  tip; Force Deletion forces only while it is still there.
+- **The branch goes last, in its own request**, after the post-delete hook,
+  which may want to push it. One request for the lot would delete it first.
+  `RemoveBranch` keeps a branch the project's checkout is on and the one origin
+  names as its default, and a detached checkout keeps none. A refusal carries
+  the branch's tip; Force Deletion forces only while it is still there.
 - **A refused or stopped add deletes a branch it made**, unless git lists the
   worktree. A stopped one also force-removes the worktree git had begun, and the
   folders it made that are empty. A worktree listed before git ran, or on
   another branch, is never taken as this add's, so adding one twice is refused.
-- **Hooks** run through the host's login shell, as Swift's did, with
+- **Hooks** run through the host's login shell, with
   `MULTISHELL_PROJECT_PATH`, `_PROJECT_NAME`, `_WORKTREE_PATH`, `_BRANCH` and
   `_PORT` (unset before a worktree has a block). A timeout hangs up on the
   hook's group, then kills it 3 s later; Cancel stops it the same way.
@@ -182,9 +182,9 @@ Version 10 added these, each run off the read loop.
 - **`FindEditors`** (version 12) answers the catalogue editors whose command is
   on the login shell's PATH. The app adds the applications Launch Services knows
   by bundle id, a lookup the daemon, with no AppKit, cannot make.
-- **`AskLoginShellAgain`** runs the host's login shell afresh and answers once it
-  has, so the finds sent after it look on the PATH it gives. The app sends it on
-  a Refresh. A daemon under test answers without starting the shell.
+- **`AskLoginShellAgain`** runs the host's login shell afresh and answers once
+  it has, so the finds sent after it look on the PATH it gives. The app sends it
+  on a Refresh. A daemon under test answers without starting the shell.
 - **`RunEditor`** (version 14, its place 16) runs an editor's own command on a
   worktree or a file, at a line and column where one is given, through the
   project's shell, and answers as it ends, which may be as the editor closes.
@@ -207,10 +207,10 @@ output, and in no snapshot (Docs/design/terminals/images.md).
 
 Docs/design/agents/ says what a user sees.
 
-- **The daemon keeps each session's agent state**, Swift's SessionStates rules
-  ported whole: reports, workers, program holds and pid sweeps land there, so a
-  remote agent's dot is right while no app is connected. The app draws the
-  summary it is sent and decides nothing about states.
+- **The daemon keeps each session's agent state**: reports, workers, program
+  holds and pid sweeps land there, so a remote agent's dot is right while no app
+  is connected. The app draws the summary it is sent and decides nothing about
+  states.
 - **A summary carries the detail a row draws**: the state's age, its note's
   message, the workers, the agent at the prompt, whether one is working and its
   conversation id. PROTOCOL_VERSION 5 added these and the events below.
@@ -234,8 +234,8 @@ Docs/design/agents/ says what a user sees.
   environment, captured once per daemon with `HISTFILE=` empty and an 8 s bound.
   A run keeps 1 MiB of each stream and stops reading 250 ms after the agent
   exits, so a child left holding its output holds no reader. The prompt is one
-  argument, which Linux caps at 128 KiB: the diff is cut at Swift's 20,000 bytes
-  and each commit subject at 300.
+  argument, which Linux caps at 128 KiB: the diff is cut at 20,000 bytes and
+  each commit subject at 300.
 
 ## Checking
 

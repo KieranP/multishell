@@ -43,8 +43,8 @@ Docs/design/remote-hosts.md says what a user sees.
   `multishell projects add` run there adds the project on that host, and hooks
   report as they do locally. A second app's daemon of the same build on that
   host would find the socket taken and serve shells without it.
-- **Projects** carry a host (`host`, from step 5); none is this machine, so a
-  Swift-written state file loads unchanged. A project's id is its path alone, so
+- **Projects** carry a host (`host`); none is this machine, so a state file the
+  Swift app wrote loads unchanged. A project's id is its path alone, so
   one path is a project on one host only; adding it on a second is refused.
 - **Per host**: the app sends each host's daemon a `WatchGit` order of that
   host's projects, so a remote project is checked for missing like a local one,

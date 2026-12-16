@@ -1,56 +1,36 @@
 # How strict the compiler and the lints are
 
-- **Every target imports each module it uses** (`MemberImportVisibility`).
-  Without it a file could use another module's extension members while any file
-  in its target imported that module, so a clean build proved no import dead:
-  three imports removed on that evidence were needed, and 56 files used a module
-  they never imported.
-- **`any` is written on every existential** (`ExistentialAny`), and **a warning
-  fails the build**, bar the grammar packages' own, which are printed but reach
-  none of our targets (dependencies.md).
-- **StrictMemorySafety is off**: 427 sites, nearly all libghostty's C API and
-  Darwin's, each wanting an `unsafe` that says nothing a reader can act on.
-  `InternalImportsByDefault` and `ImmutableWeakCaptures` found nothing here, so
-  they are left for Swift 7 to turn on.
-- **swift-format rules still off**, listed here because `.swift-format` is JSON
-  and takes no comments: `NoLeadingUnderscores` (a persisted `_0` coding key),
-  `UseWhereClausesInForLoops` (a `guard … continue` reads as the rest do),
-  `NeverForceUnwrap` and `NeverUseForceTry` (SwiftLint's own rules cover
-  Sources), `AllPublicDeclarationsHaveDocumentation` (733 undocumented), and
-  `BeginDocumentationCommentWithOneLineSummary`, 965 doc comments written as
-  prose.
-- **SwiftLint's layout rules run beside swift-format where the two agree**;
-  where they disagree, as on brace placement after a full header, import order
-  and a lone wrapped element's trailing comma, swift-format's answer stands.
-  They cost about 0.3 s of SwiftLint's 1.1 s uncached; swift-format takes 7 s
-  serial and 1.5 to 4 s with `--parallel`.
-- **SwiftLint is pinned by `swiftlint_version`**, and any other version refuses
-  to run. With every rule on, a newer SwiftLint would switch its new rules on
-  unasked, so a bump is when they are reviewed. Locally, Homebrew's must match.
-- **Tests may do what Sources may not** (`Tests/.swiftlint.yml`): stop on a
-  broken fixture, run a suite as long as its cases, and keep `#expect(x == [])`
-  over `isEmpty`, since it prints `x` when it fails.
-- **Size and complexity limits sit just above the largest that exists**, to stop
-  growth rather than force a split. Those over them by choice are marked:
-  `SVGPathParser.path(fromData:)` (kept whole on 2026-09-30),
-  `Workspace.init(from:)`, a field per line, and the exhaustive switches holding
-  one case per control request, command group, key or settings page, so a new
-  one cannot go unanswered; `WorkspaceStore` passes 400 lines because every
-  writer of its `private(set)` state must live in the file, and `AppModel`
-  because no extension may hold a stored property.
+The lints are in the workspace's `Cargo.toml` and apply to every crate.
+
+- **A warning fails `make lint`**, which runs `cargo fmt --check` and clippy
+  over every target with `-D warnings`. A plain `cargo build` only prints it, so
+  a half-finished edit still builds.
+- **`unwrap`, `expect`, `panic!`, `unreachable!`, `todo!` and `unimplemented!`
+  are denied**: a panic in the app can take every terminal in the window with
+  it, and one in a host's daemon every shell there. Return early, or make the
+  type say the value is there.
+- **Tests may use the first three**, since a panic is how a test fails.
+  `clippy.toml` allows them in a `#[test]` and in a `#[cfg(test)]` module only.
+  A file in a crate's `tests/` folder and `multishell-test-support` count as
+  neither, so each opens with its own `#![allow(...)]`.
+- **`unsafe` is denied everywhere but in the files rust-port.md lists**, each
+  with `#![expect(unsafe_code, reason = "...")]`. `undocumented_unsafe_blocks`
+  asks each block for its `// SAFETY:`.
+- **Write `#[expect]`, not `#[allow]`, for a lint you mean to break.** An
+  `expect` whose lint no longer fires is itself a warning, so it goes when its
+  cause does. Give the reason, above all for a field or variant only one system
+  uses.
+- **`dead_code` is checked one system at a time.** Code only macOS calls is dead
+  on Linux, and `make lint` on a Mac does not see it. `cargo check --target
+  aarch64-unknown-linux-gnu -p <crate>` does.
+- **`too_many_arguments` is allowed on the function, not raised in
+  `clippy.toml`**, so each function that takes more than seven is a choice
+  someone made.
+- **The toolchain is not pinned.** `rust-version` is only the oldest that
+  builds, so a newer clippy can fail a tree that was clean. Fix what it finds.
+- **There are no limits on size or complexity.** Whether a module holds one
+  concern, as CLAUDE.md asks, is judged by a reader.
 - **Enum cases are alphabetical unless the order means something**: what a
-  picker, the board, a strip or the helper's usage error lists in that order,
-  the order file lists are placed or a create or remove's stages run, the badge
-  fit's widest-first, a level's mildest-first so the later case is the worse,
-  and the bottom-to-top order a Debug Info tile stacks its bands in. Each such
-  enum is marked with its reason. SwiftLint checks top-level enums only; a
-  nested one follows the rule unchecked and unmarked.
-- **A type's extension in its own file is folded into it**, except where it
-  keeps a memberwise init synthesized, and `WorkspaceStore`'s concerns, which
-  must share its file. Those are marked.
-- **SwiftLint's analyzer is not run.** Tried on 2026-10-09: over 30 minutes for
-  one pass, `unused_declaration` found 4 and all 4 were wrong (a `@State` read
-  through `$`, a protocol witness, a kept-alive `let`), and `unused_import`
-  mostly asked for `Darwin` where `Foundation` already brings it. It needs
-  SwiftPM's `@file` source lists expanded by hand, too. `MemberImportVisibility`
-  already fails the build on a missing import.
+  picker, the board or the helper's usage lists, the order stages run in, or a
+  level's mildest to worst. Nothing checks it. Such an enum usually has an `ALL`
+  beside it that the list is drawn from.

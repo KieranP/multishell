@@ -12,10 +12,10 @@ Newest at the bottom.
 - **The key is written at the call site**, not behind a name for it. An enum of
   keys cost the English twice, as a case name and as a value, to buy a compile
   error on a typo.
-- **TranslationTests buys that instead**
-  (develop/tests/interface-and-terminal.md). Cost: a mistyped key is a test
-  failure, not a compile error, and the scan only sees a key written as a
-  literal. Nothing builds one at runtime, and nothing should.
+- **The tests in `words.rs` buy that instead** (develop/tests/conventions.md).
+  Cost: a mistyped key is a test failure, not a compile error, and the scan only
+  sees a key written as a literal. Nothing builds one at runtime, and nothing
+  should.
 - **Views hold no literal.** A bare string would be looked up in the main
   bundle, where there is no catalogue, and every check above starts at a lookup
   call, so none would see it. A literal holding an interpolation is a number
