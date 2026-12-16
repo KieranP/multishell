@@ -1,9 +1,9 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build has no Rendered page yet (owner's call, 2026-12-11): a
-Markdown or SVG tab is its Source page, highlighted rows with no switch, and
-the entries below describe the Swift build until it lands.
+bottom. The Rust build is getting its page in steps (12h in TODO.md). Entries
+that name cmark, WebKit or a content policy describe the Swift build until the
+step that replaces them lands; what each says a user sees binds both.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -32,23 +32,31 @@ the entries below describe the Swift build until it lands.
   the page counts as highlighting the rows would, so the next read waits ten
   times it as well (round 21); WebKit's own load, in its own process, is not
   counted.
-- **cmark-gfm parses it, as GitHub does**, with GitHub's extensions: tables,
-  strikethrough, autolinks, task lists, footnotes and the tag filter, which
-  escapes `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`, `<xmp>`,
-  `<noembed>`, `<noframes>` and `<plaintext>`. `<link>`, `<meta>` and `<base>`
-  are escaped too, as GitHub's sanitizer drops them: a `<link rel=preconnect>`
-  opens a connection no content policy governs. Other raw HTML is kept.
-- **swift-cmark directly, not swift-markdown on top of it**: cmark's own tree is
-  what lets a code block be swapped for highlighted HTML before cmark renders
-  it, and swift-markdown's Swift tree would add a package to go through.
+- **comrak parses it, the Rust port of the cmark-gfm GitHub uses**, with
+  GitHub's extensions: tables, strikethrough, autolinks, task lists, footnotes
+  and the tag filter, which escapes `<script>`, `<style>`, `<iframe>`,
+  `<textarea>`, `<title>`, `<xmp>`, `<noembed>`, `<noframes>` and `<plaintext>`.
+  `<link>`, `<meta>` and `<base>` are escaped too, as GitHub's sanitizer drops
+  them: a `<link rel=preconnect>` opens a connection no content policy governs.
+  Other raw HTML is kept.
+- **The tag filter and the addresses are our own pass over comrak's HTML**, not
+  its tag filter extension, which lacks the last three tags. The pass cuts the
+  page at its tags by the HTML standard's rule, so it sees the tags the page's
+  parser will, and a tag whose quote never closes is dropped by both.
+- **A `<picture>` or `srcset` is settled on one image as the page is built**,
+  Blitz drawing neither. A source applies by its type and by the theme's
+  appearance; a condition on the width never applies, as no width is known yet,
+  and the picture falls back to its `<img>`. An image with a written width or
+  height takes the sharpest candidate. One without takes the natural size's,
+  since a `2x` file would draw at twice its size: it is softer than WebKit's on
+  a Retina display.
 - **A fenced block is coloured by the file tabs' highlighter** in the language
   its fence names, each block parsed alone, one class per role that the page's
   style colours from the theme. A PHP block without `<?` is read after an
   `<?php` of ours, as in Source.
 - **Each heading carries GitHub's id**, github-slugger's rule with `-1`, `-2` on
-  repeats, so a `#heading` link written against GitHub lands here. The id sits
-  on an empty anchor at the heading's start, cmark having no attribute for it,
-  and the page's script is off, so `#user-content-` prefixes are not mapped.
+  repeats, so a `#heading` link written against GitHub lands here. No script
+  runs, so `#user-content-` prefixes are not mapped.
 - **No script of the page's own runs.** `allowsContentJavaScript` is off. The
   app's own script runs in a content world the page cannot reach; WebKit runs it
   whatever that setting says (RenderedPageViewTests).

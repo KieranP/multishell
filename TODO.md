@@ -372,9 +372,11 @@ capture.sh does.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
-- [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
-      Markdown and SVG open as Source meanwhile. The probe's findings are in
-      Docs/develop/rust-port.md. Swift's covers:
+- [ ] 12h. Rendered tabs through Blitz, asked for by the owner on 2026-12-16;
+      Markdown and SVG open as Source until the page draws. The probe's findings
+      are in Docs/develop/rust-port.md. Swift's covers:
+  - [x] The page's HTML and style, built and tested in
+        `multishell-rendered-page`; nothing draws it yet.
   - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
