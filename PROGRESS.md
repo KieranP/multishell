@@ -1294,3 +1294,42 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - An abort leaves another stop that took the first one's place, and says so.
 
 </details>
+
+<details>
+<summary>3c3517c1 Undo and redo in text fields (17g)</summary>
+
+- Each text field undoes and redoes its own edits, a word, a run of deletions or a paste at a time.
+- Undo and Redo are in the Edit menu, greyed where the field with the keyboard has no step to take.
+- `ui menu` greys Cut, Copy, Paste and Select All by the same rule, and refuses one that nothing would take.
+- Typing in the middle of the Files filter no longer sends the caret to the end.
+
+</details>
+
+<details>
+<summary>75f29103 Review comments in All changes (13b)</summary>
+
+- Comments are written, shown and edited in the All changes tab as in a file tab, by the gutter's +, a drag or Comment on Lines.
+- A comment keeps its lines and two either side out of a fold, and a draft is kept while its file is collapsed, unread or off the list.
+- A + refused over an unsaved draft scrolls to that draft in either tab.
+- A split's divider no longer breaks beside a card on the right.
+
+</details>
+
+<details>
+<summary>178f614b Shortcut changes applied, and About (17c)</summary>
+
+- A shortcut changed in Settings takes effect at once in menus, tooltips, key bindings, the quick switcher and `ui menu`.
+- Settings on Linux shows Linux's keys, and refuses and warns by Linux's rules.
+- On Linux Ctrl+Shift+G finds next and Ctrl+Shift+H finds previous in panes and file tabs alike, and a file tab no longer takes Ctrl+G.
+- About names the version, the commit the build came from and the licence.
+
+</details>
+
+<details>
+<summary>98289f80 `worktrees update` (20d)</summary>
+
+- `worktrees update` merges or rebases a worktree from its base and prints how it ended, with the conflicted paths where it stopped.
+- It refuses where the app would ask, and names the flag that goes past it: `--force` for a working agent, `--rewrite-pushed` for a pushed branch.
+- `worktrees show` names a merge or rebase stopped there and the step of an update under way.
+
+</details>

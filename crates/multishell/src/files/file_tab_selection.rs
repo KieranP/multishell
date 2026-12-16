@@ -14,6 +14,7 @@ use super::diff_view::{VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_view::{measured_width, shaped_line};
+use super::review::comment_items;
 use super::row_gaps::Slot;
 use super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::text_selection::{
@@ -274,7 +275,7 @@ impl FileTab {
     ) -> Option<AnyElement> {
         let menu_of: fn(&mut FileTab) -> &mut Option<TextMenu> = |view| &mut view.text_menu;
         let can_copy = self.selected_text(cx).is_some();
-        let mut items = self.comment_items(cx);
+        let mut items = comment_items(self.lines_to_comment_on(cx), menu_of, cx);
         items.extend(text_menu_items(
             can_copy,
             FileTab::copy_selection,

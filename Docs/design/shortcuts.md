@@ -38,6 +38,15 @@ the bottom.
   pane (`surfaceKeepsBinding`), being Ghostty's own copy and paste
   (terminals/engine-and-config.md); ⌘Z, ⇧⌘Z and ⌘F are still unbound, or
   Ghostty's own search bar takes ⌘F.
+- **Undo and Redo are a text field's alone**, and greyed where the field with
+  the keyboard has no step to take. Off macOS they are Ctrl+Z and Ctrl+Shift+Z,
+  bound in a field and nowhere else, so a pane's program keeps Ctrl+Z.
+- **A word typed is one step**, where AppKit took back the whole run since the
+  caret last moved: a review comment is long, and one undo emptied it. A run of
+  deletions, a paste and an input method's phrase are a step each.
+- **Text the app puts in a field starts a new history**, and so does a field that
+  changes worktree, as the Files panel's three do. Undo in one worktree's filter
+  otherwise brought back another's.
 - **Refused, the row saying why and still recording**:
   - a key with no ⌘, ⌃ or ⌥, F-keys excepted: every text field would lose it;
   - ⌥ with a character key and neither ⌘ nor ⌃: it types a character on many
@@ -78,8 +87,14 @@ the bottom.
 - **Restore Defaults sits in the page header and asks once, inline**, before
   clearing every change in every part. Not per part: a part is a fit to the
   window, not a unit anyone restores.
-- **The Rust app saves a change but does not yet apply it**: the menus and the
-  panes' key bindings read the defaults until the menus step lands.
+- **In the Rust app a change binds every key afresh** and draws the menus again,
+  so it holds at once in every open window. No tooltip names a key for a command
+  with none.
+- **A view's own keys win over a menu command given the same ones**: ⌥← moves a
+  word in a text field though a hand-edited file gave it to a command. A command
+  given a tab's number, ⌘1 say, has it and that tab has none.
+- **A text field's and a file tab's keys are not in Settings**, nor the finds'
+  Return and Escape, so no change can leave a field unable to edit or close.
 - **The engine is told to unbind every command's default and override but the
   clipboard four's.** Unbinding a freed default too keeps a freed ⌘F from
   reaching Ghostty's own search bar, which an embedding never shows. The whole
@@ -106,8 +121,8 @@ the bottom.
   layout, and remapping would move them to where the US key sits.
 - **The recorder is a keystroke interceptor** (gpui's `intercept_keystrokes`),
   which sees a key before any binding does and stops it, so typing ⌘W records ⌘W
-  rather than closing the window. The page's keys are drawn by Core's
-  `KeyCombination::glyphs`, in the menus' modifier order.
+  rather than closing the window. Core's `KeyCombination::label` draws the
+  page's keys as the menus do: `⇧⌘D`, or `Ctrl+Shift+D` on Linux.
 - **A named key's glyph spelled as the key is that key**: `cmd+←` from the
   command line is the arrow, not a character no key types. A glyph for a key
   with no case here, ⏎ or ⎋, is refused rather than kept as a character.
@@ -154,13 +169,21 @@ the bottom.
   `goto_split`; Focus Next and Previous Group Ctrl+Alt+→ and ←; Move Tab to New
   Group Ctrl+Alt+G. Cost: GNOME's default workspace keys take Ctrl+Alt+← and →,
   so under GNOME the group pair never reaches the app.
-- **Off macOS a file tab's find is Ctrl+F, Ctrl+G and Ctrl+Shift+G**, no Shift
-  added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
-  its own there; Escape in the field closes it. Copy and Select All in a file
-  tab are Ctrl+C and Ctrl+A for the same reason.
-- **Off macOS a pane's find is Ctrl+Shift+F, Ctrl+Shift+G for Next and
-  Ctrl+Shift+H for Previous**, GNOME Terminal's keys: Ctrl+F is the shell's, and
-  Shift is already spent on Next.
+- **Off macOS the finds are Ctrl+Shift+F, Ctrl+Shift+G for Next and Ctrl+Shift+H
+  for Previous**, GNOME Terminal's keys, over a pane and a file alike: Ctrl+F is
+  the shell's, and Shift is already spent on Next. One set, so a key never steps
+  forward in a pane and back in a file. Close Find has no key; Escape in the
+  field closes it.
+- **Off macOS a file tab also takes Ctrl+F, Ctrl+C and Ctrl+A**, as it runs no
+  shell to want Ctrl alone. A text field takes Ctrl+C, X, V, A and Z.
+- **Off macOS the same judge has Linux's rules.** Held: both the Ctrl and the
+  Ctrl+Shift keys of the fixed commands. Reserved: F11, Ctrl+Shift+Q, Ctrl+, and
+  Ctrl+Enter. Refused: Ctrl or Ctrl+Shift with a key that moves or deletes in a
+  field. Alt with a character types nothing there, so it is allowed with the
+  pane warning, as Ctrl alone is; Ctrl+Shift and Super are not a pane's.
+- **About is an alert, on both systems**: the version, and the commit build.rs
+  read from git, `-dirty` where the tree was changed. A build with no git names
+  the version alone.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.

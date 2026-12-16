@@ -5,11 +5,10 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, OperatingSystem, Role, ScrollHandle, SharedString, div, point,
-    prelude::*, px, svg,
+    MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, div, point, prelude::*, px, svg,
 };
 
-use multishell_core::model::settings::ShortcutCommand;
+use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::SessionState;
@@ -29,7 +28,7 @@ use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_color_key;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
-use crate::menus::command_keys_label;
+use crate::menus::{keys_in_parentheses, shortcuts_in_force};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
@@ -62,12 +61,12 @@ fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
 }
 
 /// The keys act on the focused group, so only its buttons name them.
-fn split_help(axis: SplitAxis, is_focused_group: bool, os: OperatingSystem) -> String {
+fn split_help(axis: SplitAxis, is_focused_group: bool, shortcuts: &ShortcutOverrides) -> String {
     let command = match axis {
         SplitAxis::Horizontal => ShortcutCommand::SplitRight,
         SplitAxis::Vertical => ShortcutCommand::SplitDown,
     };
-    let keys = format!(" ({})", command_keys_label(command, os));
+    let keys = keys_in_parentheses(command, shortcuts);
     match (axis, is_focused_group) {
         (SplitAxis::Horizontal, true) => t!("tab-split-right-here", keys = keys),
         (SplitAxis::Vertical, true) => t!("tab-split-down-here", keys = keys),
@@ -746,7 +745,7 @@ impl TabArea {
         let lit = color(InterfaceColorKey::Text);
         let inset = px(metrics.strip_button_hover_inset());
         let is_menu_open = self.menu == Some(OpenTabMenu::NewTab(group));
-        let os = cx.platform_info().os;
+        let shortcuts = shortcuts_in_force(cx);
         let new_tab = div()
             .id(ElementId::NamedChild(
                 Arc::new(ElementId::Uuid(group.uuid())),
@@ -819,7 +818,7 @@ impl TabArea {
                 .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, split_tint))
                 .role(Role::Button)
                 .aria_label(label)
-                .with_tooltip(split_help(axis, is_focused_group, os))
+                .with_tooltip(split_help(axis, is_focused_group, &shortcuts))
                 .when_some(shown, |button, tab| {
                     button
                         .on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
@@ -936,6 +935,7 @@ fn hover_glyph(icon: Icon, size: f32, resting: Hsla, lit: Hsla) -> impl IntoElem
 mod tests {
     use std::path::Path;
 
+    use multishell_core::model::settings::{KeyCombination, ShortcutOverride, ShortcutPlatform};
     use multishell_core::model::worktree::Worktree;
     use multishell_core::store::{StateFile, WorkspaceStore};
 
@@ -958,18 +958,33 @@ mod tests {
 
     #[test]
     fn only_the_focused_groups_split_buttons_name_their_keys() {
+        let mac = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        let linux = ShortcutOverrides::on(ShortcutPlatform::Linux);
         assert_eq!(
-            split_help(SplitAxis::Horizontal, true, OperatingSystem::Mac),
+            split_help(SplitAxis::Horizontal, true, &mac),
             "Split Right (⌘D)"
         );
         assert_eq!(
-            split_help(SplitAxis::Vertical, true, OperatingSystem::Linux),
+            split_help(SplitAxis::Vertical, true, &linux),
             "Split Down (Ctrl+Alt+D)"
         );
         assert_eq!(
-            split_help(SplitAxis::Vertical, false, OperatingSystem::Mac),
+            split_help(SplitAxis::Vertical, false, &mac),
             "Split Down in This Group"
         );
+    }
+
+    #[test]
+    fn a_split_button_names_the_keys_chosen_for_it_and_none_once_they_are_removed() {
+        let mut shortcuts = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        let chosen = KeyCombination::from_spelling("cmd+backslash").unwrap();
+        for (change, help) in [
+            (ShortcutOverride::Keys(chosen), "Split Right (⌘\\)"),
+            (ShortcutOverride::NoKeys, "Split Right"),
+        ] {
+            shortcuts.set(Some(change), ShortcutCommand::SplitRight);
+            assert_eq!(split_help(SplitAxis::Horizontal, true, &shortcuts), help);
+        }
     }
 
     #[test]

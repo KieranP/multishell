@@ -2,8 +2,8 @@
 //! state, text and buttons, or the field a comment is written in.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla, SharedString, Stateful, Window,
-    div, prelude::*, px, relative, svg,
+    App, ClickEvent, Context, Div, FontWeight, Hsla, SharedString, Stateful, Window, div,
+    prelude::*, px, relative, svg,
 };
 use multishell_core::model::review_comment::ReviewComment;
 
@@ -81,13 +81,13 @@ pub(super) fn draft_colors(cx: &App) -> TextFieldColors {
     }
 }
 
-/// `None` for a comment gone since the card was placed.
+/// As wide as its content until the caller says; `None` for a comment gone
+/// since the card was placed.
 pub(crate) fn card<V: HostsReviewCards>(
     view: &V,
     key: CardKey,
-    width: f32,
     cx: &mut Context<V>,
-) -> Option<AnyElement> {
+) -> Option<Stateful<Div>> {
     let appearance = cx.global::<Appearance>();
     let (colors, metrics) = (CardColors::of(appearance.theme), appearance.metrics);
     let font_family = appearance.ui_font_family.clone();
@@ -105,7 +105,6 @@ pub(crate) fn card<V: HostsReviewCards>(
         content
             .block_mouse_except_scroll()
             .cursor_default()
-            .w(px(width))
             .px(px(CARD_SIDE_PADDING))
             .py(px(CARD_PADDING))
             .flex()
@@ -117,8 +116,7 @@ pub(crate) fn card<V: HostsReviewCards>(
             .bg(colors.fill)
             .font_family(font_family)
             .line_height(relative(LINE_HEIGHT))
-            .whitespace_normal()
-            .into_any_element(),
+            .whitespace_normal(),
     )
 }
 

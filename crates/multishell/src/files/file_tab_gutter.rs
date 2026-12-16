@@ -1,25 +1,16 @@
 //! Starting a comment from a file tab's gutter: the + on the row under the
 //! pointer, a press on it, and a drag from it over the lines to write on.
 
-use gpui::{App, ClickEvent, Context, MouseMoveEvent, Pixels, Point, Window};
+use gpui::{App, Context, MouseMoveEvent, Pixels, Point, Window};
 
 use super::diff_view::{VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_selection::{column_rows, numbering};
 use super::file_tab_view::measured_width;
-use super::review::{GutterDrag, HostsReviewCards, line_selection, plus_width};
+use super::review::{GutterSpot, HostsReviewCards, LineSelection, gutter_at, line_selection};
 use super::row_gaps::Slot;
-use super::text_selection::{SelectedColumn, column_at};
-use crate::components::context_menu::ContextMenuItem;
-use crate::words::t;
-
-/// A row's gutter under the pointer, where its lines take a comment.
-struct GutterSpot {
-    column: SelectedColumn,
-    row: usize,
-    is_on_plus: bool,
-}
+use super::text_selection::SelectedColumn;
 
 impl FileTab {
     /// `None` over a card's gap or past the last row.
@@ -49,22 +40,24 @@ impl FileTab {
             return None;
         };
         let is_split = shows_split(rows, cx);
-        let count = if is_split { 2 } else { 1 };
         let bounds = self.list.0.borrow().base_handle.bounds();
         if !bounds.contains(&position) {
             return None;
         }
-        let width = f32::from(bounds.size.width);
-        let x = f32::from(position.x - bounds.origin.x);
-        let column = SelectedColumn::at(column_at(x, width, count), is_split);
-        let drawn = column_rows(rows, column)?;
         let (family, size) = file_font(cx);
         let height = row_height(size);
         let digit_width = measured_width(window, &family, size, "0");
-        let in_column = x - column.index() as f32 * width / count as f32;
-        if in_column >= gutter_width(drawn, numbering(column), digit_width, height) {
-            return None;
-        }
+        let (column, is_on_plus) = gutter_at(
+            f32::from(position.x - bounds.origin.x),
+            f32::from(bounds.size.width),
+            is_split,
+            height,
+            |column| {
+                let drawn = column_rows(rows, column)?;
+                Some(gutter_width(drawn, numbering(column), digit_width, height))
+            },
+        )?;
+        let drawn = column_rows(rows, column)?;
         let row = self
             .row_at(position.y, cx)
             .filter(|row| *row < drawn.len())?;
@@ -72,7 +65,7 @@ impl FileTab {
         Some(GutterSpot {
             column,
             row,
-            is_on_plus: in_column < plus_width(height),
+            is_on_plus,
         })
     }
 
@@ -85,24 +78,18 @@ impl FileTab {
         if event.pressed_button.is_some() {
             return;
         }
-        let hovered = self
-            .gutter_spot(event.position, window, cx)
-            .map(|spot| (spot.column, spot.row));
-        self.set_hovered_gutter(hovered, cx);
-    }
-
-    pub(super) fn set_hovered_gutter(
-        &mut self,
-        hovered: Option<(SelectedColumn, usize)>,
-        cx: &mut Context<FileTab>,
-    ) {
-        if self.gutter.hovered != hovered {
-            self.gutter.hovered = hovered;
+        let spot = self.gutter_spot(event.position, window, cx);
+        if self.gutter.hover(spot) {
             cx.notify();
         }
     }
 
-    /// Whether the press was on a +, which a click on a line number is not.
+    pub(super) fn leave_gutter(&mut self, cx: &mut Context<FileTab>) {
+        if self.gutter.hover(None) {
+            cx.notify();
+        }
+    }
+
     pub(super) fn press_gutter(
         &mut self,
         position: Point<Pixels>,
@@ -110,24 +97,16 @@ impl FileTab {
         cx: &mut Context<FileTab>,
     ) -> bool {
         let spot = self.gutter_spot(position, window, cx);
-        let Some(spot) = spot.filter(|spot| spot.is_on_plus) else {
-            return false;
-        };
-        self.gutter.drag = Some(GutterDrag {
-            column: spot.column,
-            start: spot.row,
-            end: spot.row,
-        });
-        cx.notify();
-        true
+        let is_pressed = spot.is_some_and(|spot| self.gutter.press(spot));
+        if is_pressed {
+            cx.notify();
+        }
+        is_pressed
     }
 
     pub(super) fn drag_gutter(&mut self, y: Pixels, cx: &mut Context<FileTab>) {
         let row = self.row_at(y, cx);
-        if let (Some(drag), Some(row)) = (&mut self.gutter.drag, row)
-            && drag.end != row
-        {
-            drag.end = row;
+        if row.is_some_and(|row| self.gutter.drag_to(row)) {
             cx.notify();
         }
     }
@@ -159,8 +138,8 @@ impl FileTab {
         }
     }
 
-    /// The rows Comment on Lines… writes on: those the selection reaches into.
-    fn rows_to_comment_on(&self, cx: &App) -> Option<(SelectedColumn, usize, usize)> {
+    /// What Comment on Lines… writes on: the lines the selection reaches into.
+    pub(super) fn lines_to_comment_on(&self, cx: &App) -> Option<(LineSelection, String)> {
         let selection = self.shown_selection(cx)?;
         let Shown::Text(rows) = &self.shown else {
             return None;
@@ -168,23 +147,7 @@ impl FileTab {
         let drawn = column_rows(rows, selection.column)?;
         let touched = selection.touched_rows(drawn.len())?;
         let (start, end) = (*touched.start(), *touched.end());
-        line_selection(drawn, start, end, selection.column.side())?;
-        Some((selection.column, start, end))
-    }
-
-    /// The way to a comment without the gutter's +.
-    pub(super) fn comment_items(&self, cx: &Context<FileTab>) -> Vec<ContextMenuItem> {
-        let Some((column, start, end)) = self.rows_to_comment_on(cx) else {
-            return Vec::new();
-        };
-        let comment = cx.listener(move |view: &mut FileTab, _: &ClickEvent, window, cx| {
-            view.text_menu = None;
-            view.comment_on_rows(column, start, end, window, cx);
-            cx.notify();
-        });
-        vec![
-            ContextMenuItem::new(t!("review-comment-on-lines"), comment),
-            ContextMenuItem::Separator,
-        ]
+        let lines = line_selection(drawn, start, end, selection.column.side())?;
+        Some((lines, self.path.clone()))
     }
 }

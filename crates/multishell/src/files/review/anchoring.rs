@@ -7,10 +7,20 @@ use gpui::App;
 use multishell_core::model::review_comment::{DiffSide, ReviewComment};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::ChangesSince;
 
 use crate::files::diff_rows::DiffRow;
 use crate::files::find_matches::starts_of_occurrences;
 use crate::review_comments::change_comments;
+
+/// The scope whose rows a read against `since` holds: Branch falls back to
+/// Modified where the project has no base.
+pub(crate) fn scope_read_against(since: &ChangesSince) -> ChangeScope {
+    match since {
+        ChangesSince::BranchedFrom(_) => ChangeScope::Branch,
+        _ => ChangeScope::Modified,
+    }
+}
 
 /// After a read of `path` under `scope`, its comments follow their quotes. One
 /// on the other scope's committed text is left alone, that being another file.

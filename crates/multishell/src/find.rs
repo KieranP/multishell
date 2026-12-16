@@ -1,19 +1,37 @@
 //! What every find bar shares, over a file, All changes or a pane: its
 //! actions, its field, the bar over the view and what the helper reports.
 
-use gpui::{App, AppContext, Context, Entity, IntoElement, Window, actions, div, prelude::*, px};
+use gpui::{
+    Action, App, AppContext, Context, Entity, IntoElement, Window, actions, div, prelude::*, px,
+};
+use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
-use crate::app::Shortcut;
+use crate::app::{OwnedShortcut, Shortcut};
 use crate::appearance::Appearance;
 use crate::components::find_bar::{FindBarButton, FindBarColors, FindBarParts, find_bar};
 use crate::components::text_field::{TextField, TextFieldColors};
+use crate::settings::shortcuts::keystroke_text;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
 const FIND_BAR_INSET: f32 = 8.0;
 
 actions!(find, [OpenFind, FindNext, FindPrevious, CloseFind]);
+
+/// The menus' own keys for them, over a pane, a file or All changes alike.
+pub(crate) fn shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
+    let finds: [(ShortcutCommand, Box<dyn Action>); 4] = [
+        (ShortcutCommand::Find, Box::new(OpenFind)),
+        (ShortcutCommand::FindNext, Box::new(FindNext)),
+        (ShortcutCommand::FindPrevious, Box::new(FindPrevious)),
+        (ShortcutCommand::CloseFind, Box::new(CloseFind)),
+    ];
+    finds
+        .into_iter()
+        .filter_map(|(command, action)| Some((keystroke_text(shortcuts.keys(command)?), action)))
+        .collect()
+}
 
 /// Return in the field steps on, and Shift+Return back.
 pub(crate) fn field_shortcuts() -> Vec<Shortcut> {

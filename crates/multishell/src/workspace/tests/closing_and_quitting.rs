@@ -1,4 +1,5 @@
 use gpui::VisualTestContext;
+use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 
 use super::*;
 use crate::menus::{MenuCommand, RunMenuCommand};
@@ -18,10 +19,11 @@ fn one_shell_open(host: Option<&str>) -> Open {
     let (folder, mut store) = store_with_a_project_on(host);
     let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
     store.select_worktree(Some(Path::new(REPOSITORY)));
+    store.set_shortcut_overrides(ShortcutOverrides::on(ShortcutPlatform::Mac));
     let (cx, window) = window_over(store);
     cx.update(|cx| {
         cx.set_global(MainWindow(window));
-        crate::menus::init(gpui::OperatingSystem::Mac, cx);
+        crate::menus::init(cx);
     });
     let mut open = Open {
         _folder: folder,

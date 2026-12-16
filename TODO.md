@@ -438,8 +438,7 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
-      is in file and diff tabs; All changes has none of them yet:
+- [x] 13b. Comments on lines in file, diff and All changes tabs:
   - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
@@ -449,7 +448,7 @@ capture.sh does.
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
   - [x] A removed line's comment shown only under the scope it was written in.
-  - [ ] All of it in All changes, its folds held open two lines around a
+  - [x] All of it in All changes, its folds held open two lines around a
         comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
@@ -641,12 +640,11 @@ capture.sh does.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
-  - [ ] Multishell: About with the version and commit, which the build does not
-        know yet.
+  - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] Edit: Undo and Redo, with 17g.
+  - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
   - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
         Tools, with 18a.
@@ -660,7 +658,7 @@ capture.sh does.
         is.
   - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
         and Open in Editor.
-  - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
+  - [x] Shortcut overrides from Settings applied to menus, tooltips and keys.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
@@ -690,7 +688,7 @@ capture.sh does.
   - [x] Files, from panel rows, tabs and the notices of files a tab cannot
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
-- [ ] 17g. Undo and redo in text fields.
+- [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the
         find bar's match count.

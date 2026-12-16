@@ -45,7 +45,8 @@ where it falls short of the Swift build, Costs says so.
 - **Three lines of context around each change, as `git diff` keeps.** An
   unchanged run shorter than four lines shows whole, its fold row saving little.
 - **A fold's click shows every line it held.** Opened folds are kept for the run
-  by the file on disk's line numbers, so a re-read keeps them.
+  by the file on disk's line numbers, so a re-read keeps them, and opening one
+  of the two folds a comment left leaves the other shut.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
   the owner did not need it kept across launches. The bar's menu collapses
   every file, or expands them all once every one is collapsed (owner's ask).
@@ -101,6 +102,18 @@ where it falls short of the Swift build, Costs says so.
   list does not show them.
 - **Select All takes the file selected in, else the file at the list's top**: in
   Swift it took the file whose text view had the keyboard.
+- **Review cards show under their lines, each file's against its own rows**
+  (files/review-comments.md). A card is an item of the list, whose items are
+  any height, so it needs none of the blank rows a file tab opens.
+- **A comment holds its lines and two either side out of a fold**, as does the
+  composer: folded, a comment on an unchanged line could not be found.
+- **A drag down the gutter stops at a fold and at its file's end**, and so does
+  Comment on Lines: past either it would quote lines not on the screen.
+- **A draft is kept while its file is collapsed, unread or off the list**, the
+  last when its change is committed or discarded. The keyboard goes back to the
+  tab where the card will not be drawn, and the card returns with the file's
+  rows. Off the list, the draft does not stop a + on another file, which
+  replaces it: the reader cannot reach it to finish it.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
   the base under Branch, and only nested repositories changed. Under Modified a
@@ -119,7 +132,7 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- review cards and comments, and the Changes rotor;
+- the Changes rotor;
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
 - the fold row's chevron;

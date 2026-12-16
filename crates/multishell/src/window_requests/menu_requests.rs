@@ -7,7 +7,7 @@ use serde_json::json;
 use super::json_reply;
 use crate::menus::{ListedMenuItem, menu_item_at, menu_items_now, perform};
 
-pub(super) fn list_menu_items(cx: &App) -> ControlReply {
+pub(super) fn list_menu_items(cx: &mut App) -> ControlReply {
     let items: Vec<_> = menu_items_now(cx).iter().map(described).collect();
     json_reply(&json!(items))
 }

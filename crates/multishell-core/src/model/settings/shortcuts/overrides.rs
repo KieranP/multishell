@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use super::command::ShortcutCommand;
 use super::key_combination::KeyCombination;
+use super::platform::ShortcutPlatform;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
 
 /// What the user chose for a command in place of its default: other keys,
@@ -20,10 +21,28 @@ pub enum ShortcutOverride {
 /// the rest. Saved as command to keys, `"split-right": "cmd+backslash"`, blank for none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShortcutOverrides {
+    /// Whose defaults the rest keep. Never saved: the file is its system's own.
+    platform: ShortcutPlatform,
     entries: BTreeMap<ShortcutCommand, ShortcutOverride>,
 }
 
 impl ShortcutOverrides {
+    /// No changes, over another system's defaults than this one's.
+    pub fn on(platform: ShortcutPlatform) -> ShortcutOverrides {
+        ShortcutOverrides {
+            platform,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    pub fn platform(&self) -> ShortcutPlatform {
+        self.platform
+    }
+
+    pub fn default_keys(&self, command: ShortcutCommand) -> Option<KeyCombination> {
+        command.default_keys(self.platform)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -35,20 +54,19 @@ impl ShortcutOverrides {
     /// The keys in force. A default another command's override now holds, as
     /// a later build's new default can be, leaves this command none.
     pub fn keys(&self, command: ShortcutCommand) -> Option<KeyCombination> {
-        let default = command.default_combination();
+        let default = self.default_keys(command);
         if command.is_fixed() {
-            return Some(default);
+            return default;
         }
         match self.entries.get(&command) {
             Some(ShortcutOverride::Keys(keys)) => Some(*keys),
             Some(ShortcutOverride::NoKeys) => None,
-            None => {
-                let is_taken = self
+            None => default.filter(|default| {
+                !self
                     .entries
                     .values()
-                    .any(|it| *it == ShortcutOverride::Keys(default));
-                (!is_taken).then_some(default)
-            }
+                    .any(|it| *it == ShortcutOverride::Keys(*default))
+            }),
         }
     }
 
@@ -57,12 +75,17 @@ impl ShortcutOverrides {
         ShortcutCommand::ALL
             .into_iter()
             .find(|it| self.keys(*it) == Some(keys))
+            .or_else(|| ShortcutCommand::fixed_on(keys, self.platform))
     }
 
     /// `None`, or the default itself, puts the command back on its default.
     /// A fixed command keeps its keys.
     pub fn set(&mut self, chosen: Option<ShortcutOverride>, command: ShortcutCommand) {
-        let is_default = chosen == Some(ShortcutOverride::Keys(command.default_combination()));
+        let default = match self.default_keys(command) {
+            Some(keys) => ShortcutOverride::Keys(keys),
+            None => ShortcutOverride::NoKeys,
+        };
+        let is_default = chosen == Some(default);
         match chosen {
             Some(chosen) if !command.is_fixed() && !is_default => {
                 self.entries.insert(command, chosen);
@@ -88,17 +111,20 @@ impl Serialize for ShortcutOverrides {
     }
 }
 
-/// Read in command order: an unknown command, bad or refused keys, or keys an earlier entry
-/// or a fixed command holds cost that entry alone. A non-object fails, for a tolerant read.
+/// A non-object fails, for a tolerant read.
 impl<'de> Deserialize<'de> for ShortcutOverrides {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let object = Map::<String, Value>::deserialize(deserializer)?;
-        let mut overrides = ShortcutOverrides::default();
-        let mut held: HashSet<KeyCombination> = ShortcutCommand::ALL
-            .into_iter()
-            .filter(|it| it.is_fixed())
-            .map(ShortcutCommand::default_combination)
-            .collect();
+        Ok(ShortcutOverrides::read(&object, ShortcutPlatform::CURRENT))
+    }
+}
+
+impl ShortcutOverrides {
+    /// In command order: an unknown command, bad or refused keys, or keys an
+    /// earlier entry or a fixed command holds cost that entry alone.
+    fn read(object: &Map<String, Value>, platform: ShortcutPlatform) -> ShortcutOverrides {
+        let mut overrides = ShortcutOverrides::on(platform);
+        let mut held: HashSet<KeyCombination> = HashSet::new();
         for command in ShortcutCommand::changeable() {
             let Some(text) = object.get(command.word()).and_then(Value::as_str) else {
                 continue;
@@ -110,11 +136,13 @@ impl<'de> Deserialize<'de> for ShortcutOverrides {
             let Some(keys) = KeyCombination::from_spelling(spelled) else {
                 continue;
             };
-            if keys.refusal().is_none() && held.insert(keys) {
+            let is_free = keys.refusal(platform).is_none()
+                && ShortcutCommand::fixed_on(keys, platform).is_none();
+            if is_free && held.insert(keys) {
                 overrides.set(Some(ShortcutOverride::Keys(keys)), command);
             }
         }
-        Ok(overrides)
+        overrides
     }
 }
 
@@ -133,20 +161,24 @@ mod tests {
     }
 
     fn read(json: &str) -> ShortcutOverrides {
-        serde_json::from_str(json).unwrap()
+        ShortcutOverrides::read(&serde_json::from_str(json).unwrap(), ShortcutPlatform::Mac)
     }
 
     #[test]
     fn a_command_left_alone_has_its_default() {
         assert_eq!(
-            ShortcutOverrides::default().keys(ShortcutCommand::SplitRight),
-            Some(ShortcutCommand::SplitRight.default_combination())
+            ShortcutOverrides::on(ShortcutPlatform::Mac).keys(ShortcutCommand::SplitRight),
+            Some(
+                ShortcutCommand::SplitRight
+                    .default_keys(ShortcutPlatform::Mac)
+                    .unwrap()
+            )
         );
     }
 
     #[test]
     fn an_override_of_no_keys_leaves_the_command_none() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::CloseFind);
         assert_eq!(overrides.keys(ShortcutCommand::CloseFind), None);
         assert_eq!(
@@ -157,11 +189,13 @@ mod tests {
 
     #[test]
     fn setting_a_command_back_to_its_default_removes_the_override() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         let split = ShortcutCommand::SplitRight;
         overrides.set(Some(ShortcutOverride::Keys(command_and('\\'))), split);
         overrides.set(
-            Some(ShortcutOverride::Keys(split.default_combination())),
+            Some(ShortcutOverride::Keys(
+                split.default_keys(ShortcutPlatform::Mac).unwrap(),
+            )),
             split,
         );
         assert!(overrides.is_empty());
@@ -172,8 +206,10 @@ mod tests {
 
     #[test]
     fn a_default_another_commands_override_holds_leaves_its_command_none() {
-        let mut overrides = ShortcutOverrides::default();
-        let split_down = ShortcutCommand::SplitDown.default_combination();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        let split_down = ShortcutCommand::SplitDown
+            .default_keys(ShortcutPlatform::Mac)
+            .unwrap();
         overrides.set(
             Some(ShortcutOverride::Keys(split_down)),
             ShortcutCommand::QuickSwitcher,
@@ -187,18 +223,18 @@ mod tests {
 
     #[test]
     fn a_fixed_command_keeps_its_keys() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::Copy);
         assert!(overrides.is_empty());
         assert_eq!(
             overrides.keys(ShortcutCommand::Copy),
-            Some(ShortcutCommand::Copy.default_combination())
+            ShortcutCommand::Copy.default_keys(ShortcutPlatform::Mac)
         );
     }
 
     #[test]
     fn overrides_are_written_as_command_to_keys_with_blank_for_none() {
-        let mut overrides = ShortcutOverrides::default();
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
         overrides.set(
             Some(ShortcutOverride::Keys(command_and('\\'))),
             ShortcutCommand::SplitRight,
@@ -274,5 +310,26 @@ mod tests {
     #[test]
     fn a_value_that_is_not_an_object_fails_for_the_workspace_to_tolerate() {
         assert!(serde_json::from_str::<ShortcutOverrides>("[1]").is_err());
+    }
+
+    #[test]
+    fn on_linux_a_panes_copy_and_a_file_tabs_find_are_held_by_their_fixed_commands() {
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Linux);
+        for (spelling, holder) in [
+            ("ctrl+shift+c", ShortcutCommand::Copy),
+            ("ctrl+shift+v", ShortcutCommand::Paste),
+            ("ctrl+f", ShortcutCommand::Find),
+            ("ctrl+shift+g", ShortcutCommand::FindNext),
+        ] {
+            let keys = KeyCombination::from_spelling(spelling).unwrap();
+            assert_eq!(overrides.command_holding(keys), Some(holder), "{spelling}");
+        }
+    }
+
+    #[test]
+    fn a_command_with_no_default_is_unchanged_by_having_no_keys() {
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Linux);
+        overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::CloseFind);
+        assert!(overrides.is_empty());
     }
 }
