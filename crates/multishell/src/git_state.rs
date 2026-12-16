@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use gpui::{App, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
+use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
@@ -26,6 +27,7 @@ use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects::{self, MissingProjects};
+use crate::services;
 use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
@@ -159,6 +161,7 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         GitStateEvent::SharedSettings { project, reading } => {
             shared_settings::hear_reading(project, reading, cx);
         }
+        GitStateEvent::Services { project, services } => services::hear(project, services, cx),
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
         }
@@ -239,6 +242,7 @@ fn forget_gone(cx: &mut App) {
         .last_commits
         .retain(|project, _| projects.contains(project));
     state.merges.retain(|project, _| projects.contains(project));
+    services::forget_projects_but(|project| projects.contains(project), cx);
     shared_settings::forget_projects_but(|project| projects.contains(project), cx);
 }
 
@@ -258,7 +262,10 @@ fn send_order(cx: &mut App) {
                     is_frontmost,
                     &state.sidebar_listing,
                     agents::is_board_shown(cx),
-                    &|project| project_in_force(project, cx).settings.default_branch,
+                    &|project| {
+                        let in_force = project_in_force(project, cx);
+                        ProjectOrders::of(&in_force, &workspace.worktree_defaults, client.home())
+                    },
                 );
                 hold_back_written(&mut order, |folder| is_being_written(folder, cx));
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
@@ -297,6 +304,31 @@ fn ordered_hosts<'a>(
     hosts
 }
 
+/// What the daemon is told of a project from its settings in force.
+#[derive(Default)]
+struct ProjectOrders {
+    default_branch_override: Option<String>,
+    /// Where the app makes its worktrees.
+    worktree_folder: Option<PathBuf>,
+}
+
+impl ProjectOrders {
+    fn of(in_force: &Project, defaults: &WorktreeSettings, home: Option<&Path>) -> ProjectOrders {
+        let settings = in_force.settings.effective_worktree_settings(defaults);
+        let folder = settings.worktree_container(&in_force.name(), in_force.folder(), home);
+        ProjectOrders {
+            default_branch_override: in_force.settings.default_branch.clone(),
+            worktree_folder: Some(folder),
+        }
+    }
+
+    fn makes_worktrees_around(&self, worktree: &Path) -> bool {
+        self.worktree_folder
+            .as_ref()
+            .is_some_and(|folder| worktree != folder && worktree.starts_with(folder))
+    }
+}
+
 /// Every project on `host` and its worktrees; a row is wanted where the
 /// sidebar or the board shows it, it is selected, or a checkout there would move it.
 fn watch_order(
@@ -305,7 +337,7 @@ fn watch_order(
     is_frontmost: bool,
     listing: &ListingState,
     is_board_shown: bool,
-    default_branch_override: &dyn Fn(&Project) -> Option<String>,
+    orders_of: &dyn Fn(&Project) -> ProjectOrders,
 ) -> GitWatchOrder {
     let selected = workspace.selected_worktree_id.as_ref();
     let shown: HashSet<&WorktreeId> = listing.shown_rows(workspace).into_iter().collect();
@@ -315,22 +347,30 @@ fn watch_order(
         .projects
         .iter()
         .filter(|project| project.host.as_deref() == host)
-        .map(|project| WatchedProject {
-            folder: project.id().clone(),
-            default_branch_override: default_branch_override(project),
-            worktrees: workspace
-                .worktrees_of(project.id())
-                .map(|worktree| WatchedWorktree {
+        .map(|project| {
+            let orders = orders_of(project);
+            let watched = |worktree: &Worktree| {
+                let is_in_view = selected == Some(worktree.id()) || shown.contains(worktree.id());
+                WatchedWorktree {
                     folder: worktree.id().clone(),
                     branch: worktree.branch.clone(),
                     is_primary: worktree.is_primary,
                     is_bare: worktree.is_bare,
-                    is_wanted: worktree.is_primary
-                        || selected == Some(worktree.id())
-                        || shown.contains(worktree.id())
-                        || is_on_board(worktree.id()),
-                })
-                .collect(),
+                    is_wanted: worktree.is_primary || is_in_view || is_on_board(worktree.id()),
+                    is_in_view,
+                    is_in_worktree_folder: orders.makes_worktrees_around(worktree.folder()),
+                }
+            };
+            WatchedProject {
+                folder: project.id().clone(),
+                // The user's own settings decide, never the repository's file.
+                integrations: ServiceIntegration::ALL
+                    .into_iter()
+                    .filter(|it| project.settings.enables(*it))
+                    .collect(),
+                worktrees: workspace.worktrees_of(project.id()).map(watched).collect(),
+                default_branch_override: orders.default_branch_override,
+            }
         })
         .collect();
     GitWatchOrder {
@@ -570,7 +610,7 @@ mod tests {
             true,
             &ListingState::default(),
             false,
-            &|_| None,
+            &|_| ProjectOrders::default(),
         );
 
         let wanted: Vec<(&Path, bool)> = order
@@ -613,7 +653,10 @@ mod tests {
             String::new(),
         ));
         let wanted = |listing: &ListingState, is_board_shown| -> Vec<bool> {
-            watch_order(&workspace, None, true, listing, is_board_shown, &|_| None).projects[0]
+            watch_order(&workspace, None, true, listing, is_board_shown, &|_| {
+                ProjectOrders::default()
+            })
+            .projects[0]
                 .worktrees
                 .iter()
                 .map(|it| it.is_wanted)
@@ -634,6 +677,47 @@ mod tests {
     }
 
     #[test]
+    fn services_are_read_for_the_rows_drawn_and_only_through_the_integrations_turned_on() {
+        let mut collapsed = Project::new(Path::new("/code/widgets"));
+        collapsed.is_expanded = false;
+        collapsed
+            .settings
+            .set_integration(ServiceIntegration::CircleCi, false);
+        let workspace = SavedWorkspace {
+            worktrees: vec![
+                worktree("/code/widgets", &collapsed, true),
+                worktree("/code/widgets.worktrees/feat", &collapsed, false),
+                worktree("/code/widgets-fix", &collapsed, false),
+            ],
+            selected_worktree_id: Some(PathBuf::from("/code/widgets-fix")),
+            projects: vec![collapsed],
+            ..SavedWorkspace::default()
+        };
+        let defaults = WorktreeSettings {
+            worktree_directory: "../{project}.worktrees".to_owned(),
+            ..WorktreeSettings::default()
+        };
+
+        let order = watch_order(
+            &workspace,
+            None,
+            true,
+            &ListingState::default(),
+            true,
+            &|project| ProjectOrders::of(project, &defaults, None),
+        );
+
+        let project = &order.projects[0];
+        assert_eq!(project.integrations, [ServiceIntegration::GitHub]);
+        let rows: Vec<(bool, bool)> = project
+            .worktrees
+            .iter()
+            .map(|it| (it.is_in_view, it.is_in_worktree_folder))
+            .collect();
+        assert_eq!(rows, [(false, false), (false, true), (true, false)]);
+    }
+
+    #[test]
     fn a_hidden_row_is_not_wanted_though_its_project_is_open() {
         let open = Project::new(Path::new("/code/site"));
         let workspace = SavedWorkspace {
@@ -649,7 +733,7 @@ mod tests {
             true,
             &ListingState::default(),
             false,
-            &|_| None,
+            &|_| ProjectOrders::default(),
         );
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
@@ -678,7 +762,9 @@ mod tests {
         let wanted = |cx: &App| -> Vec<bool> {
             let workspace = saved_workspace(cx).unwrap();
             let listing = ListingState::default();
-            let mut order = watch_order(workspace, None, true, &listing, false, &|_| None);
+            let mut order = watch_order(workspace, None, true, &listing, false, &|_| {
+                ProjectOrders::default()
+            });
             hold_back_written(&mut order, |it| is_being_written(it, cx));
             let rows = &order.projects[0].worktrees;
             [&added, &removed]
@@ -720,7 +806,7 @@ mod tests {
                 false,
                 &ListingState::default(),
                 false,
-                &|_| None,
+                &|_| ProjectOrders::default(),
             )
             .projects
             .into_iter()

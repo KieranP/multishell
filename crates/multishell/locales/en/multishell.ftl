@@ -814,6 +814,8 @@ integrations-not-installed = { $homebrew ->
     [yes] { $tool } is not on your login shell's PATH. Install it with brew install { $tool }.
    *[no] { $tool } is not on its host's login shell's PATH.
 }
+integrations-not-configured = This repository has no { $service } configuration, so no runs are read.
+integrations-not-hosted = This repository is not on { $service }, so nothing is read.
 integrations-ready = { $tool } { $version }, logged in.
 integrations-ready-as = { $tool } { $version }, logged in as { $account }.
 integrations-too-old = { $homebrew ->

@@ -1,0 +1,261 @@
+//! Each branch a worktree has out, matched to its pull request and run by the
+//! name it is published under. See Docs/design/services/branch-matching.md.
+
+use std::collections::HashMap;
+use std::time::SystemTime;
+
+use multishell_core::model::settings::ServiceIntegration;
+
+use super::ci_run::CiRun;
+use super::ci_run_reads::CiRunReading;
+use super::pull_request::PullRequest;
+use super::pull_request_reads::PullRequestReading;
+use super::readings::{
+    BranchServices, ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
+    ServiceReading, ServiceStanding,
+};
+use super::remote_repository::pushed_repositories;
+use crate::git::BranchUpstream;
+
+/// What the services last said of one project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ServiceAnswers {
+    pub(super) pull_requests: Option<PullRequestReading>,
+    pub(super) ci_runs: Option<CiRunReading>,
+}
+
+/// `tips` holds each branch a worktree has out; one nobody pushed has no
+/// upstream, and so nothing to find.
+pub(super) fn match_branches(
+    answers: &ServiceAnswers,
+    upstreams: &HashMap<String, BranchUpstream>,
+    tips: &HashMap<String, String>,
+    now: SystemTime,
+) -> ProjectServices {
+    let branches = tips
+        .iter()
+        .map(|(branch, tip)| {
+            let upstream = upstreams.get(branch);
+            let services = BranchServices {
+                upstream: upstream.cloned(),
+                local_tip: Some(tip.clone()),
+                pull_request: upstream
+                    .and_then(|it| pull_request_of(it, answers))
+                    .cloned(),
+                ci_run: upstream.and_then(|it| run_of(it, answers)).cloned(),
+                read_problem: read_problem(answers, upstream, now),
+            };
+            (branch.clone(), services)
+        })
+        .collect();
+    ProjectServices {
+        pull_requests: answers.pull_requests.as_ref().map(|it| ServiceReading {
+            integration: ServiceIntegration::GitHub,
+            has_answered: it.answered_at.is_some(),
+            standing: standing(true, it.failure.as_ref()),
+        }),
+        ci_runs: answers.ci_runs.as_ref().map(|it| ServiceReading {
+            integration: ServiceIntegration::CircleCi,
+            has_answered: it.answered_at.is_some(),
+            standing: standing(it.is_configured, it.failure.as_ref()),
+        }),
+        branches,
+    }
+}
+
+fn standing(is_configured: bool, failure: Option<&ServiceReadFailure>) -> ServiceStanding {
+    if !is_configured {
+        ServiceStanding::NotConfigured
+    } else if failure == Some(&ServiceReadFailure::NotHosted) {
+        ServiceStanding::NotHosted
+    } else {
+        ServiceStanding::Read
+    }
+}
+
+/// Headed by the upstream branch in the repository its remote's URL names. One
+/// still open wins over a newer settled one.
+fn pull_request_of<'a>(
+    upstream: &BranchUpstream,
+    answers: &'a ServiceAnswers,
+) -> Option<&'a PullRequest> {
+    let reading = answers.pull_requests.as_ref()?;
+    let repositories = pushed_repositories(
+        &upstream.remote,
+        &reading.remotes,
+        &reading.current_repositories,
+    );
+    reading
+        .pull_requests
+        .iter()
+        .filter(|it| it.head_branch == upstream.branch && it.is_headed_in(&repositories))
+        .max_by_key(|it| (!it.state.is_settled(), it.updated_at))
+}
+
+/// A fork's branch of the same name ran somewhere else. Where either side is
+/// unsaid, the name alone decides.
+fn run_of<'a>(upstream: &BranchUpstream, answers: &'a ServiceAnswers) -> Option<&'a CiRun> {
+    let reading = answers.ci_runs.as_ref()?;
+    let run = reading.runs_by_branch.get(&upstream.branch)?;
+    let unnamed = HashMap::new();
+    let current_repositories = answers
+        .pull_requests
+        .as_ref()
+        .map_or(&unnamed, |it| &it.current_repositories);
+    let pushed_to = pushed_repositories(&upstream.remote, &reading.remotes, current_repositories);
+    let is_its_own = match &run.repository {
+        Some(ran_in) if !pushed_to.is_empty() => ran_in.is_among(&pushed_to),
+        _ => true,
+    };
+    is_its_own.then_some(run)
+}
+
+/// The pull requests' first; a repository not on the service is no problem.
+fn read_problem(
+    answers: &ServiceAnswers,
+    upstream: Option<&BranchUpstream>,
+    now: SystemTime,
+) -> Option<ServiceReadProblem> {
+    let problem = |source, integration, failure: &ServiceReadFailure, answered_at| {
+        let answered_at: Option<SystemTime> = answered_at;
+        (*failure != ServiceReadFailure::NotHosted).then(|| ServiceReadProblem {
+            source,
+            integration,
+            failure: failure.clone(),
+            answer_age: answered_at.map(|it| now.duration_since(it).unwrap_or_default()),
+        })
+    };
+    let of_pull_requests = answers.pull_requests.as_ref().and_then(|it| {
+        problem(
+            ServiceReadSource::PullRequests,
+            ServiceIntegration::GitHub,
+            it.failure.as_ref()?,
+            it.answered_at,
+        )
+    });
+    let of_runs = |reading: &CiRunReading| {
+        let branch = upstream.map(|it| &it.branch);
+        // A branch asked alone answers when it last did, not when the project did.
+        let own_failure = branch.and_then(|it| reading.branch_failures.get(it));
+        let answered_at = match own_failure {
+            Some(_) => branch.and_then(|it| reading.branches_answered_at.get(it).copied()),
+            None => reading.answered_at,
+        };
+        problem(
+            ServiceReadSource::CiRuns,
+            ServiceIntegration::CircleCi,
+            reading.failure.as_ref().or(own_failure)?,
+            answered_at,
+        )
+    };
+    of_pull_requests.or_else(|| answers.ci_runs.as_ref().and_then(of_runs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::GitRemote;
+    use crate::services::{CiRunStatus, PullRequestReview, PullRequestState, RemoteRepository};
+
+    fn repository(owner: &str) -> RemoteRepository {
+        RemoteRepository {
+            owner: owner.to_owned(),
+            name: "app".to_owned(),
+        }
+    }
+
+    fn pull_request(number: u64, owner: &str, state: PullRequestState) -> PullRequest {
+        PullRequest {
+            number,
+            title: String::new(),
+            url: String::new(),
+            state,
+            review: PullRequestReview::NotRequired,
+            blocker: None,
+            has_conflict_answer: true,
+            auto_merges_when_ready: false,
+            is_ready_to_merge: false,
+            head_branch: "feat".to_owned(),
+            head_commit: "abc".to_owned(),
+            head_repository: repository(owner),
+            base_branch: "main".to_owned(),
+            updated_at: number,
+        }
+    }
+
+    fn matched(answers: &ServiceAnswers, remote: &str) -> BranchServices {
+        let upstream = BranchUpstream {
+            remote: remote.to_owned(),
+            branch: "feat".to_owned(),
+            tip: None,
+        };
+        match_branches(
+            answers,
+            &HashMap::from([("mine".to_owned(), upstream)]),
+            &HashMap::from([("mine".to_owned(), "abc".to_owned())]),
+            SystemTime::now(),
+        )
+        .branches
+        .remove("mine")
+        .unwrap()
+    }
+
+    fn remotes() -> Vec<GitRemote> {
+        ["octocat", "fork"]
+            .map(|owner| GitRemote {
+                name: owner.to_owned(),
+                url: format!("git@github.com:{owner}/app.git"),
+                push_url: None,
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn an_open_pull_request_headed_in_the_remotes_own_repository_wins() {
+        use PullRequestState::{Closed, Draft, Merged, Open};
+        let answers = ServiceAnswers {
+            pull_requests: Some(PullRequestReading::showing(
+                vec![
+                    pull_request(1, "OctoCat", Open),
+                    pull_request(2, "octocat", Draft),
+                    pull_request(3, "octocat", Closed),
+                    pull_request(4, "stranger", Open),
+                    pull_request(5, "fork", Merged),
+                ],
+                remotes(),
+            )),
+            ci_runs: None,
+        };
+        let number = |remote| matched(&answers, remote).pull_request.map(|it| it.number);
+
+        assert_eq!(number("octocat"), Some(2));
+        assert_eq!(number("fork"), Some(5));
+        assert_eq!(number("unlisted"), None);
+    }
+
+    #[test]
+    fn a_run_in_another_repository_is_not_this_branchs_and_one_of_no_repository_is() {
+        let shown = |ran_in: Option<RemoteRepository>| {
+            let run = CiRun {
+                id: "r".to_owned(),
+                branch: "feat".to_owned(),
+                commit: "abc1234".to_owned(),
+                subject: None,
+                status: CiRunStatus::Passed,
+                is_finished: true,
+                created_at: None,
+                repository: ran_in,
+            };
+            let reading = CiRunReading::showing(run, remotes());
+            let answers = ServiceAnswers {
+                pull_requests: None,
+                ci_runs: Some(reading),
+            };
+            matched(&answers, "octocat").ci_run.is_some()
+        };
+
+        assert!(shown(Some(repository("OCTOCAT"))));
+        assert!(shown(None));
+        assert!(!shown(Some(repository("fork"))));
+    }
+}

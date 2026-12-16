@@ -1598,6 +1598,19 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
+
+- The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front
+- Branches are matched to pull requests and runs by the name they are published under
+- A failed read keeps the last answer, with its age and the reason
+- `worktrees show` prints pullRequest and ci
+- The Integrations page says a repository is not on the service or has no configuration
+- Tools are looked for again each minute, where Swift looked only at launch
+- Protocol 39
+
+</details>
+
+<details>
 <summary>0a8959d0 Spoken labels for the dashboard, the switcher and the Review page (17h)</summary>
 
 - Dashboard columns and cards say their state, place, what the pane runs and its message

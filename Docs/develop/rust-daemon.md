@@ -120,6 +120,7 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   or not, for a create or a removal about to use it.
   **`WriteSharedSettings`** (version 17) replaces it whole for Export, answering
   with it as read back.
+  `Services` carries a project's pull requests and runs, as rust-services.md says.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
 - **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It

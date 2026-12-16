@@ -36,10 +36,11 @@ use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
 use multishell_daemon::worktrees::UpdateMethod;
-use multishell_daemon::{MergeState, SessionState, WorktreeStatus};
+use multishell_daemon::{BranchServices, MergeState, SessionState, WorktreeStatus};
 use serde_json::{Value, json};
 
 use crate::git_state::status_summary;
+use crate::services;
 use crate::terminal::ShellHome;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -336,6 +337,8 @@ pub(crate) struct GitDescription<'a> {
     pub(crate) last_commit: Option<i64>,
     pub(crate) stop: Option<UpdateStop>,
     pub(crate) base_update_step: Option<BaseUpdateStep>,
+    /// What its row's pull request and run are, `None` before they are known.
+    pub(crate) services: Option<&'a BranchServices>,
 }
 
 /// `worktrees show`'s answer, as the Swift app printed it: the list line, the
@@ -370,6 +373,12 @@ pub(crate) fn worktree_description(
     }
     if let Some(step) = git.base_update_step {
         description["baseUpdateStep"] = json!(base_update_step_word(step));
+    }
+    if let Some(pull_request) = git.services.and_then(|it| it.pull_request.as_ref()) {
+        description["pullRequest"] = services::pull_request_record(pull_request);
+    }
+    if let Some(run) = git.services.and_then(|it| it.ci_run.as_ref()) {
+        description["ci"] = services::ci_run_record(run);
     }
     description
 }
@@ -564,6 +573,7 @@ mod tests {
             last_commit: Some(1_700_000_000),
             stop: None,
             base_update_step: None,
+            services: None,
         };
 
         let described = worktree_description(json!({"id": "w"}), Some(3000), None, &git);
@@ -584,6 +594,7 @@ mod tests {
             last_commit: None,
             stop: None,
             base_update_step: None,
+            services: None,
         };
         let described = worktree_description(json!({}), None, None, &unread);
         assert_eq!(described["merge"], "unknown");
@@ -603,6 +614,7 @@ mod tests {
                 last_commit: None,
                 stop,
                 base_update_step,
+                services: None,
             };
             worktree_description(json!({}), None, None, &git)
         };
