@@ -22,7 +22,7 @@ PREFIX ?= $(HOME)/.local
 INSTALLED_INTO = $(PREFIX)
 endif
 
-.PHONY: build run app release install signing-identity clean test lint format
+.PHONY: build run app release helpers install signing-identity clean test lint format
 
 build:
 	cargo build --workspace
@@ -39,6 +39,11 @@ app:
 
 release:
 	"$(ROOT)/Scripts/make-app.sh" release
+
+# `multishell` for every system a remote host may run, which a release also takes
+# as far as the Rust targets installed allow.
+helpers:
+	"$(ROOT)/Scripts/make-helpers.sh"
 
 install:
 	"$(ROOT)/Scripts/make-app.sh" release "$(INSTALLED_INTO)"

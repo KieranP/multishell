@@ -74,7 +74,6 @@ Waiting for a later step:
   SF Symbols cannot be bundled.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
-- Builds for other systems sit beside the app until packaging (19).
 
 Left, with a reason:
 
@@ -764,7 +763,7 @@ capture.sh does.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [x] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+- [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
