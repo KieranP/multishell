@@ -380,6 +380,21 @@ pub enum ControlRequest {
         )]
         to: Option<Uuid>,
     },
+    /// The checked items of the kinds included, the pull request page's Send.
+    SendPullRequestFeedback {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire_uuid::optional"
+        )]
+        to: Option<Uuid>,
+        #[serde(rename = "includesChecks")]
+        includes_checks: bool,
+        #[serde(rename = "includesThreads")]
+        includes_threads: bool,
+    },
     /// As the page's Clear sent, or every comment where `sent_only` is false.
     ClearReviewComments {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1285,6 +1300,24 @@ mod tests {
                     to: Some(id),
                 },
                 r#"{"request":{"sendReview":{"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendPullRequestFeedback {
+                    worktree: None,
+                    to: None,
+                    includes_checks: true,
+                    includes_threads: false,
+                },
+                r#"{"request":{"sendPullRequestFeedback":{"includesChecks":true,"includesThreads":false}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendPullRequestFeedback {
+                    worktree: Some("w-1".to_owned()),
+                    to: Some(id),
+                    includes_checks: true,
+                    includes_threads: true,
+                },
+                r#"{"request":{"sendPullRequestFeedback":{"includesChecks":true,"includesThreads":true,"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
             ),
             (
                 ControlRequest::ClearReviewComments {

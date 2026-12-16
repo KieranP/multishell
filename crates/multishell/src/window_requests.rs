@@ -17,7 +17,9 @@ use multishell_daemon::control::{
     wire_uuid,
 };
 use multishell_daemon::worktrees::BaseUpdateOutcome;
-use multishell_daemon::{BranchDeletion, Client, StatePaths, WindowAsk, WindowRequest};
+use multishell_daemon::{
+    BranchDeletion, Client, PullRequestPageParts, StatePaths, WindowAsk, WindowRequest,
+};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
@@ -49,6 +51,7 @@ mod debug_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
+mod handoff_requests;
 mod main_window_requests;
 mod menu_requests;
 mod pane_description;
@@ -276,6 +279,26 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::SendReview { worktree, to } => {
             return review_requests::send_review(worktree, to, ask, client, cx);
+        }
+        ControlRequest::SendPullRequestFeedback {
+            worktree,
+            to,
+            includes_checks,
+            includes_threads,
+        } => {
+            let parts = PullRequestPageParts {
+                checks: includes_checks,
+                threads: includes_threads,
+            };
+            return handoff_requests::send_pull_request_feedback(
+                worktree,
+                to,
+                parts,
+                asked_withdrawn,
+                ask,
+                client,
+                cx,
+            );
         }
         ControlRequest::ClearReviewComments {
             worktree,

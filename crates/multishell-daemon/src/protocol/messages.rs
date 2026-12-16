@@ -19,8 +19,9 @@ use crate::git::{
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    CheckLog, MergeOptions, PullRequestCheck, PullRequestWrite, PullRequestWriteEnd,
-    ServiceReadFailure, ServiceStandIn, ServiceWebPage,
+    CheckLog, MergeOptions, PullRequest, PullRequestCheck, PullRequestPageParts,
+    PullRequestPageReading, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure,
+    ServiceStandIn, ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -481,6 +482,13 @@ pub(crate) enum RequestBody {
         page: String,
         number: u64,
     },
+    /// What its page lists, read once now wherever the panel is.
+    ReadPullRequestPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        pull_request: Box<PullRequest>,
+        parts: PullRequestPageParts,
+    },
     /// The end of each check's log, of the pull request at `page`.
     ReadCheckLogs {
         #[serde(with = "crate::protocol::wire_path")]
@@ -599,6 +607,8 @@ pub(crate) enum ReplyBody {
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     WebPage(Result<String, ServiceReadFailure>),
     MergeOptions(Result<MergeOptions, ServiceReadFailure>),
+    /// `None` for a part not asked for.
+    PullRequestPage(Box<PullRequestPageReading>),
     /// In the order asked.
     CheckLogs(Vec<CheckLog>),
     PullRequestWriteEnded(PullRequestWriteEnd),

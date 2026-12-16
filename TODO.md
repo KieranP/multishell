@@ -576,7 +576,8 @@ capture.sh does.
       `worktrees show` came with 14a.
   - [x] `ui show pull-request` and `ci`.
   - [x] `debug services stand-in` and `clear` for the fixtures, on every host.
-  - [ ] `pr send` and `ci send`, with 14g.
+  - [x] `pr send`, with 14g.
+  - [ ] `ci send`, with 14g.
 
 </details>
 

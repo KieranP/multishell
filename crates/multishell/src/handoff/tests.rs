@@ -16,7 +16,7 @@ use crate::drops_directory::DropsDirectory;
 use crate::files_panel::PanelPage;
 use crate::review_comments::{change_comments, comments_in, set_comments_for_test};
 use crate::terminal::daemon_session_for_test::DaemonSession;
-use crate::workspace::tests::{store_with_one_project, window_over};
+use crate::workspace::tests::{store_with_a_project_on, window_over};
 
 const REPOSITORY: &str = "/repos/demo";
 
@@ -41,7 +41,12 @@ fn comment_saying(text: &str) -> ReviewComment {
 
 /// One comment waiting in a worktree whose pane runs `agent`.
 pub(crate) fn one_comment_for(agent: &str) -> Sending {
-    let (folder, mut store) = store_with_one_project();
+    one_comment_on(None, agent)
+}
+
+/// As `one_comment_for`, the project on `host`.
+pub(crate) fn one_comment_on(host: Option<&str>, agent: &str) -> Sending {
+    let (folder, mut store) = store_with_a_project_on(host);
     let repository = PathBuf::from(REPOSITORY);
     let tab = store.open_tab(&repository, None, None).unwrap();
     store.set_files_panel_mode(PanelPage::Review.mode());

@@ -605,6 +605,7 @@ panel-ci-lines-cut = { $count ->
     [one] { $count } earlier line is not shown.
    *[other] { $count } earlier lines are not shown.
 }
+panel-checks-not-read = Checks not read: { $reason }
 panel-ci-not-applicable = A worktree with no branch has no runs
 panel-ci-not-configured = This repository does not use a supported CI.
 panel-ci-off = CI is turned off for this project

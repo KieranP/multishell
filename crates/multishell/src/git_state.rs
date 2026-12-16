@@ -14,6 +14,7 @@ use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::{
     Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
     StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
@@ -59,6 +60,12 @@ pub(crate) struct GitState {
 }
 
 impl Global for GitState {}
+
+impl GitState {
+    fn reads_as_frontmost(&self) -> bool {
+        self.is_frontmost || self.is_always_frontmost
+    }
+}
 
 /// Hears the local daemon's watch, and sends each host's daemon what to
 /// watch each time the workspace or the window's place in front changes.
@@ -114,6 +121,21 @@ pub(crate) fn set_frontmost(is_frontmost: bool, cx: &mut App) {
         cx.global_mut::<GitState>().is_frontmost = is_frontmost;
         send_order(cx);
     }
+}
+
+/// Whether the daemon keeps `page` of the worktree read, as it does the panel's
+/// own while the app is in front.
+pub(crate) fn keeps_page_read(worktree: &WorktreeId, page: ServicePage, cx: &App) -> bool {
+    let is_shown = saved_workspace(cx).is_some_and(|it| shown_page(it) == Some(page));
+    let state = cx.try_global::<GitState>();
+    is_shown
+        && state.is_some_and(GitState::reads_as_frontmost)
+        && worktree_in_view(cx) == Some(worktree)
+}
+
+fn shown_page(workspace: &SavedWorkspace) -> Option<ServicePage> {
+    let page = workspace.files_panel_mode.service_page();
+    page.filter(|_| workspace.shows_files_panel)
 }
 
 fn hear(client: &Client, cx: &mut App) {
@@ -261,7 +283,7 @@ fn send_order(cx: &mut App) {
     let (Some(state), Some(workspace)) = (cx.try_global::<GitState>(), saved_workspace(cx)) else {
         return;
     };
-    let is_frontmost = state.is_frontmost || state.is_always_frontmost;
+    let is_frontmost = state.reads_as_frontmost();
     let orders: Vec<(Option<HostName>, Client, GitWatchOrder)> =
         ordered_hosts(workspace, state.sent.keys())
             .into_iter()
@@ -307,10 +329,9 @@ fn watched_panel(
 ) -> Option<WatchedPanel> {
     let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
     let worktree = in_view.filter(|id| watched.any(|it| it.folder == **id))?;
-    let page = workspace.files_panel_mode.service_page();
     Some(WatchedPanel {
         worktree: worktree.clone(),
-        page: page.filter(|_| workspace.shows_files_panel),
+        page: shown_page(workspace),
         opened_runs,
     })
 }
@@ -521,6 +542,11 @@ pub(crate) async fn read_status_now(
         }
         true
     })
+}
+
+#[cfg(test)]
+pub(crate) fn set_frontmost_for_test(is_frontmost: bool, cx: &mut App) {
+    cx.default_global::<GitState>().is_frontmost = is_frontmost;
 }
 
 #[cfg(test)]
