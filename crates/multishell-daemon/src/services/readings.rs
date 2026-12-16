@@ -75,6 +75,9 @@ pub struct ProjectServices {
     /// has been asked yet.
     pub pull_requests: Option<ServiceReading>,
     pub ci_runs: Option<ServiceReading>,
+    /// Whose repository each remote's pushes land in, by the remote's name:
+    /// its owner today, where the host moved it.
+    pub pushed_owners: HashMap<String, String>,
     /// By the local name of each branch a worktree has out.
     pub branches: HashMap<String, BranchServices>,
 }

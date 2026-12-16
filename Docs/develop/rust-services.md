@@ -20,7 +20,13 @@ What a user sees is in Docs/design/services/.
 - **`FindWebPage` answers with a page's address and opens nothing**, as a
   browser on the host may be nobody's desktop. `circleci` has no flag to print
   one, so it runs with scripts named `open` and `xdg-open` first on its PATH,
-  which print what they are given. `gh` would take `GH_BROWSER` instead.
+  which print what they are given. `gh pr create --web` takes
+  `GH_BROWSER=echo` instead.
+- **Create Pull Request is two requests and that one.** `CheckBranchPush` asks
+  git and the remote what a push would send, `PushBranch` sends it, and
+  `FindWebPage` gives GitHub's page. The app asks the question between them.
+- **`ProjectServices::pushed_owners`** gives each remote's owner today, which
+  names the head of a new pull request once the host moved the repository.
 
 ## Two tasks
 
@@ -42,6 +48,9 @@ runs and a run's details. The page's own minute is the app's to keep, as only it
 knows which page shows.
 
 ## Tests
+
+The app's tests never ask the daemon for a page: its login environment is the
+account's, so `services/pages.rs` records the request instead.
 
 The watch's tests run scripts named `gh` and `circleci` from a scratch folder
 that is the whole PATH, so none can reach the account's own.

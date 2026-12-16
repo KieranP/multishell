@@ -24,7 +24,7 @@ use super::stages::stage_of;
 use crate::agent_launch::working_agent_in;
 use crate::git_state::{default_branch_of, read_status_now, status_of};
 use crate::hosts::Hosts;
-use crate::questions::{Confirmation, confirm};
+use crate::questions::{Confirmation, is_confirmed};
 use crate::shared_settings::project_in_force;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::saved_workspace;
@@ -234,22 +234,6 @@ impl Target {
                 alert_in_main_window(&title, &message, cx);
             }
         });
-    }
-}
-
-async fn is_confirmed(
-    confirmation: Confirmation,
-    (title, message): Alert,
-    action: &str,
-    window: AnyWindowHandle,
-    cx: &mut AsyncApp,
-) -> bool {
-    let answer = window.update(cx, |_, window, cx| {
-        confirm(confirmation, &title, &message, action, window, cx)
-    });
-    match answer {
-        Ok(answer) => answer.await,
-        Err(_) => false,
     }
 }
 

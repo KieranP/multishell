@@ -9,9 +9,9 @@ use multishell_daemon::worktrees::{
     UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, UpdateMethod,
 };
 
-use super::{BaseUpdateStep, Target, is_confirmed, wording};
+use super::{BaseUpdateStep, Target, wording};
 use crate::agent_launch::working_agent_in;
-use crate::questions::Confirmation;
+use crate::questions::{Confirmation, is_confirmed};
 use crate::workspace_state::saved_workspace;
 
 /// `method` is the stop the menu's label named.

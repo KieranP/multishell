@@ -3,7 +3,9 @@
 
 use std::rc::{Rc, Weak};
 
-use gpui::{App, Global, PromptButton, PromptLevel, Subscription, Window};
+use gpui::{
+    AnyWindowHandle, App, AsyncApp, Global, PromptButton, PromptLevel, Subscription, Window,
+};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::WorktreeId;
@@ -30,6 +32,7 @@ pub(crate) enum Confirmation {
     RemoveWorktree(WorktreeId),
     UpdateWorktree(WorktreeId),
     AbortUpdate(WorktreeId),
+    PushBranch(WorktreeId),
     /// Under the name asked about, as a rename asks again.
     RestartAction(SessionId, String),
 }
@@ -45,6 +48,7 @@ impl Confirmation {
             Confirmation::RemoveWorktree(_) => PresentationKind::WorktreeRemoval,
             Confirmation::UpdateWorktree(_) => PresentationKind::BaseUpdate,
             Confirmation::AbortUpdate(_) => PresentationKind::UpdateAbort,
+            Confirmation::PushBranch(_) => PresentationKind::BranchPublish,
             Confirmation::RestartAction(..) => PresentationKind::ActionRestart,
         }
     }
@@ -60,7 +64,8 @@ impl Confirmation {
             Confirmation::RemoveProject(id) => workspace.project(id).is_none(),
             Confirmation::RemoveWorktree(id)
             | Confirmation::UpdateWorktree(id)
-            | Confirmation::AbortUpdate(id) => workspace.worktree(id).is_none(),
+            | Confirmation::AbortUpdate(id)
+            | Confirmation::PushBranch(id) => workspace.worktree(id).is_none(),
             Confirmation::RestartAction(session, name) => {
                 action_in_force_in(*session, cx) != Some(name)
             }
@@ -143,6 +148,23 @@ pub(crate) fn confirm(
     let action = PromptButton::new(action.to_owned());
     let answer = choose(confirmation, title, message, vec![action], window, cx);
     async move { answer.await == Some(0) }
+}
+
+/// `confirm` over a window that may have closed since, which answers no.
+pub(crate) async fn is_confirmed(
+    confirmation: Confirmation,
+    (title, message): (String, String),
+    action: &str,
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    let answer = window.update(cx, |_, window, cx| {
+        confirm(confirmation, &title, &message, action, window, cx)
+    });
+    match answer {
+        Ok(answer) => answer.await,
+        Err(_) => false,
+    }
 }
 
 /// The index of the action chosen, or `None` for the Cancel put after them,

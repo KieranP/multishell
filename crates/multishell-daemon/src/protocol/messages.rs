@@ -20,10 +20,10 @@ use crate::service_tools::ServiceToolStatus;
 use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
-    WorktreeAddition, WorktreeRemoval,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
+    BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
+    FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts, RemovalRefusal,
+    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -348,6 +348,9 @@ pub(crate) enum RequestBody {
         worktree: PathBuf,
     },
     AbortUpdate(UpdateAbort),
+    /// What a new pull request needs pushed first, the remote asked too.
+    CheckBranchPush(BranchPushCheck),
+    PushBranch(BranchPush),
     RemovalFacts {
         #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
@@ -512,6 +515,7 @@ pub(crate) enum ReplyBody {
     BaseUpdateRan(BaseUpdateOutcome),
     UnfinishedUpdate(Option<UnfinishedUpdate>),
     UpdateAbortRan(UpdateAbortOutcome),
+    BranchPushChecked(Result<CheckedBranchPush, BranchPushRefusal>),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
@@ -564,7 +568,7 @@ pub enum RequestFailure {
     NoGit,
     /// The remote never answered, or waited on a password.
     #[error("the remote did not answer in time")]
-    FetchTimedOut,
+    RemoteTimedOut,
     /// No remote git lists holds the base, named short, so it would be stale.
     #[error("no remote lists {0}")]
     BaseRemoteMissing(String),

@@ -2,6 +2,7 @@
 //! daemon of its host reads them. See Docs/design/services/reads.md.
 
 mod marks;
+mod new_pull_request;
 mod pages;
 mod wording;
 
@@ -24,7 +25,8 @@ use serde_json::{Value, json};
 use crate::words::t;
 
 pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
-pub(crate) use pages::{open_ci_run, open_pull_request, openable_pull_request};
+pub(crate) use new_pull_request::create_pull_request;
+pub(crate) use pages::{PullRequestOffer, open_ci_run, open_pull_request, pull_request_offer};
 pub(crate) use wording::ServiceWords;
 
 #[derive(Default)]
@@ -171,6 +173,7 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
             .map(|it| (it, branch))
             .into_iter()
             .collect(),
+        ..ProjectServices::default()
     };
     hear(worktree.project_id.clone(), services, cx);
 }

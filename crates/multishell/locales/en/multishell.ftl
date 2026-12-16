@@ -30,6 +30,11 @@ empty-no-terminals-shell-detail = Open a shell in this worktree.
 empty-select-worktree = Select a worktree
 empty-select-worktree-detail = Pick one in the sidebar and its terminals open here.
 error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
+error-branch-not-pushed = { $branch } was not pushed
+error-no-remote-to-push-to = This repository has no remote to push the branch to, so there is nowhere to open a pull request.
+error-pull-request-not-started = No pull request started for { $branch }
+error-remotes-unknown = git did not list the repository's remotes, so nothing was pushed or opened. Try again once it answers.
+error-unpushed-commits-unknown = git did not say whether the branch has commits the remote lacks, so nothing was pushed or opened. Try again once it answers.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-editor-failed-title = { $editor } failed
 error-editor-not-installed-message = Install { $editor }, or choose another editor in Settings > General, then use Refresh.
@@ -444,6 +449,14 @@ ci-other-commit = { $status } on { $commit }, not the local tip
 ci-passed = { $service } passed
 ci-running = { $service } running
 ci-unknown = { $service } status unknown
+publish-message-new-branch = A pull request is made from what { $remote } has, and it has no { $branch } yet.
+publish-message-unpushed = { $count ->
+    [one] A pull request is made from what { $remote } has, and { $count } commit is not there yet.
+   *[other] A pull request is made from what { $remote } has, and { $count } commits are not there yet.
+}
+publish-message-untracked-branch = { $remote } already has { $branch }, which this branch does not track. The push adds its commits to it, if they follow on.
+publish-push = Push
+publish-title = Push { $branch } to { $target }?
 pull-request-approved = Approved
 pull-request-auto-merge = Merges when ready
 pull-request-behind-base = Behind { $base }
@@ -479,6 +492,7 @@ action-clear-auto-rename-failure = Clear Auto Rename Failure
 action-conflicts-recipient = { $tab } · { $agent }
 action-copy-branch = Copy Branch
 action-copy-path = Copy Path
+action-create-pull-request = Create Pull Request…
 action-hide-worktree = Hide Worktree
 action-reveal-in-finder = Reveal in Finder
 action-open-ci = Open in { $service }

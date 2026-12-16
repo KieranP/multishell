@@ -500,11 +500,12 @@ capture.sh does.
   - [x] Spoken labels, and the spoken actions Show Pull Request and Show CI
         Runs.
   - [x] The worktree menu's Open Pull Request and CI items.
-- [ ] 14c. Create Pull Request:
-  - [ ] The question before a push, for a new branch, for commits the remote
+- [x] 14c. Create Pull Request, from the worktree's menu; the page's button comes
+      with 14d:
+  - [x] The question before a push, for a new branch, for commits the remote
         lacks and for a remote branch this one does not track.
-  - [ ] The push, then the host's new-PR page; the button off meanwhile.
-  - [ ] Alerts: branch not pushed, no remote, remotes or unpushed commits
+  - [x] The push, then the host's new-PR page; the button off meanwhile.
+  - [x] Alerts: branch not pushed, no remote, remotes or unpushed commits
         unknown, the page not opened.
 - [ ] 14d. The pull request page:
   - [ ] Its tab in the panel's header, only while `gh` is installed; a saved

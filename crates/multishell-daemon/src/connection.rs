@@ -303,6 +303,8 @@ async fn answer(
         | RequestBody::UpdateFromBase(_)
         | RequestBody::ReadUnfinishedUpdate { .. }
         | RequestBody::AbortUpdate(_)
+        | RequestBody::CheckBranchPush(_)
+        | RequestBody::PushBranch(_)
         | RequestBody::BlockingBranch { .. }
         | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }

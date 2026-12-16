@@ -1,13 +1,18 @@
 //! Opening a worktree's pull request or CI run on its service's site, always on
 //! this desktop. See Docs/design/services/marks-and-pages.md.
 
-use gpui::App;
+use std::path::Path;
+
+#[cfg(test)]
+use gpui::Global;
+use gpui::{App, AsyncApp};
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
-    ClientError, PullRequest, PullRequestState, ServiceReadFailure, ServiceStanding, ServiceWebPage,
+    Client, ClientError, PullRequestState, ServiceReadFailure, ServiceStanding, ServiceWebPage,
 };
 
+use super::new_pull_request::is_creating;
 use super::wording::failure_text;
 use super::{heard_of_project, of_worktree, service_name};
 use crate::git_state::trunk_of;
@@ -20,32 +25,48 @@ use crate::workspace_state::saved_workspace;
 /// Stands in for a trunk not yet or never found.
 const USUAL_TRUNK: &str = "main";
 
-/// What the menu's Open Pull Request opens. `None` until the host has answered,
-/// for the trunk, and for a closed one, as the host takes a new one from the branch.
-pub(crate) fn openable_pull_request<'a>(
-    worktree: &Worktree,
-    cx: &'a App,
-) -> Option<&'a PullRequest> {
+type FoundPage = Result<Result<String, ServiceReadFailure>, ClientError>;
+
+/// What can be done about a worktree's pull request on its host's site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PullRequestOffer {
+    Open { number: u64 },
+    Create { is_under_way: bool },
+}
+
+/// `None` until the host has answered, as the branch may have one, and for the
+/// trunk. A closed one is no bar: the host takes a new one from the branch.
+pub(crate) fn pull_request_offer(worktree: &Worktree, cx: &App) -> Option<PullRequestOffer> {
     let reading = heard_of_project(&worktree.project_id, cx)?.pull_requests?;
     if !reading.has_answered
         || reading.standing == ServiceStanding::NotHosted
-        || !can_head_pull_request(worktree, trunk_of(&worktree.project_id, cx))
+        || !can_head_pull_request(worktree, &trunk_or_usual(&worktree.project_id, cx))
     {
         return None;
     }
-    of_worktree(worktree, cx)?
-        .pull_request
-        .as_ref()
-        .filter(|it| it.state != PullRequestState::Closed)
+    let shown = of_worktree(worktree, cx).and_then(|it| it.pull_request.as_ref());
+    Some(match shown {
+        Some(shown) if shown.state != PullRequestState::Closed => PullRequestOffer::Open {
+            number: shown.number,
+        },
+        _ => PullRequestOffer::Create {
+            is_under_way: is_creating(worktree.id(), cx),
+        },
+    })
 }
 
 /// Never the trunk, a detached head or a bare repository.
-fn can_head_pull_request(worktree: &Worktree, trunk: Option<&str>) -> bool {
+fn can_head_pull_request(worktree: &Worktree, trunk: &str) -> bool {
     !worktree.is_bare
         && worktree
             .branch
             .as_deref()
-            .is_some_and(|branch| branch != trunk.unwrap_or(USUAL_TRUNK))
+            .is_some_and(|branch| branch != trunk)
+}
+
+/// What a new pull request merges into.
+pub(super) fn trunk_or_usual(project: &Path, cx: &App) -> String {
+    trunk_of(project, cx).unwrap_or(USUAL_TRUNK).to_owned()
 }
 
 pub(crate) fn open_pull_request(worktree: &WorktreeId, cx: &mut App) {
@@ -69,22 +90,70 @@ pub(crate) fn open_ci_run(worktree: &WorktreeId, cx: &mut App) {
     let page = ServiceWebPage::CiRun {
         branch: upstream.branch.clone(),
     };
-    let Some(client) = Hosts::of_project(&entry.project_id, cx) else {
-        return open_found_page(Err(ClientError::Disconnected), integration, cx);
-    };
-    let finding = client.find_web_page(worktree.clone(), page);
+    let client = Hosts::of_project(&entry.project_id, cx);
+    let worktree = worktree.clone();
     cx.spawn(async move |cx| {
-        let found = finding.await;
-        cx.update(|cx| open_found_page(found, integration, cx));
+        find_and_open(client, &worktree, page, integration, cx).await;
     })
     .detach();
 }
 
-fn open_found_page(
-    found: Result<Result<String, ServiceReadFailure>, ClientError>,
+pub(super) async fn find_and_open(
+    client: Option<Client>,
+    worktree: &Path,
+    page: ServiceWebPage,
     integration: ServiceIntegration,
-    cx: &mut App,
+    cx: &mut AsyncApp,
 ) {
+    let found = match client {
+        Some(client) => find_page(&client, worktree, page, cx).await,
+        None => Err(ClientError::Disconnected),
+    };
+    cx.update(|cx| open_found_page(found, integration, cx));
+}
+
+#[cfg(not(test))]
+async fn find_page(
+    client: &Client,
+    worktree: &Path,
+    page: ServiceWebPage,
+    _: &mut AsyncApp,
+) -> FoundPage {
+    client.find_web_page(worktree.to_path_buf(), page).await
+}
+
+/// The daemon would run the account's own `gh` or `circleci`, so a test only
+/// records what was asked for.
+#[cfg(test)]
+async fn find_page(
+    _: &Client,
+    worktree: &Path,
+    page: ServiceWebPage,
+    cx: &mut AsyncApp,
+) -> FoundPage {
+    let asked = (worktree.to_path_buf(), page);
+    cx.update(|cx| cx.default_global::<AskedPages>().0.push(asked));
+    Ok(Ok(PAGE_FOUND_FOR_TEST.to_owned()))
+}
+
+#[cfg(test)]
+pub(super) const PAGE_FOUND_FOR_TEST: &str = "https://example.com/page";
+
+#[cfg(test)]
+#[derive(Default)]
+struct AskedPages(Vec<(std::path::PathBuf, ServiceWebPage)>);
+
+#[cfg(test)]
+impl Global for AskedPages {}
+
+#[cfg(test)]
+pub(super) fn asked_pages_for_test(cx: &App) -> Vec<(std::path::PathBuf, ServiceWebPage)> {
+    cx.try_global::<AskedPages>()
+        .map(|asked| asked.0.clone())
+        .unwrap_or_default()
+}
+
+fn open_found_page(found: FoundPage, integration: ServiceIntegration, cx: &mut App) {
     match found {
         Ok(Ok(page)) => open_page(&page, integration, cx),
         Ok(Err(failure)) => say_not_opened(&failure_text(&failure, integration), integration, cx),
@@ -135,11 +204,15 @@ mod tests {
         worktree
     }
 
-    fn is_offered(branch: &str, state: PullRequestState, reading: ServiceReading) -> bool {
+    fn offer(
+        branch: &str,
+        state: Option<PullRequestState>,
+        reading: ServiceReading,
+    ) -> Option<PullRequestOffer> {
         let cx = TestAppContext::single();
         cx.update(|cx| {
             let services = BranchServices {
-                pull_request: Some(pull_request(7, state)),
+                pull_request: state.map(|it| pull_request(7, it)),
                 ..BranchServices::default()
             };
             let heard = ProjectServices {
@@ -148,12 +221,12 @@ mod tests {
                 ..ProjectServices::default()
             };
             hear(PathBuf::from(PROJECT), heard, cx);
-            openable_pull_request(&worktree(branch), cx).is_some()
+            pull_request_offer(&worktree(branch), cx)
         })
     }
 
     #[test]
-    fn a_pull_request_opens_once_its_host_has_answered_unless_closed_or_the_trunks() {
+    fn once_the_host_answers_a_branch_opens_its_pull_request_or_creates_one_past_a_closed_one() {
         let read = ServiceReading {
             integration: ServiceIntegration::GitHub,
             has_answered: true,
@@ -169,12 +242,19 @@ mod tests {
         };
         use PullRequestState::{Closed, Draft, Merged};
 
-        assert!(is_offered("feat", Draft, read));
-        assert!(is_offered("feat", Merged, read));
-        assert!(!is_offered("feat", Closed, read));
-        assert!(!is_offered("feat", Draft, unread));
-        assert!(!is_offered("feat", Draft, not_hosted));
-        assert!(!is_offered("main", Draft, read));
+        let opens = Some(PullRequestOffer::Open { number: 7 });
+        let creates = Some(PullRequestOffer::Create {
+            is_under_way: false,
+        });
+        assert_eq!(offer("feat", Some(Draft), read), opens);
+        assert_eq!(offer("feat", Some(Merged), read), opens);
+        assert_eq!(offer("feat", Some(Closed), read), creates);
+        assert_eq!(offer("feat", None, read), creates);
+        for state in [Some(Draft), None] {
+            assert_eq!(offer("feat", state, unread), None);
+            assert_eq!(offer("feat", state, not_hosted), None);
+            assert_eq!(offer("main", state, read), None);
+        }
     }
 
     #[test]

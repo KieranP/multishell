@@ -19,6 +19,14 @@ use crate::login_environment::LoginEnvironment;
 pub enum ServiceWebPage {
     /// The newest CI run of `branch`, by its name on the remote.
     CiRun { branch: String },
+    /// GitHub's page for a new pull request of `head`, by its name on the
+    /// remote, into `base`.
+    NewPullRequest {
+        head: String,
+        /// `None` where the remote's URL names no repository.
+        head_owner: Option<String>,
+        base: String,
+    },
 }
 
 /// What `circleci` looks for on the PATH to open a browser, on macOS then Linux.
@@ -29,6 +37,8 @@ const BROWSER_OPENERS: [&str; 5] = [
     "www-browser",
     "wslview",
 ];
+/// `gh` runs this with the address in place of a browser, its output its own.
+const PRINTING_BROWSER: (&str, &str) = ("GH_BROWSER", "echo");
 const PRINT_ADDRESS_SCRIPT: &str = "#!/bin/sh\nprintf '%s\\n' \"$1\"\n";
 const ADDRESS_STARTS: [&str; 2] = ["https://", "http://"];
 
@@ -38,22 +48,55 @@ pub(crate) async fn find_web_page(
     folder: &Path,
     environment: &LoginEnvironment,
 ) -> Result<String, ServiceReadFailure> {
-    let environment = environment.clone();
-    let prepared = spawn_blocking(move || {
-        let printing = PrintingOpeners::new()?;
-        let tools = InstalledTools::find(Arc::new(environment));
-        Ok::<_, io::Error>((printing, tools))
-    });
-    let Ok(Ok((printing, tools))) = prepared.await else {
-        return Err(ServiceReadFailure::NotRun);
+    let environment = Arc::new(environment.clone());
+    let tools = blocking(|| InstalledTools::find(environment)).await?;
+    let said = match page {
+        ServiceWebPage::CiRun { branch } => {
+            let circleci = tools.circleci().ok_or(ServiceReadFailure::NotRun)?;
+            let printing = blocking(PrintingOpeners::new)
+                .await?
+                .map_err(|_| ServiceReadFailure::NotRun)?;
+            printing
+                .used_by(circleci)
+                .read(&["run", "open", "--branch", branch], folder)
+                .await?
+        }
+        ServiceWebPage::NewPullRequest {
+            head,
+            head_owner,
+            base,
+        } => {
+            let gh = tools.gh().ok_or(ServiceReadFailure::NotRun)?;
+            let head = match head_owner {
+                Some(owner) => format!("{owner}:{head}"),
+                None => head.clone(),
+            };
+            let asked = ["pr", "create", "--web", "--head", &head, "--base", base];
+            with_variable(gh, PRINTING_BROWSER)
+                .read(&asked, folder)
+                .await?
+        }
     };
-    let ServiceWebPage::CiRun { branch } = page;
-    let circleci = tools.circleci().ok_or(ServiceReadFailure::NotRun)?;
-    let said = printing
-        .used_by(circleci)
-        .read(&["run", "open", "--branch", branch], folder)
-        .await?;
     address_in(&String::from_utf8_lossy(&said)).ok_or(ServiceReadFailure::UnreadableAnswer)
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ServiceReadFailure> {
+    spawn_blocking(work)
+        .await
+        .map_err(|_| ServiceReadFailure::NotRun)
+}
+
+fn with_variable(tool: &InstalledTool, (name, value): (&str, &str)) -> InstalledTool {
+    let mut environment = LoginEnvironment::clone(&tool.environment);
+    environment
+        .variables
+        .insert(name.to_owned(), value.to_owned());
+    InstalledTool {
+        environment: Arc::new(environment),
+        ..tool.clone()
+    }
 }
 
 fn address_in(said: &str) -> Option<String> {
@@ -82,14 +125,9 @@ impl PrintingOpeners {
 
     /// `tool` finding these before the programs they stand in for.
     fn used_by(&self, tool: &InstalledTool) -> InstalledTool {
-        let mut environment = LoginEnvironment::clone(&tool.environment);
-        let own = environment.path().unwrap_or_default();
+        let own = tool.environment.path().unwrap_or_default();
         let path = format!("{}:{own}", self.0.path().display());
-        environment.variables.insert("PATH".to_owned(), path);
-        InstalledTool {
-            environment: Arc::new(environment),
-            ..tool.clone()
-        }
+        with_variable(tool, ("PATH", &path))
     }
 }
 
@@ -110,12 +148,42 @@ for opener in open xdg-open; do
 done
 "#;
 
+    const OPENING_GH: &str = r#"
+[ "$1 $2 $3 $4 $6" = "pr create --web --head --base" ] || exit 9
+echo "Opening github.com/me/widgets in your browser." >&2
+$GH_BROWSER "https://github.com/me/widgets/compare/$7...$5?in=$(basename "$PWD")"
+"#;
+
     async fn page_of(branch: &str, circleci: Option<&str>) -> Result<String, ServiceReadFailure> {
+        let page = ServiceWebPage::CiRun {
+            branch: branch.to_owned(),
+        };
+        found_by("circleci", circleci, page).await
+    }
+
+    async fn new_pull_request_page(
+        head_owner: Option<&str>,
+        gh: Option<&str>,
+    ) -> Result<String, ServiceReadFailure> {
+        let page = ServiceWebPage::NewPullRequest {
+            head: "kp/feat".to_owned(),
+            head_owner: head_owner.map(str::to_owned),
+            base: "main".to_owned(),
+        };
+        found_by("gh", gh, page).await
+    }
+
+    /// With `script` for the service's `tool`, or none installed.
+    async fn found_by(
+        tool: &str,
+        script: Option<&str>,
+        page: ServiceWebPage,
+    ) -> Result<String, ServiceReadFailure> {
         let scratch = scratch_dir("service-web-page");
         let folder = scratch.path().join("widgets");
         std::fs::create_dir(&folder).unwrap();
-        if let Some(script) = circleci {
-            write_script(script, &scratch.path().join("circleci")).unwrap();
+        if let Some(script) = script {
+            write_script(script, &scratch.path().join(tool)).unwrap();
         }
         let environment = LoginEnvironment {
             shell: PathBuf::from("/bin/sh"),
@@ -124,9 +192,6 @@ done
                 format!("{}:/usr/bin:/bin", scratch.path().display()),
             )]),
             fallback_reason: None,
-        };
-        let page = ServiceWebPage::CiRun {
-            branch: branch.to_owned(),
         };
         find_web_page(&page, &folder, &environment).await
     }
@@ -150,5 +215,35 @@ done
         );
         assert_eq!(said_no_address, Err(ServiceReadFailure::UnreadableAnswer));
         assert_eq!(page_of("feat", None).await, Err(ServiceReadFailure::NotRun));
+    }
+
+    #[tokio::test]
+    async fn a_new_pull_requests_page_is_what_gh_would_have_opened_for_the_owners_branch() {
+        assert_eq!(
+            new_pull_request_page(Some("me"), Some(OPENING_GH))
+                .await
+                .as_deref(),
+            Ok("https://github.com/me/widgets/compare/main...me:kp/feat?in=widgets")
+        );
+        assert_eq!(
+            new_pull_request_page(None, Some(OPENING_GH))
+                .await
+                .as_deref(),
+            Ok("https://github.com/me/widgets/compare/main...kp/feat?in=widgets")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_pull_requests_page_gh_did_not_give_says_why() {
+        let refused = new_pull_request_page(None, Some("echo 'no such base' >&2; exit 1")).await;
+
+        assert_eq!(
+            refused,
+            Err(ServiceReadFailure::Said("no such base".to_owned()))
+        );
+        assert_eq!(
+            new_pull_request_page(None, None).await,
+            Err(ServiceReadFailure::NotRun)
+        );
     }
 }
