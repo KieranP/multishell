@@ -136,6 +136,15 @@ pub(crate) fn note_not_written(error: &impl std::fmt::Display) -> AlertWords {
     )
 }
 
+pub(crate) fn settings_not_exported(message: String) -> AlertWords {
+    AlertWords::new(t!("error-unreadable-shared-settings-title"), message)
+}
+
+/// For a failure no alert is written for, in its own words.
+pub(crate) fn something_went_wrong(error: String) -> AlertWords {
+    AlertWords::new(t!("error-something-went-wrong"), error)
+}
+
 pub(crate) fn no_agent_chosen() -> AlertWords {
     AlertWords::new(t!("error-no-agent-title"), t!("error-no-agent-message"))
 }

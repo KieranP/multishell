@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::action_drag::ActionDrag;
 use super::action_keys::ActionKeysRecording;
 use super::colors::{SettingsColors, is_dark};
-use super::controls::{field_box, pop_up_face, switch};
+use super::controls::{disabled_field_box, field_box, pop_up_face, switch};
 use super::form::{FormRow, SMALL_TEXT_SIZE, labeled};
 use super::icon_palette::IconPalette;
 use super::labels::{page_title, part_title, section_title};
@@ -438,26 +438,34 @@ impl SettingsView {
         cx: &mut Context<SettingsView>,
     ) -> FormRow {
         let colors = SettingsColors::of(is_dark(window));
-        let entity = self.field(
-            id,
-            label.clone(),
-            field.text,
-            field.placeholder,
-            false,
-            field.write,
-            window,
-            cx,
-        );
-        labeled(
-            id,
-            label,
-            info.map(SharedString::from),
-            vec![
-                field_box(&entity, field.is_monospaced, field.is_enabled, colors)
-                    .into_any_element(),
-            ],
-            colors,
-        )
+        let box_id = format!("{id}-box");
+        let drawn = if field.is_enabled {
+            let entity = self.field(
+                id,
+                label.clone(),
+                field.text,
+                field.placeholder,
+                false,
+                field.write,
+                window,
+                cx,
+            );
+            field_box(&entity, field.is_monospaced, colors)
+                .debug_selector(|| box_id)
+                .into_any_element()
+        } else {
+            disabled_field_box(
+                SharedString::from(box_id.clone()),
+                label.clone(),
+                (field.text)(cx),
+                field.placeholder.unwrap_or_default(),
+                field.is_monospaced,
+                colors,
+            )
+            .debug_selector(|| box_id)
+            .into_any_element()
+        };
+        labeled(id, label, info.map(SharedString::from), vec![drawn], colors)
     }
 
     /// A pop-up that lists `items` under it while open.

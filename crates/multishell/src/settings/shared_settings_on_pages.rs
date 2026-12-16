@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use multishell_core::model::settings::{ProjectAction, ProjectSettings};
 use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_core::store::{StateFile, WorkspaceStore};
@@ -56,12 +56,20 @@ pub(super) fn page<'a>(
         section,
     };
     cx.update(|cx| hear_reading(project(), reading(file), cx));
-    let (_, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
-    cx.run_until_parked();
+    let (_, cx) = open(cx, location);
     Page {
         _folder: folder,
         cx,
     }
+}
+
+pub(super) fn open(
+    cx: &mut TestAppContext,
+    location: SettingsLocation,
+) -> (Entity<SettingsView>, &mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+    cx.run_until_parked();
+    (view, cx)
 }
 
 fn reading(text: &str) -> SharedSettingsReading {

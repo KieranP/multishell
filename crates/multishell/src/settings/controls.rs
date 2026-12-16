@@ -21,7 +21,7 @@ use crate::words::t;
 pub(crate) const CONTROL_RADIUS: f32 = 6.0;
 const CONTROL_VERTICAL_INSET: f32 = 3.0;
 /// AppKit's line for 12 pt text; gpui's default would make a row 3 pt taller than 36.
-const CONTROL_LINE_HEIGHT: f32 = 15.0;
+pub(super) const CONTROL_LINE_HEIGHT: f32 = 15.0;
 pub(crate) const GLYPH_BUTTON_SIDE: f32 = 20.0;
 const DISABLED_OPACITY: f32 = 0.45;
 const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
@@ -268,9 +268,38 @@ pub(crate) fn glyph_slot() -> AnyElement {
 pub(crate) fn field_box(
     field: &Entity<TextField>,
     is_monospaced: bool,
-    is_enabled: bool,
     colors: SettingsColors,
 ) -> Div {
+    field_face(is_monospaced, colors).child(field.clone())
+}
+
+/// What a field shows while it takes no typing: its text, else its prompt.
+pub(crate) fn disabled_field_box(
+    id: impl Into<ElementId>,
+    label: String,
+    text: String,
+    placeholder: String,
+    is_monospaced: bool,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    let shown = match text.is_empty() {
+        true => div()
+            .text_color(colors.faint_text)
+            .child(placeholder.clone()),
+        false => div().child(text.clone()),
+    };
+    field_face(is_monospaced, colors)
+        .id(id)
+        .role(Role::TextInput)
+        .aria_label(label)
+        .aria_value(text)
+        .aria_placeholder(placeholder)
+        .reads_as_disabled()
+        .opacity(DISABLED_OPACITY)
+        .child(shown.min_w_0().truncate())
+}
+
+fn field_face(is_monospaced: bool, colors: SettingsColors) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -285,8 +314,6 @@ pub(crate) fn field_box(
         .text_size(px(CONTROL_TEXT_SIZE))
         .text_color(colors.text)
         .when(is_monospaced, |field| field.font_family(MONOSPACED_FAMILY))
-        .when(!is_enabled, |field| field.opacity(DISABLED_OPACITY))
-        .child(field.clone())
 }
 
 /// A whole number typed in a field, its unit's slot kept so fields line up.
@@ -301,7 +328,7 @@ pub(crate) fn number_field(
         .items_center()
         .gap(px(CONTROL_SPACING))
         .child(
-            field_box(field, false, true, colors)
+            field_box(field, false, colors)
                 .flex_none()
                 .w(px(NUMBER_FIELD_WIDTH)),
         )

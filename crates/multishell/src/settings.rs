@@ -5,6 +5,8 @@ mod action_drag;
 mod action_keys;
 mod agent_hooks;
 mod app_pages;
+#[cfg(test)]
+mod choices_on_pages;
 mod colors;
 mod controls;
 mod fonts;
@@ -26,6 +28,7 @@ pub(crate) mod shortcuts;
 mod shortcuts_on_page;
 mod sidebar;
 mod trust_card;
+mod two_line_text;
 mod window;
 
 use base64::Engine;

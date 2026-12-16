@@ -631,7 +631,7 @@ capture.sh does.
 - [ ] 16n. The differences 22e's sweep found:
   - [x] The Shortcuts page's questions and recorder keys, the empty search, the
         scope card's name, and `multishell.json` finding a project's Actions.
-  - [ ] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
+  - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
         Global column and the export's alert.
   - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 

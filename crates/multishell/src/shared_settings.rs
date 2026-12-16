@@ -11,6 +11,7 @@ use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::{FileActions, ProjectSettings, SharedProjectSettings};
 use multishell_daemon::{Client, ClientError, SharedSettingsReading};
 
+use crate::alert_words::{AlertWords, settings_not_exported, something_went_wrong};
 use crate::app::log_error;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -245,13 +246,13 @@ pub(crate) fn file_actions<'a>(project: &ProjectId, cx: &'a App) -> FileActions<
 }
 
 /// The settings in force written to the file, over it as its host has it now.
-/// The problem where it was left as it was.
+/// What to say where it was left as it was.
 /// One runs at a time, again where asked meanwhile, so the last asked for lands.
 pub(crate) async fn export(
     project: ProjectId,
     client: Client,
     cx: &mut AsyncApp,
-) -> Result<(), String> {
+) -> Result<(), AlertWords> {
     let is_running = cx.update(|cx| {
         let exports = &mut cx.default_global::<SharedSettings>().exports;
         let is_running = exports.contains_key(&project);
@@ -277,18 +278,22 @@ pub(crate) async fn export(
     }
 }
 
-async fn export_once(project: ProjectId, client: &Client, cx: &mut AsyncApp) -> Result<(), String> {
+async fn export_once(
+    project: ProjectId,
+    client: &Client,
+    cx: &mut AsyncApp,
+) -> Result<(), AlertWords> {
     let reading = client
         .read_shared_settings(project.clone())
         .await
-        .map_err(|error| unreadable_problem(error.to_string()))?;
+        .map_err(|error| something_went_wrong(unreadable_problem(error.to_string())))?;
     let Some(text) = cx.update(|cx| text_to_export(&project, reading, cx))? else {
         return Ok(());
     };
     let written = client
         .write_shared_settings(project.clone(), text)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| something_went_wrong(error.to_string()))?;
     cx.update(|cx| {
         hear_reading(project, written, cx);
         cx.refresh_windows();
@@ -301,16 +306,16 @@ fn text_to_export(
     project: &ProjectId,
     reading: SharedSettingsReading,
     cx: &mut App,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AlertWords> {
     let not_exported = |error: String| {
-        t!(
+        settings_not_exported(t!(
             "error-unreadable-shared-settings-message",
             file = project
                 .join(SharedProjectSettings::FILE_NAME)
                 .display()
                 .to_string(),
             error = error
-        )
+        ))
     };
     // As written, not as confined, so a teammate's list goes back whole.
     let as_written = match &reading {
@@ -329,7 +334,7 @@ fn text_to_export(
     };
     let export = settings
         .exported_over(as_written.as_ref())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| something_went_wrong(error.to_string()))?;
     // Before the bytes can be read, or the user is asked about their own words.
     if let Some(is_trusted) = export.trust_answer {
         record_trust_decision(project, &export.digest, is_trusted, cx);
