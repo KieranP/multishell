@@ -82,12 +82,10 @@ shortcuts, dialogs, icons and row orders.
   `PresentationEntry` kind whose Cancel `dismiss` calls. Nothing forces the
   list: left out, `multishell info` does not show it and `ui dismiss` cannot
   clear it, so a script stalls behind a dialog nobody sees.
-- **A project icon.** A name in one of the symbol groups, or a new group. It
-  must exist as far back as the deployment target; a name that does not resolve
-  draws nothing rather than failing.
-- **Check the system's symbol availability plist** for which release a name
-  shipped in. The test resolves every name through AppKit, catching a typo but
-  not a symbol too new, the test machine being newer.
+- **A project icon.** A symbol name and its Phosphor file in one of
+  `project_glyphs`'s groups, or a new group, the file copied from Phosphor's
+  regular or fill weight into `resources/icons/projects/`. The name is what
+  state files save, so it never changes; the drawing may, if no other has it.
 - **The picker has no search**, so put a symbol in the group someone would look
   in.
 - **A way of ordering worktree rows.** A case with its display name, a

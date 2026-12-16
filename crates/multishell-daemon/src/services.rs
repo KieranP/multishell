@@ -1,0 +1,54 @@
+//! Each project's pull requests and CI runs, read through the host's own `gh`
+//! and `circleci` and matched to its branches. See Docs/design/services/reads.md.
+
+mod branch_matching;
+mod ci_run;
+mod ci_run_reads;
+pub(crate) mod circleci;
+pub(crate) mod github;
+mod installed_tools;
+mod own_upstreams;
+mod project_read;
+mod pull_request;
+mod pull_request_reads;
+mod readings;
+mod remote_repository;
+mod tool_runner;
+mod watch;
+
+use std::time::{Duration, SystemTime};
+
+use crate::git::GitRemote;
+
+pub use ci_run::{CiRun, CiRunStatus};
+pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
+pub use readings::{
+    BranchServices, ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
+    ServiceReading, ServiceStanding,
+};
+pub use remote_repository::RemoteRepository;
+pub(crate) use tool_runner::{ToolAnswer, first_line, run_tool};
+pub(crate) use watch::{ScannedBranches, ServiceWatchHandle, ServiceWatchSetup};
+
+/// How long a refusal stands with the remotes unchanged: an Enterprise host is
+/// not ours until `gh auth login` names it, and a GitLab mirror never resolves.
+const REFUSAL_RECHECK: Duration = Duration::from_secs(600);
+
+/// Both tools find the repository from its remotes, so one whose remotes name
+/// none is on neither service, and is not worth a run to hear it.
+fn has_hosted_remote(remotes: &[GitRemote]) -> bool {
+    remotes.iter().any(|remote| {
+        RemoteRepository::from_remote_url(&remote.url)
+            .or_else(|| RemoteRepository::pushed_by(remote))
+            .is_some()
+    })
+}
+
+fn refusal_stands(since: Option<SystemTime>, now: SystemTime) -> bool {
+    since.is_some_and(|since| has_not_passed(REFUSAL_RECHECK, since, now))
+}
+
+/// A clock set back reads as passed, or a wait could last until it caught up.
+fn has_not_passed(wait: Duration, since: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(since).is_ok_and(|gone| gone < wait)
+}

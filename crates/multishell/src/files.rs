@@ -46,7 +46,7 @@ pub(crate) use file_tab_cards::tests::open_composer_for_test;
 pub(crate) use file_tab_scroll::file_tab_scrolls;
 pub(crate) use file_tab_view::change_scope_segments;
 pub(crate) use find_matches::LineMatch;
-pub(crate) use review::HostsReviewCards;
+pub(crate) use review::{HostsReviewCards, UncommentableLines, comment_on_lines};
 
 use crate::app::{OwnedShortcut, Shortcut, window_keys};
 use crate::components::text_field::{Copy, SelectAll};

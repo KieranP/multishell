@@ -7,9 +7,11 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   caption needs `reads_as` beside its text.
 - **What Swift gave a row as a named action is an undrawn button inside it.**
   GPUI 0.3 has no named accessibility actions, and the app does not patch GPUI
-  for them. So a worktree holds Rename and Show Modified Files, and a terminal
-  tab Rename, found by moving into the row. Cost: they are stops among a row's
-  children, where an action was behind the actions menu.
+  for them. So a worktree holds Rename and Show Modified Files, a terminal tab
+  Rename, and an action on its Settings page Move Up and Move Down, found by
+  moving into the row. Cost: they are stops among a row's children, where an
+  action was behind the actions menu. Move Up stays on the first action, dimmed,
+  as a button that went as it was pressed would take the reader's place with it.
 - **An undrawn button is one point wide.** AccessKit answers what is under the
   pointer with the last child there, so one covering its row would be named
   wherever the pointer rested on it. The keyboard cannot reach one, as each
@@ -18,6 +20,12 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   selection on a button.
 - **A tab group says its position on its strip, and only beside another.** A
   worktree's only group would say "1 of 1" before every tab.
+- **A text field says its row's name, and its prompt as an example.** A prompt
+  such as `feat/tabs` or None says nothing of what the field is for.
+- **Set keys are their button's value.** The button's name is what a press does,
+  which alone, as in Swift, leaves the keys unsaid.
+- **The icon field's value is the icon drawn**, and that icon's cell in the grid
+  says it is selected.
 - **An update from the base is the row's value, not part of its label**, so a
   label being read does not change under the reader.
 - **A step to a change says the change's first line**, in place of Swift's

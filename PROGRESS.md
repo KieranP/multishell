@@ -1543,3 +1543,79 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
 
 </details>
+
+<details>
+<summary>74c581f3 The helper's review commands (13e)</summary>
+
+- multishell review list, add, send and clear act on a worktree's review comments, the one their pane is in unless another is named
+- review add reads the file again before it quotes its lines, and --removed comments on lines the file no longer has
+- review send pastes into the agent the Review page shows, or the pane --to names; a file it cannot write is answered, not alerted
+- The daemon protocol is 38
+
+</details>
+
+<details>
+<summary>b6fc37e0 Ghostty keybinds for tabs, splits and the window (3j)</summary>
+
+- A keybind line can open, close, step through, move and title tabs, split, step between, resize and equalize panes, and open the palette, Settings or full screen
+- Each runs the menu item that does the same, so closing and quitting still ask
+- close_tab:other, close_tab:right, new_split:left and new_split:up do nothing here; Docs/design/terminals/keybinds.md says why
+
+</details>
+
+<details>
+<summary>9d7637f4 Spoken labels for Settings and the sheets (17h, part 3)</summary>
+
+- Settings reads its headings, rows, values, captions and controls, dimmed ones as disabled, and sliders step for a reader
+- Sheets and Linux's drawn alerts are dialogs named by their title, their fields by their rows
+- An action on its Settings page moves up and down without the pointer
+- Fixed: the (i) bubbles and Agent hooks' Show took only a mouse press
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>41fce7b1 Conflicts sent to an agent (20c)</summary>
+
+- Send Conflicts To in a worktree's menus: an agent there, its pane then shown, or a new agent tab
+- The setting that sends an update's conflicts to the preferred agent in a new tab out of view
+- `worktrees update` prints the pane it opened, and is refused in the alert's words where none opened
+- Drawn menus have submenus
+- Fixed: a global agent switch stayed on for a project with its own agent while All Projects named none
+- Not yet seen on screen, nor run with a real agent
+
+</details>
+
+<details>
+<summary>fbda3ac0 Every project icon Swift offered (16)</summary>
+
+- All 387 icon names have a Phosphor drawing of their own, in place of 25 hand-drawn ones
+- The icon is picked from Swift's grid: 14 groups under pinned headers, a bar that jumps to one, and the arrow keys
+- Tint swatches have Swift's outline, checked disc for no tint, and ring
+- New Project's keys in its tooltip and in the New Worktree sheet with no projects
+- The grid stays inside the window, where Swift's could leave it, so it covers its own field
+
+</details>
+
+<details>
+<summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
+
+- The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front
+- Branches are matched to pull requests and runs by the name they are published under
+- A failed read keeps the last answer, with its age and the reason
+- `worktrees show` prints pullRequest and ci
+- The Integrations page says a repository is not on the service or has no configuration
+- Tools are looked for again each minute, where Swift looked only at launch
+- Protocol 39
+
+</details>
+
+<details>
+<summary>54e69c2c A helper for each system a remote host may run (19d)</summary>
+
+- `make helpers` builds static musl helpers for Linux on x86_64 and aarch64, 10.8 and 9.1 MB, and one for Apple silicon
+- The bundle and the Linux layout carry those built, and a release names those left out
+- A build named for the host's system is installed there before the app's own helper
+- The licence notices list musl
+
+</details>

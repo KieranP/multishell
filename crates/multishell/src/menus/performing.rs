@@ -95,7 +95,7 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
 }
 
 /// Cmd+1 to Cmd+9, which no menu lists.
-pub(super) fn show_tab_at(position: TabPosition, cx: &mut App) {
+pub(crate) fn show_tab_at(position: TabPosition, cx: &mut App) {
     if settings::is_in_front(cx) {
         return;
     }

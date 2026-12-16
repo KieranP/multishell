@@ -15,6 +15,7 @@ use crate::terminal::input::KeyInput;
 use crate::terminal::screen::PasteOrigin;
 use crate::terminal::terminal_font::{font_size_within_limits, stepped_font_size};
 use crate::terminal::written_text;
+use crate::window_keybinds;
 
 impl TerminalPane {
     /// Whether a keybind took the key, leaving nothing to type.
@@ -65,7 +66,7 @@ impl TerminalPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for action in actions.iter().filter(|action| !action.takes_keyboard()) {
+        for action in actions.iter().filter(|action| !action.acts_once()) {
             self.run_keybind(action.clone(), InputSource::User, window, cx);
         }
     }
@@ -178,6 +179,7 @@ impl TerminalPane {
             DeactivateKeyTable => self.keyboard.keybinds.deactivate_table(),
             DeactivateAllKeyTables => self.keyboard.keybinds.deactivate_all_tables(),
             Ignore => true,
+            InWindow(action) => window_keybinds::run(action, self.id, cx),
             NotInThisApp => false,
             action => self.run_screen_keybind(action),
         };

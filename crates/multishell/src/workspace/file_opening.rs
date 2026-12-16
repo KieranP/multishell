@@ -245,6 +245,26 @@ fn ask_opening(
     })
 }
 
+/// The path a tab showing `path` is kept by, a link's being its target's. The
+/// path as given where its host opens no such file, or is away.
+pub(crate) fn path_of_tab_showing(
+    worktree: &WorktreeId,
+    path: &str,
+    cx: &App,
+) -> impl Future<Output = String> + use<> {
+    let asking = ask_opening(worktree, path, cx);
+    let asked = path.to_owned();
+    async move {
+        match asking {
+            Some(asking) => match asking.answer.await {
+                Ok(Opening::Text { path } | Opening::Image { path }) => path,
+                _ => asked,
+            },
+            None => asked,
+        }
+    }
+}
+
 /// A file opened from a view with no line to go to, by the Files panel's rule:
 /// text or an image in its tab, a PDF in its default app on this machine.
 pub(crate) fn open_file_in_tab(worktree: &WorktreeId, path: &str, cx: &mut App) {

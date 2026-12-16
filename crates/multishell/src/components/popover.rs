@@ -1,11 +1,15 @@
 //! A bubble under the control that shows it, as an AppKit popover: a press on
 //! the control opens or closes it, a press anywhere else closes it.
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, App, Div, ElementId, Entity, Hsla, MouseButton, SharedString, Stateful, Window,
-    anchored, deferred, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, Hsla, SharedString, Stateful, Window, anchored, deferred, div,
+    prelude::*, px,
 };
 
+use crate::components::context_menu::MenuButton;
+use crate::components::screen_reader::read_text;
 use crate::metrics::HAIRLINE_THICKNESS;
 
 /// SwiftUI's InfoButton set its popover's text to this width, and the
@@ -62,7 +66,7 @@ impl Popover {
         text_size: f32,
         colors: PopoverColors,
     ) -> Popover {
-        let text = div().text_size(px(text_size)).child(text);
+        let text = read_text("popover-text", text).text_size(px(text_size));
         Popover::new(id, trigger, text, colors)
     }
 
@@ -79,10 +83,23 @@ impl RenderOnce for Popover {
         let shown = *is_open.read(cx);
         let toggled = is_open.clone();
         let (content_width, padding, colors) = (self.content_width, self.padding, self.colors);
-        let bubble = shown.then(|| bubble(self.content, content_width, padding, colors, is_open));
+        let bubble = shown.then(|| {
+            popover_bubble(
+                self.content,
+                content_width,
+                padding,
+                colors,
+                move |_, cx| {
+                    is_open.update(cx, |is_open, cx| {
+                        *is_open = false;
+                        cx.notify();
+                    });
+                },
+            )
+        });
         self.trigger
             .relative()
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            .on_menu_press(move |_, _, cx| {
                 toggled.update(cx, |is_open, cx| {
                     *is_open = !*is_open;
                     cx.notify();
@@ -92,15 +109,16 @@ impl RenderOnce for Popover {
     }
 }
 
-/// Its close on a press outside is deferred past that press's own handlers, so
-/// a press on the trigger closes it rather than closing and opening again.
-fn bubble(
+/// The bubble alone, for a trigger whose view holds the open state. `dismiss`
+/// runs after the outside press's own handlers, so one on the trigger closes it.
+pub(crate) fn popover_bubble(
     content: AnyElement,
     content_width: f32,
     padding: f32,
     colors: PopoverColors,
-    is_open: Entity<bool>,
+    dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let dismiss = Rc::new(dismiss);
     let card = div()
         .id(BUBBLE_SELECTOR)
         .debug_selector(|| BUBBLE_SELECTOR.to_owned())
@@ -115,13 +133,8 @@ fn bubble(
         .text_color(colors.text)
         .child(content)
         .on_mouse_down_out(move |_, window, cx| {
-            let is_open = is_open.clone();
-            window.defer(cx, move |_, cx| {
-                is_open.update(cx, |is_open, cx| {
-                    *is_open = false;
-                    cx.notify();
-                });
-            });
+            let dismiss = dismiss.clone();
+            window.defer(cx, move |window, cx| dismiss(window, cx));
         });
     div()
         .absolute()
@@ -141,7 +154,9 @@ fn bubble(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Context, Modifiers, Point, TestAppContext, VisualTestContext, hsla, point};
+    use gpui::{
+        Context, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext, hsla, point,
+    };
 
     use super::*;
 

@@ -19,8 +19,7 @@ use crate::tabs::ShowTab;
 use crate::workspace::Workspace;
 pub(crate) use command::{MenuCommand, keys_in_parentheses, shortcuts_in_force};
 pub(crate) use facts::{FindState, MenuFacts, TabInView};
-use performing::show_tab_at;
-pub(crate) use performing::{menu_items_now, perform};
+pub(crate) use performing::{menu_items_now, perform, show_tab_at};
 pub(crate) use table::{ListedMenuItem, listed_items, menu_item_at};
 use table::{MenuEntry, MenuTable, menu_bar};
 

@@ -50,7 +50,7 @@ fn focused_panes<'a>(worktree: &WorktreeId, cx: &'a App) -> &'a [SessionId] {
 }
 
 /// Which of the worktree's recipients its pickers show.
-pub(super) fn picked_recipient<'a>(
+pub(crate) fn picked_recipient<'a>(
     recipients: &'a [ListedRecipient],
     worktree: &WorktreeId,
     cx: &App,
@@ -66,16 +66,15 @@ pub(super) fn pick_recipient(worktree: &WorktreeId, pane: SessionId, cx: &mut Ap
     state.misses.remove(worktree);
 }
 
-pub(super) fn miss_on<'a>(page: PanelPage, worktree: &WorktreeId, cx: &'a App) -> Option<&'a str> {
+pub(crate) fn miss_on<'a>(page: PanelPage, worktree: &WorktreeId, cx: &'a App) -> Option<&'a str> {
     let misses = cx.try_global::<HandoffState>()?.misses.get(worktree)?;
     misses.get(&page).map(String::as_str)
 }
 
 /// Said over the page's foot until the next pick or Send. A file that could
-/// not be written has had its alert, and a worktree made again at the path of
-/// one removed during the Send would show the miss of the other.
+/// not be written is an alert's to say.
 pub(crate) fn note_miss(
-    failure: HandoffFailure,
+    failure: &HandoffFailure,
     recipient: &HandoffRecipient,
     page: PanelPage,
     cx: &mut App,
@@ -83,15 +82,29 @@ pub(crate) fn note_miss(
     let Some(workspace) = saved_workspace(cx) else {
         return;
     };
-    if failure == HandoffFailure::NotWritten || workspace.worktree(&recipient.worktree).is_none() {
+    if matches!(failure, HandoffFailure::NotWritten(_)) {
         return;
     }
-    let miss = match workspace.session(recipient.pane) {
-        Some(_) => t!("handoff-not-pasted", agent = recipient.agent_name.as_str()),
-        None => t!("handoff-pane-gone"),
-    };
+    if workspace.session(recipient.pane).is_none() {
+        return note_pane_gone(page, &recipient.worktree, cx);
+    }
+    let miss = super::not_pasted_words(&recipient.agent_name);
+    say_over_foot(page, &recipient.worktree, miss, cx);
+}
+
+/// The pane a Send was to go to has closed.
+pub(crate) fn note_pane_gone(page: PanelPage, worktree: &WorktreeId, cx: &mut App) {
+    say_over_foot(page, worktree, t!("handoff-pane-gone"), cx);
+}
+
+/// Nothing for a worktree removed meanwhile: one made again at its path would
+/// show the miss of the other.
+fn say_over_foot(page: PanelPage, worktree: &WorktreeId, miss: String, cx: &mut App) {
+    if saved_workspace(cx).is_none_or(|it| it.worktree(worktree).is_none()) {
+        return;
+    }
     let state = cx.default_global::<HandoffState>();
-    let misses = state.misses.entry(recipient.worktree.clone()).or_default();
+    let misses = state.misses.entry(worktree.clone()).or_default();
     misses.insert(page, miss);
 }
 

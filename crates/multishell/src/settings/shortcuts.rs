@@ -10,12 +10,13 @@ use multishell_core::model::settings::{
 };
 
 use super::colors::SettingsColors;
-use super::controls::{keys_face, override_start_button, symbol_button, text_button};
+use super::controls::{keys_button, keys_face, override_start_button, symbol_button, text_button};
 use super::form::{
     FormRow, SMALL_TEXT_SIZE, column_headings, global_value, group, override_columns, setting_name,
 };
 use super::location::SettingsSection;
 use super::window::SettingsView;
+use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
 use crate::words::t;
@@ -472,11 +473,10 @@ pub(super) fn restore_button(
             .items_center()
             .gap(px(6.0))
             .child(
-                div()
+                read_text("restore-question", t!("shortcuts-restore-question"))
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(colors.secondary_text)
-                    .whitespace_nowrap()
-                    .child(t!("shortcuts-restore-question")),
+                    .whitespace_nowrap(),
             )
             .child(
                 text_button(
@@ -560,11 +560,10 @@ fn recording_hint(platform: ShortcutPlatform) -> String {
     }
 }
 
-fn note(text: String, color: gpui::Hsla) -> AnyElement {
-    div()
+pub(super) fn keys_note(id: &'static str, text: String, color: gpui::Hsla) -> AnyElement {
+    read_text(id, text)
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(color)
-        .child(text)
         .into_any_element()
 }
 
@@ -586,6 +585,7 @@ fn row(
     let default_label = label(overrides.default_keys(command));
     let title = command_title(command);
     let id = command.word();
+    let change_help = t!("shortcuts-change-help", command = title.clone());
     let own: Vec<AnyElement> = if command.is_fixed() {
         vec![
             div()
@@ -601,18 +601,26 @@ fn row(
                         .size(px(11.0))
                         .text_color(colors.secondary_text),
                 )
-                .child(t!("shortcuts-fixed"))
+                .child(read_text("fixed", t!("shortcuts-fixed")))
                 .into_any_element(),
         ]
     } else if let Some(RecordedKeys::Taken { keys, .. }) = recorded {
-        vec![keys_face(id, keys.label(platform), false, colors).into_any_element()]
+        let keys = keys.label(platform);
+        vec![
+            keys_face(id, keys.clone(), false, colors)
+                .reads_as(keys)
+                .into_any_element(),
+        ]
     } else if is_recording {
         let held = recorder_text(view.held_modifiers, platform);
-        vec![keys_face(id, held, true, colors).into_any_element()]
+        vec![
+            keys_face(id, held, true, colors)
+                .reads_as(t!("shortcuts-type"))
+                .into_any_element(),
+        ]
     } else if is_changed {
         vec![
-            keys_face(id, label(overrides.keys(command)), false, colors)
-                .cursor_pointer()
+            keys_button(id, label(overrides.keys(command)), change_help, colors)
                 .on_click(cx.listener(move |view, _, _, cx| view.start_recording(command, cx)))
                 .into_any_element(),
             symbol_button(
@@ -630,13 +638,9 @@ fn row(
         ]
     } else {
         vec![
-            override_start_button(
-                id,
-                t!("shortcuts-change-help", command = title.clone()),
-                colors,
-            )
-            .on_click(cx.listener(move |view, _, _, cx| view.start_recording(command, cx)))
-            .into_any_element(),
+            override_start_button(id, change_help, colors)
+                .on_click(cx.listener(move |view, _, _, cx| view.start_recording(command, cx)))
+                .into_any_element(),
         ]
     };
     let mut notes: Vec<AnyElement> = Vec::new();
@@ -647,7 +651,8 @@ fn row(
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(div().flex_1().child(note(
+                .child(div().flex_1().child(keys_note(
+                    "taken",
                     t!(
                         "shortcuts-taken",
                         keys = keys.label(platform),
@@ -680,20 +685,33 @@ fn row(
                 .into_any_element(),
         ),
         Some(RecordedKeys::Refused(refusal)) => {
-            notes.push(note(refusal_text(refusal, platform), colors.destructive));
-            notes.push(note(recording_hint(platform), colors.secondary_text));
+            notes.push(keys_note(
+                "refusal",
+                refusal_text(refusal, platform),
+                colors.destructive,
+            ));
+            notes.push(keys_note(
+                "hint",
+                recording_hint(platform),
+                colors.secondary_text,
+            ));
         }
         None if is_recording => {
-            notes.push(note(recording_hint(platform), colors.secondary_text));
+            notes.push(keys_note(
+                "hint",
+                recording_hint(platform),
+                colors.secondary_text,
+            ));
         }
         None => {
             if let Some(ShortcutOverride::Keys(keys)) = overrides.get(command)
                 && let Some(warning) = warning_text(keys, platform)
             {
-                notes.push(note(warning, colors.warning));
+                notes.push(keys_note("warning", warning, colors.warning));
             }
             if let Some(holder) = holder_of_default(overrides, command) {
-                notes.push(note(
+                notes.push(keys_note(
+                    "default-taken",
                     t!(
                         "shortcuts-default-taken",
                         keys = default_label.clone(),

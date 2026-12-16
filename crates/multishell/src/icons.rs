@@ -5,6 +5,8 @@ use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};
 
+use crate::project_glyphs::PROJECT_DRAWINGS;
+
 macro_rules! icons {
     ($($variant:ident = $file:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +18,7 @@ macro_rules! icons {
             #[cfg(test)]
             const ALL: &[Icon] = &[$(Icon::$variant),+];
 
-            pub(crate) fn path(self) -> &'static str {
+            pub(crate) const fn path(self) -> &'static str {
                 match self {
                     $(Icon::$variant => concat!("icons/", $file)),+
                 }
@@ -35,6 +37,7 @@ icons! {
     ArrowUpCircle = "arrow-up-circle.svg",
     Branch = "branch.svg",
     ChangedDocument = "changed-document.svg",
+    Checkerboard = "checkerboard.svg",
     Checkmark = "checkmark.svg",
     ChevronDown = "chevron-down.svg",
     ChevronRight = "chevron-right.svg",
@@ -68,20 +71,6 @@ icons! {
     Plus = "plus.svg",
     PlusCircle = "plus-circle.svg",
     PlusMinus = "plus-minus.svg",
-    ProjectBell = "projects/bell.svg",
-    ProjectBolt = "projects/bolt.svg",
-    ProjectBook = "projects/book.svg",
-    ProjectCloud = "projects/cloud.svg",
-    ProjectCube = "projects/cube.svg",
-    ProjectDoc = "projects/doc.svg",
-    ProjectFlag = "projects/flag.svg",
-    ProjectHeart = "projects/heart.svg",
-    ProjectHeartFill = "projects/heart-fill.svg",
-    ProjectHouse = "projects/house.svg",
-    ProjectServer = "projects/server.svg",
-    ProjectStar = "projects/star.svg",
-    ProjectStarFill = "projects/star-fill.svg",
-    ProjectTag = "projects/tag.svg",
     QuestionMark = "question-mark.svg",
     Refresh = "refresh.svg",
     SettingsActions = "settings/actions.svg",
@@ -116,20 +105,24 @@ pub(crate) const TERMINAL_ASPECT_RATIO: f32 = 1.25;
 /// The split glyphs' rectangle, a little wider than tall.
 pub(crate) const SPLIT_ASPECT_RATIO: f32 = 1.125;
 
-/// Every icon above, by the path its `Icon` names.
+/// Every icon above and every project glyph, by the path each names.
 pub(crate) struct Icons;
+
+impl Icons {
+    fn all() -> impl Iterator<Item = &'static (&'static str, &'static [u8])> {
+        FILES.iter().chain(PROJECT_DRAWINGS)
+    }
+}
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(FILES
-            .iter()
+        Ok(Icons::all()
             .find(|(name, _)| *name == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(FILES
-            .iter()
+        Ok(Icons::all()
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect())
@@ -155,7 +148,8 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_folder_lists_every_icon() {
-        assert_eq!(Icons.list("icons/").unwrap().len(), Icon::ALL.len());
+    fn the_icon_folder_lists_every_icon_and_project_glyph() {
+        let drawn = Icon::ALL.len() + PROJECT_DRAWINGS.len();
+        assert_eq!(Icons.list("icons/").unwrap().len(), drawn);
     }
 }

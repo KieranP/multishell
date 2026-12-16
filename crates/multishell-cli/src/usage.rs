@@ -8,8 +8,8 @@ mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
 use crate::commands::{
-    ACTIONS, BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI,
-    WINDOW, WORKTREES,
+    ACTIONS, BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PROJECTS, QUIT, REVIEW, SIDEBAR, TABS,
+    UI, WINDOW, WORKTREES,
 };
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
@@ -25,7 +25,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 18] = [
+const TOPIC_TEXTS: [(&[&str], &str); 19] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -43,6 +43,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 18] = [
     (&[SIDEBAR], texts::SIDEBAR),
     (&[UI], texts::UI),
     (&[FILES], texts::FILES),
+    (&[REVIEW], texts::REVIEW),
     (&[DEBUG], texts::DEBUG),
     (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
@@ -52,7 +53,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 18] = [
     (&[DAEMON], texts::DAEMON),
 ];
 
-const OVERVIEW_GROUPS: [HelpGroup; 6] = [
+const OVERVIEW_GROUPS: [HelpGroup; 7] = [
     HelpGroup {
         title: "App",
         entries: &[
@@ -109,6 +110,19 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
         ],
     },
     HelpGroup {
+        title: "Review and services",
+        entries: &[
+            HelpEntry {
+                name: REVIEW,
+                summary: "List, add, send and clear review comments",
+            },
+            HelpEntry {
+                name: FILES,
+                summary: "The Files panel's list",
+            },
+        ],
+    },
+    HelpGroup {
         title: "Interface",
         entries: &[
             HelpEntry {
@@ -122,10 +136,6 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             HelpEntry {
                 name: UI,
                 summary: "Show and hide the Agents Dashboard, choose a menu item",
-            },
-            HelpEntry {
-                name: FILES,
-                summary: "The Files panel's list",
             },
             HelpEntry {
                 name: WINDOW,
@@ -197,16 +207,18 @@ const OVERVIEW_USAGE: HelpGroup = HelpGroup {
     ],
 };
 
-const OVERVIEW_EXAMPLES: [&str; 3] = [
+const OVERVIEW_EXAMPLES: [&str; 4] = [
     "multishell tabs open WORKTREE_ID -- npm run dev",
     "multishell window size 1280 800",
     "multishell debug screenshot window.png",
+    "multishell review send",
 ];
 
 const OVERVIEW_NOTES: &str = "\
 Project ids look like p-3f9a2c1d, which projects list prints, and worktree
 ids like w-8b1e04aa; tabs and panes have UUIDs, which tabs open prints.
-Output is JSON. A debug build's helper drives the debug app, a release
+Output is JSON. Given no worktree or tab, review and panes split use the
+pane this runs in. A debug build's helper drives the debug app, a release
 build's the release app.";
 
 /// One command's usage text, or `None` for a word that is not a command.

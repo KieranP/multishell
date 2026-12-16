@@ -19,7 +19,7 @@ pub use reply::{ControlRefusal, ControlReply};
 pub use request::{
     CONTROL_PROTOCOL_VERSION, ControlRequest, ControlSettingsPage, ControlView, FindBarAction,
     NewTabOrder, NewWorktreeOrder, ProjectReference, QuickSwitcherOrder, ResizablePanel,
-    SplitPaneOrder, WorktreeRemovalOrder, WorktreeUpdateOrder,
+    ReviewCommentOrder, SplitPaneOrder, WorktreeRemovalOrder, WorktreeUpdateOrder,
 };
 pub(crate) use session_report::{LONGEST_IDENTIFIER, bounded_message, bounded_report};
 pub use session_report::{

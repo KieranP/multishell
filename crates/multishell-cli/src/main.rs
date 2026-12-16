@@ -13,6 +13,7 @@ mod relay;
 mod reports;
 mod usage;
 mod usage_error;
+mod worktree_option;
 
 use std::collections::HashMap;
 

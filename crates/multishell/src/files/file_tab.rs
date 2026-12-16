@@ -17,6 +17,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
 use multishell_highlight::{Highlighter, Language};
+use tokio::sync::oneshot;
 
 use super::change_anchor::ChangeAnchor;
 use super::change_steps::{
@@ -373,6 +374,18 @@ impl FileTab {
     }
 
     pub(crate) fn read_now(&mut self, cx: &mut Context<FileTab>) {
+        self.read_telling(None, cx);
+    }
+
+    /// Reads the file as it now is, an edit nothing has heard of included. The
+    /// answer comes once its rows land, and is an error where they never will.
+    pub(crate) fn read_afresh(&mut self, cx: &mut Context<FileTab>) -> oneshot::Receiver<()> {
+        let (landed, landing) = oneshot::channel();
+        self.read_telling(Some(landed), cx);
+        landing
+    }
+
+    fn read_telling(&mut self, landed: Option<oneshot::Sender<()>>, cx: &mut Context<FileTab>) {
         self.is_read_owed = true;
         if !self.is_in_front {
             return;
@@ -410,6 +423,9 @@ impl FileTab {
                     Ok((built, is_file_gone, change)) if view.read_key.as_ref() == Some(&key) => {
                         view.change = change;
                         view.land(built, is_file_gone, cx);
+                        if let Some(landed) = landed {
+                            let _given_up = landed.send(());
+                        }
                     }
                     Ok(_) => {}
                     Err(error) => {

@@ -568,13 +568,21 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 67] = [
+    let lines: [&[&str]; 75] = [
         &["actions"],
         &["actions", "list"],
         &["actions", "list", "w-89abcdef", "--all"],
         &["actions", "run", "w-89abcdef"],
         &["actions", "run", "main", "Serve"],
         &["actions", "run", "w-89abcdef", "Serve", "--now"],
+        &["review"],
+        &["review", "add", "a.rs", "9-3", "Backwards."],
+        &["review", "add", "a.rs", "0", "No line nought."],
+        &["review", "add", "a.rs", "1"],
+        &["review", "send", "--to", "not-an-id"],
+        &["review", "list", "--worktree", "main"],
+        &["review", "list", "--sent"],
+        &["review", "clear", "--removed"],
         &["worktrees", "update", "w-89abcdef"],
         &["worktrees", "update", "w-89abcdef", "--merge", "--rebase"],
         &["worktrees", "update", "w-89abcdef", "--merge", "--now"],

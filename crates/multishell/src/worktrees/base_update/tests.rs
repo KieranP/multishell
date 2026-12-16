@@ -87,6 +87,13 @@ impl Behind {
     }
 
     pub(super) fn update(&mut self, method: UpdateMethod) -> Result<BaseUpdateOutcome, NotUpdated> {
+        self.run_to_its_end(method).map(|ended| ended.outcome)
+    }
+
+    pub(super) fn run_to_its_end(
+        &mut self,
+        method: UpdateMethod,
+    ) -> Result<EndedUpdate, NotUpdated> {
         let (feature, window) = (self.feature.clone(), self.window);
         let updating = self.scratch.cx.update(|cx| {
             let asked = AskedUpdate::of(&feature, method, cx).unwrap();

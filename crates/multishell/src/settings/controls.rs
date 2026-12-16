@@ -10,6 +10,7 @@ use super::colors::SettingsColors;
 use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE};
 use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
 use crate::components::popover::Popover;
+use crate::components::screen_reader::{DisabledControl, read_text};
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -64,9 +65,12 @@ pub(crate) fn pop_up_face(
     is_enabled: bool,
     colors: SettingsColors,
 ) -> Stateful<Div> {
+    let title = title.into();
     control_face(id, colors)
         .role(Role::ComboBox)
         .aria_label(label.into())
+        .aria_value(title.clone())
+        .when(!is_enabled, DisabledControl::reads_as_disabled)
         .relative()
         .flex_1()
         .min_w_0()
@@ -83,12 +87,39 @@ pub(crate) fn pop_up_face(
                 .flex_1()
                 .min_w(px(POP_UP_MIN_TITLE_WIDTH))
                 .truncate()
-                .child(title.into()),
+                .child(title),
         )
         .child(
             svg()
                 .flex_none()
                 .path(Icon::UpDownChevron.path())
+                .size(px(POP_UP_CHEVRON_SIZE))
+                .text_color(colors.secondary_text),
+        )
+}
+
+/// A pop-up whose choice is a glyph, only as wide as it and the chevron.
+pub(crate) fn glyph_pop_up_face(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    glyph: impl IntoElement,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    control_face(id, colors)
+        .role(Role::ComboBox)
+        .aria_label(label.into())
+        .aria_value(value.into())
+        .relative()
+        .flex_none()
+        .gap(px(6.0))
+        .px(px(BUTTON_SIDE_INSET))
+        .cursor_pointer()
+        .child(glyph)
+        .child(
+            svg()
+                .flex_none()
+                .path(Icon::ChevronDown.path())
                 .size(px(POP_UP_CHEVRON_SIZE))
                 .text_color(colors.secondary_text),
         )
@@ -101,8 +132,10 @@ pub(crate) fn text_button(
     is_enabled: bool,
     colors: SettingsColors,
 ) -> Stateful<Div> {
+    let label = label.into();
     control_face(id, colors)
         .role(Role::Button)
+        .aria_label(label.clone())
         .flex_none()
         .px(px(BUTTON_SIDE_INSET))
         .whitespace_nowrap()
@@ -111,8 +144,10 @@ pub(crate) fn text_button(
         } else {
             colors.text
         })
-        .when(!is_enabled, |button| button.opacity(DISABLED_OPACITY))
-        .child(label.into())
+        .when(!is_enabled, |button| {
+            button.opacity(DISABLED_OPACITY).reads_as_disabled()
+        })
+        .child(label)
 }
 
 /// The small switch alone; a row's own label names it.
@@ -131,7 +166,9 @@ pub(crate) fn switch(
     };
     knob_switch(id, label, is_on, SWITCH_SIZE, track_colors)
         .flex_none()
-        .when(!is_enabled, |switch| switch.opacity(DISABLED_OPACITY))
+        .when(!is_enabled, |switch| {
+            switch.opacity(DISABLED_OPACITY).reads_as_disabled()
+        })
 }
 
 /// The (i) beside a label: its help as a tooltip where the pointer rests, and
@@ -145,7 +182,8 @@ pub(crate) fn info_button(
     let trigger = div()
         .id(SharedString::from(format!("{id}-info")))
         .role(Role::Button)
-        .aria_label(text.clone())
+        .aria_label(t!("action-more-info"))
+        .aria_description(text.clone())
         .flex_none()
         .flex()
         .items_center()
@@ -260,14 +298,14 @@ pub(crate) fn number_field(
                 .w(px(UNIT_WIDTH))
                 .text_size(px(ROW_TEXT_SIZE))
                 .text_color(colors.text)
-                .children(unit),
+                .children(unit.map(|unit| read_text("unit", unit))),
         )
         .into_any_element()
 }
 
 /// A path shown in full where it fits, its start cut off where it does not.
 pub(crate) fn path_text(path: SharedString, colors: SettingsColors) -> AnyElement {
-    div()
+    read_text("path", path)
         .flex_1()
         .min_w_0()
         .overflow_hidden()
@@ -277,7 +315,6 @@ pub(crate) fn path_text(path: SharedString, colors: SettingsColors) -> AnyElemen
         .text_size(px(CONTROL_TEXT_SIZE))
         .font_family(MONOSPACED_FAMILY)
         .text_color(colors.secondary_text)
-        .child(path)
         .into_any_element()
 }
 
@@ -385,4 +422,19 @@ pub(crate) fn keys_face(
             face.border(px(2.0)).border_color(colors.accent)
         })
         .child(text.into())
+}
+
+/// Set keys, which a press records again; `help` says whose they are.
+pub(crate) fn keys_button(
+    id: impl Into<ElementId>,
+    keys: String,
+    help: String,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    keys_face(id, keys.clone(), false, colors)
+        .role(Role::Button)
+        .aria_label(help.clone())
+        .aria_value(keys)
+        .cursor_pointer()
+        .with_tooltip(help)
 }
