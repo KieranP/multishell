@@ -768,7 +768,7 @@ capture.sh does.
 - [x] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
       where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
       startup files that source Ghostty's integration.
-- [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
+- [x] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
 
 </details>
 
