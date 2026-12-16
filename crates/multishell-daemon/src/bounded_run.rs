@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use crate::process::{CapturedProgram, Launch, ProgramOutput, stop_group, wait_for_exit};
+use crate::process::{CapturedProgram, Launch, OutputTo, ProgramOutput, stop_group, wait_for_exit};
 
 /// What a run keeps of each stream; an agent's answer is far less.
 pub(crate) const OUTPUT_KEPT: usize = 1 << 20;
@@ -26,7 +26,16 @@ pub(crate) async fn run_bounded(
     bound: Duration,
     stop: Option<oneshot::Receiver<()>>,
 ) -> io::Result<BoundedEnd> {
-    let (program, child) = CapturedProgram::start_keeping(launch, OUTPUT_KEPT)?;
+    run_bounded_to(launch, bound, stop, OutputTo::Memory(OUTPUT_KEPT)).await
+}
+
+pub(crate) async fn run_bounded_to(
+    launch: &Launch<'_, impl AsRef<OsStr>>,
+    bound: Duration,
+    stop: Option<oneshot::Receiver<()>>,
+    output: OutputTo,
+) -> io::Result<BoundedEnd> {
+    let (program, child) = CapturedProgram::start_to(launch, output, OUTPUT_KEPT)?;
     let pid = child.pid;
     let exit = wait_for_exit(child);
     tokio::pin!(exit);

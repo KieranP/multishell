@@ -366,6 +366,7 @@ async fn answer(
         | RequestBody::ReadServiceTools
         | RequestBody::FindWebPage { .. }
         | RequestBody::ReadMergeOptions { .. }
+        | RequestBody::ReadCheckLogs { .. }
         | RequestBody::WriteToPullRequest { .. }
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }

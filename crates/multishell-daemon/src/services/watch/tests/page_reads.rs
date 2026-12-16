@@ -1,8 +1,9 @@
 use multishell_core::shared::files_panel::ServicePage;
 
 use super::*;
+use crate::bounded_run::OUTPUT_KEPT;
 use crate::services::github::review_threads::tests::{page, thread};
-use crate::services::{PullRequestCheck, PullRequestPageReading};
+use crate::services::{PullRequestCheck, PullRequestPageReading, ReviewThreads};
 
 const HEAD: &str = "abc123";
 
@@ -58,6 +59,14 @@ impl Project {
     }
 }
 
+fn unread() -> ReviewThreads {
+    ReviewThreads {
+        pull_request: 7,
+        threads: None,
+        failure: None,
+    }
+}
+
 fn has_read_both(page: &PullRequestPageReading) -> bool {
     checks_in(page).is_some() && threads_in(page).is_some()
 }
@@ -92,6 +101,26 @@ async fn the_page_shown_reads_its_checks_and_every_page_of_its_threads_once() {
     assert_eq!(threads_in(&page).unwrap(), ["a.rs", "b.rs"]);
     assert_eq!(project.calls("gh pr checks 7 --json"), 1);
     assert_eq!(project.asks_about("after=next"), 1);
+}
+
+#[tokio::test]
+async fn a_page_of_threads_longer_than_other_answers_are_held_to_is_read_whole() {
+    let mut project = Project::showing_its_page(PACE);
+    let body = "x".repeat(OUTPUT_KEPT);
+    let long = json!({"comments": {"nodes": [
+        {"id": "c1", "author": null, "body": "Why?", "url": null},
+        {"id": "c2", "author": null, "body": body, "url": null},
+    ]}});
+    project.answers("gh-threads", &page(&json!([thread("a.rs", &long)]), None));
+    project.send_order();
+
+    let page = project
+        .page_where(|it| it.threads.as_ref().is_some_and(|it| it != &unread()))
+        .await;
+
+    let threads = page.threads.unwrap();
+    assert_eq!(threads.failure, None);
+    assert_eq!(threads.threads.unwrap()[0].replies[0].body, body);
 }
 
 #[tokio::test]

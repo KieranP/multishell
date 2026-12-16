@@ -2,6 +2,7 @@
 //! and `circleci` and matched to its branches. See Docs/design/services/reads.md.
 
 mod branch_matching;
+mod check_logs;
 mod ci_failure_report;
 mod ci_run;
 mod ci_run_reads;
@@ -30,6 +31,8 @@ use tokio::task::spawn_blocking;
 
 use crate::git::GitRemote;
 
+pub use check_logs::CheckLog;
+pub(crate) use check_logs::read_check_logs;
 pub use ci_failure_report::{CiFailureExcerpt, CiFailureReport};
 pub use ci_run::{CiJob, CiRun, CiRunDetails, CiRunStatus, CiWorkflow};
 pub(crate) use installed_tools::ToolSource;
@@ -47,7 +50,7 @@ pub use readings::{
     ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
 };
 pub use remote_repository::RemoteRepository;
-pub use review_threads::{ReviewThread, ReviewThreads};
+pub use review_threads::{ReviewThread, ReviewThreads, ThreadComment};
 pub(crate) use stand_in::STAND_IN_VERSION;
 pub use stand_in::{ServiceStandIn, ServiceStandInUnreadable};
 pub(crate) use tool_runner::{READ_TIMEOUT, ToolAnswer, first_line, run_tool};

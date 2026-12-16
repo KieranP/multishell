@@ -311,9 +311,9 @@ impl PathDrawing<'_> {
     }
 
     fn thread_row(&self, index: usize, thread: &ReviewThread) -> Stateful<Div> {
-        let author = thread.author.clone();
+        let author = thread.first.author.clone();
         let author = author.unwrap_or_else(|| t!("panel-thread-no-author"));
-        let place = place_of(thread);
+        let place = thread.place();
         let outdated = thread.is_outdated.then_some(ReviewChip::Outdated);
         let chip_title = outdated.as_ref().map(ReviewChip::title);
         let spoken = [
@@ -355,7 +355,7 @@ impl PathDrawing<'_> {
                     ),
             )
             .child(comment_excerpt(&thread.text, self.theme, self.metrics));
-        let page = thread.url.clone().filter(|it| is_web_address(it));
+        let page = thread.first.url.clone().filter(|it| is_web_address(it));
         opening(row, spoken.join(", "), page)
     }
 
@@ -423,19 +423,6 @@ fn opening(row: Stateful<Div>, spoken: String, page: Option<String>) -> Stateful
     }
 }
 
-/// `src/a.rs:12`, the line it was made on where the head has moved past it, or
-/// the path alone for a comment on the whole file.
-fn place_of(thread: &ReviewThread) -> String {
-    let line = match thread.is_outdated {
-        true => thread.original_line,
-        false => thread.line,
-    };
-    match line {
-        Some(line) => format!("{}:{line}", thread.path),
-        None => thread.path.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,8 +441,8 @@ mod tests {
             ..current.clone()
         };
 
-        assert_eq!(place_of(&current), "src/a.rs:12");
-        assert_eq!(place_of(&outdated), "src/a.rs:10");
-        assert_eq!(place_of(&on_the_file), "src/a.rs");
+        assert_eq!(current.place(), "src/a.rs:12");
+        assert_eq!(outdated.place(), "src/a.rs:10");
+        assert_eq!(on_the_file.place(), "src/a.rs");
     }
 }

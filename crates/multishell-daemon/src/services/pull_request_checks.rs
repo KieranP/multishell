@@ -21,6 +21,8 @@ pub struct PullRequestCheck {
     /// Never run, which a required check may be; one stopped once started
     /// holds a merge back as a failure does.
     pub is_skipped: bool,
+    /// Whether its host's tool can read its log, another CI's being out of reach.
+    pub has_log: bool,
 }
 
 impl PullRequestCheck {

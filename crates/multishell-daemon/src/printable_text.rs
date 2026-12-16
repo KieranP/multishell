@@ -6,7 +6,7 @@ const BELL: char = '\u{7}';
 
 /// Line breaks become `\n` and stay, with tabs; other control characters go.
 /// A joiner or a direction mark is text, not a control.
-pub(crate) fn printable(text: &str) -> String {
+pub fn printable(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut kept = String::with_capacity(text.len());
     let mut rest = text.as_str();

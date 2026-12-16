@@ -50,6 +50,13 @@ What a user sees is in Docs/design/services/.
   Send work from one value: each excerpt its workflow, job and text, and how many
   lines it lost. `CiFailureReport::excerpt_of` and `unplaced_among` file it under
   the jobs listed.
+- **`ReadCheckLogs` is a Send's one request for its checks' logs**, four read at
+  a time and answered in the order asked. One that failed is a case of its own
+  and holds back no other. `PullRequestCheck::has_log` says beforehand which the
+  host's tool can read.
+- **A `ReviewThread` travels whole**, every comment as written beside the first
+  one as GitHub renders it, so Send reads nothing the page has not shown. A page
+  of them can pass the 1 MB a tool's answer is held to, so it is given 16 MB.
 - **`merge_blockers`** is here, not in the app, as the pace depends on it: a
   blocked merge with nothing else to account for it, just after a push, is asked
   about each minute as a running check is.
@@ -84,7 +91,7 @@ What a user sees is in Docs/design/services/.
   to the tools, and goes with the connection. The reply follows the events of
   the reads it caused.
 - **`InstalledTool` is a program or the stand-in**, and every call of either tool
-  ends in its `run`, so one a later step adds cannot start a process either. The
+  ends in its `run_to`, so one a later step adds cannot start a process either. The
   stand-in answers `circleci`'s calls as that tool prints them. GitHub's readers
   ask it for typed values, their queries being too many shapes to print.
 - **`HostsStandIn` is the app's copy for hosts that connect later.** A host is

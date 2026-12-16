@@ -1,13 +1,11 @@
 //! One CI run of a branch, as its service lists them, and what its jobs did.
 
+use multishell_core::model::worktree::are_one_commit;
 use serde::{Deserialize, Serialize};
 
 use super::ci_failure_report::CiFailureReport;
 use super::readings::ServiceReadFailure;
 use super::remote_repository::RemoteRepository;
-
-/// The fewest characters git takes as naming one commit.
-const SHORTEST_COMMIT_PREFIX: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CiRunStatus {
@@ -101,10 +99,6 @@ impl CiRun {
 
     /// Whether it ran `commit`, either of the two perhaps shortened.
     pub fn ran(&self, commit: &str) -> bool {
-        let (shorter, longer) = match commit.len() < self.commit.len() {
-            true => (commit, self.commit.as_str()),
-            false => (self.commit.as_str(), commit),
-        };
-        shorter.len() >= SHORTEST_COMMIT_PREFIX && longer.starts_with(shorter)
+        are_one_commit(&self.commit, commit)
     }
 }

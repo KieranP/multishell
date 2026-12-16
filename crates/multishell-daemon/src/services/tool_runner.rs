@@ -12,10 +12,10 @@ use tokio::task::JoinSet;
 
 use super::readings::ServiceReadFailure;
 use super::stand_in::ServiceStandIn;
-use crate::bounded_run::{BoundedEnd, run_bounded};
+use crate::bounded_run::{BoundedEnd, OUTPUT_KEPT, run_bounded_to};
 use crate::git::REPOSITORY_LOCATING_VARIABLES;
 use crate::login_environment::{LoginEnvironment, daemon_variable_names};
-use crate::process::{Launch, ProgramOutput};
+use crate::process::{Launch, OutputTo, ProgramOutput};
 use crate::protocol::SessionExit;
 
 /// Each read is a network call; one hung on a dead connection must end.
@@ -55,6 +55,7 @@ pub(crate) async fn run_tool(
     quiet: &[(&str, &str)],
     environment: &LoginEnvironment,
     bound: Duration,
+    output: OutputTo,
 ) -> io::Result<BoundedEnd> {
     let mut variables = environment.variables_in(directory, quiet);
     variables.retain(|(name, _)| {
@@ -71,7 +72,7 @@ pub(crate) async fn run_tool(
         environment: &variables,
         removed: &removed,
     };
-    run_bounded(&launch, bound, None).await
+    run_bounded_to(&launch, bound, None, output).await
 }
 
 /// A service's tool as found on the login shell's PATH.
@@ -85,7 +86,7 @@ pub(super) struct ToolProgram {
 }
 
 /// A service's tool, or what `debug services stand-in` answers for it. Every
-/// call goes through `run`, so a tool stood in for never starts.
+/// call goes through `run_to`, so a tool stood in for never starts.
 #[derive(Clone)]
 pub(super) enum InstalledTool {
     Program(ToolProgram),
@@ -106,8 +107,21 @@ impl InstalledTool {
         arguments: &[&str],
         directory: &Path,
     ) -> Result<Vec<u8>, ServiceReadFailure> {
-        let printed = |it: &ProgramOutput| it.succeeded().then(|| it.standard_output.clone());
-        self.read_where(arguments, directory, printed).await
+        self.read_to(arguments, directory, OutputTo::Memory(OUTPUT_KEPT))
+            .await
+    }
+
+    /// As `read`, for an answer longer than `read` keeps.
+    pub(super) async fn read_to(
+        &self,
+        arguments: &[&str],
+        directory: &Path,
+        output: OutputTo,
+    ) -> Result<Vec<u8>, ServiceReadFailure> {
+        let end = self
+            .run_to(arguments, directory, READ_TIMEOUT, output)
+            .await;
+        self.answer_of(end, |it| it.succeeded().then(|| it.standard_output.clone()))
     }
 
     /// What `answer_in` finds in what it printed, for a tool whose exit is part
@@ -118,7 +132,16 @@ impl InstalledTool {
         directory: &Path,
         answer_in: impl Fn(&ProgramOutput) -> Option<Vec<u8>>,
     ) -> Result<Vec<u8>, ServiceReadFailure> {
-        match self.run(arguments, directory, READ_TIMEOUT).await {
+        let end = self.run(arguments, directory, READ_TIMEOUT).await;
+        self.answer_of(end, answer_in)
+    }
+
+    fn answer_of(
+        &self,
+        end: io::Result<BoundedEnd>,
+        answer_in: impl Fn(&ProgramOutput) -> Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, ServiceReadFailure> {
+        match end {
             Ok(BoundedEnd::Exited(output)) => {
                 answer_in(&output).ok_or_else(|| self.failure_of(&output))
             }
@@ -133,6 +156,17 @@ impl InstalledTool {
         directory: &Path,
         bound: Duration,
     ) -> io::Result<BoundedEnd> {
+        let output = OutputTo::Memory(OUTPUT_KEPT);
+        self.run_to(arguments, directory, bound, output).await
+    }
+
+    async fn run_to(
+        &self,
+        arguments: &[impl AsRef<OsStr>],
+        directory: &Path,
+        bound: Duration,
+        output: OutputTo,
+    ) -> io::Result<BoundedEnd> {
         match self {
             InstalledTool::Program(program) => {
                 run_tool(
@@ -142,6 +176,7 @@ impl InstalledTool {
                     program.quiet,
                     &program.environment,
                     bound,
+                    output,
                 )
                 .await
             }

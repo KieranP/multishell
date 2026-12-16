@@ -10,9 +10,10 @@ use std::path::Path;
 use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 
-use crate::bounded_run::BoundedEnd;
+use crate::bounded_run::{BoundedEnd, OUTPUT_KEPT};
 use crate::executable::find_executable;
 use crate::login_environment::LoginEnvironment;
+use crate::process::OutputTo;
 use crate::services::{READ_TIMEOUT, STAND_IN_VERSION, ToolAnswer, run_tool};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +123,7 @@ impl ServiceTool {
             self.quiet,
             environment,
             READ_TIMEOUT,
+            OutputTo::Memory(OUTPUT_KEPT),
         )
         .await;
         match end {

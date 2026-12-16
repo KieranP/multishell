@@ -7,8 +7,8 @@ use multishell_core::shared::utc_time::UtcTime;
 use serde_json::{Map, Value};
 
 use super::{
-    ServiceStandIn, ServiceStandInUnreadable, StandInFailure, StandInPullRequest, StandInRun,
-    are_one,
+    ServiceStandIn, ServiceStandInUnreadable, StandInCheck, StandInFailure, StandInPullRequest,
+    StandInRun, are_one,
 };
 use crate::services::ci_run::{CiJob, CiRun, CiRunStatus, CiWorkflow};
 use crate::services::pull_request::{
@@ -16,7 +16,7 @@ use crate::services::pull_request::{
 };
 use crate::services::pull_request_checks::PullRequestCheck;
 use crate::services::remote_repository::RemoteRepository;
-use crate::services::review_threads::ReviewThread;
+use crate::services::review_threads::{ReviewThread, ThreadComment};
 
 type Parsed<T> = Result<T, ServiceStandInUnreadable>;
 
@@ -110,10 +110,9 @@ fn pull_request(record: &Record) -> Parsed<StandInPullRequest> {
 
 const CHECK_KEYS: &[&str] = &["name", "workflow", "status", "isRequired", "link", "log"];
 
-/// Its `log` is for sending the check to an agent, which this build does not.
-fn check(record: &Record) -> Parsed<PullRequestCheck> {
-    record.optional("log", text)?;
-    Ok(PullRequestCheck {
+fn check(record: &Record) -> Parsed<StandInCheck> {
+    let log = record.optional("log", text)?;
+    let check = PullRequestCheck {
         name: record.required("name", text)?,
         workflow: record.optional("workflow", text)?,
         status: record.required("status", |it| {
@@ -122,7 +121,9 @@ fn check(record: &Record) -> Parsed<PullRequestCheck> {
         is_required: record.optional("isRequired", flag)?.unwrap_or_default(),
         link: record.optional("link", link)?,
         is_skipped: false,
-    })
+        has_log: log.is_some(),
+    };
+    Ok(StandInCheck { check, log })
 }
 
 const THREAD_KEYS: &[&str] = &[
@@ -135,36 +136,31 @@ const THREAD_KEYS: &[&str] = &[
     "comments",
 ];
 
-/// What sending it to an agent would read past its first comment is only checked.
+/// Nothing renders a stand-in's markup, so the page shows its comment as written.
 fn thread(record: &Record) -> Parsed<ReviewThread> {
-    record.required("id", text)?;
-    record.optional("diffHunk", text)?;
     record.required("comments", Ok)?;
     let comments = record.each("comments", &["id", "author", "body", "url"], comment)?;
-    let Some(first) = comments.into_iter().next() else {
+    let mut comments = comments.into_iter();
+    let Some(first) = comments.next() else {
         let reason = "a thread holds at least its first comment";
         return Err(unreadable(&record.path_of("comments"), reason));
     };
     Ok(ReviewThread {
+        id: record.required("id", text)?,
         path: record.required("path", text)?,
         line: record.optional("line", number)?,
         original_line: record.optional("originalLine", number)?,
         is_outdated: record.optional("isOutdated", flag)?.unwrap_or_default(),
-        author: first.author,
-        text: first.body,
-        url: first.url,
+        diff_hunk: record.optional("diffHunk", text)?.unwrap_or_default(),
+        text: first.body.clone(),
+        first,
+        replies: comments.collect(),
     })
 }
 
-struct Comment {
-    author: Option<String>,
-    body: String,
-    url: Option<String>,
-}
-
-fn comment(record: &Record) -> Parsed<Comment> {
-    record.required("id", text)?;
-    Ok(Comment {
+fn comment(record: &Record) -> Parsed<ThreadComment> {
+    Ok(ThreadComment {
+        id: record.required("id", text)?,
         author: record.optional("author", text)?,
         body: record.required("body", text)?,
         url: record.optional("url", link)?,
