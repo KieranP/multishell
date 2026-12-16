@@ -25,7 +25,7 @@ mod text_menu;
 mod text_selection;
 mod word_diff;
 
-use gpui::{App, OperatingSystem, SharedString, actions};
+use gpui::{App, OperatingSystem, SharedString};
 use multishell_daemon::ChangeKind;
 
 pub(crate) use all_changes::{AllChangesTab, LitFileMoved};
@@ -37,12 +37,11 @@ pub(crate) use file_tab_view::change_scope_segments;
 pub(crate) use find_matches::LineMatch;
 
 use crate::app::{Shortcut, window_keys};
+use crate::components::text_field::{Copy, SelectAll};
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::InterfaceColorKey;
 use crate::workspace_state::saved_workspace;
-
-actions!(files, [CopySelection, SelectAll]);
 
 pub(crate) const KEY_CONTEXT: &str = "FileTab";
 /// The find field over a file or All changes tab.
@@ -57,7 +56,7 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
             window_keys(os, "cmd-shift-g", "ctrl-shift-g"),
             Box::new(FindPrevious),
         ),
-        (window_keys(os, "cmd-c", "ctrl-c"), Box::new(CopySelection)),
+        (window_keys(os, "cmd-c", "ctrl-c"), Box::new(Copy)),
         (window_keys(os, "cmd-a", "ctrl-a"), Box::new(SelectAll)),
     ];
     // Escape in the field closes it everywhere; only macOS has a key of its own.

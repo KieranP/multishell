@@ -23,6 +23,7 @@ use gpui::{
     Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::layout::ProjectPlacement;
@@ -31,7 +32,7 @@ use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
 use crate::alerts::{confirm, show_alert};
-use crate::app::{filter_projects_keys, log_error, shortcut_label};
+use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
@@ -47,6 +48,7 @@ use crate::files_panel::show_modified_files;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
+use crate::menus::command_keys_label;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_GAP, HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET,
     SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
@@ -467,7 +469,10 @@ impl Sidebar {
     fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let os = cx.platform_info().os;
-        let keys = format!(" ({})", shortcut_label(filter_projects_keys(os), os));
+        let keys = format!(
+            " ({})",
+            command_keys_label(ShortcutCommand::FilterProjects, os)
+        );
         let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
         let button = |id: &'static str, icon: Icon, is_lit: bool| {
             let glyph = if is_lit {

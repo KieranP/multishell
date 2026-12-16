@@ -16,9 +16,10 @@ use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_heig
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
-use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
+use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
+use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind, find_overlay};
 use crate::git_state;
@@ -427,14 +428,13 @@ impl Render for FileTab {
             Shown::Nothing => Some(div().into_any_element()),
         };
         let body = body.unwrap_or_else(|| self.text_body(window, cx));
-        let takes_find = matches!(self.shown, Shown::Text(_) | Shown::Notice(_));
         let overlay = self.find_overlay(cx);
         let menu = self.open_bar_menu(content.offered, theme, metrics, cx);
         let text_menu = self.open_text_menu(theme, metrics, cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .when(takes_find, |view| {
+            .when(self.takes_find(), |view| {
                 view.on_action(cx.listener(|view, _: &OpenFind, window, cx| {
                     view.open_find_on_selection(window, cx);
                 }))
@@ -448,7 +448,7 @@ impl Render for FileTab {
                     view.close_find(window, cx);
                 }))
             })
-            .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
+            .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selection(cx)))
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
             .on_action(cx.listener(FileTab::scroll_text))
             .on_action(cx.listener(FileTab::grow_selection))

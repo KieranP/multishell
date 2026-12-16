@@ -1,0 +1,552 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use gpui::{Focusable, OwnedMenu, OwnedMenuItem, VisualTestContext, WindowHandle};
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::layout::SplitAxis;
+use multishell_core::store::WorkspaceStore;
+
+use super::facts::can_act;
+use super::*;
+use crate::files_panel::PanelPage;
+use crate::settings::shortcuts::{combination_of, keystroke_text};
+use crate::workspace::tests::{store_with_one_project, window_over};
+use crate::workspace_state::saved_workspace;
+
+const REPOSITORY: &str = "/repos/demo";
+
+fn path(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+fn paths(items: &[ListedMenuItem]) -> Vec<String> {
+    items.iter().map(|item| item.path.join(" > ")).collect()
+}
+
+fn facts_with(tab: TabInView) -> MenuFacts {
+    MenuFacts {
+        has_project: true,
+        has_worktree_in_view: true,
+        tab: Some(tab),
+        ..MenuFacts::default()
+    }
+}
+
+fn acting(facts: &MenuFacts) -> HashSet<ShortcutCommand> {
+    ShortcutCommand::ALL
+        .into_iter()
+        .filter(|command| can_act(MenuCommand::Shortcut(*command), facts))
+        .collect()
+}
+
+#[test]
+fn the_bar_lists_swifts_menus_in_its_order() {
+    let listed = paths(&listed_items(&MenuFacts::default(), OperatingSystem::Mac));
+    let but_themes: Vec<&str> = listed
+        .iter()
+        .map(String::as_str)
+        .filter(|path| !path.starts_with("View > Theme"))
+        .collect();
+    assert_eq!(
+        but_themes,
+        [
+            "Multishell > Settings…",
+            "Multishell > Hide Multishell",
+            "Multishell > Hide Others",
+            "Multishell > Show All",
+            "Multishell > Quit Multishell",
+            "File > New Project…",
+            "File > New Worktree…",
+            "File > New Tab",
+            "File > New Shell Tab",
+            "File > New Agent Tab",
+            "File > Open in Editor",
+            "File > Close Pane",
+            "File > Close Tab",
+            "Edit > Cut",
+            "Edit > Copy",
+            "Edit > Paste",
+            "Edit > Select All",
+            "Edit > Find > Find…",
+            "Edit > Find > Find Next",
+            "Edit > Find > Find Previous",
+            "Edit > Find > Close Find",
+            "View > Agents Dashboard",
+            "View > Files Pane",
+            "View > Search Pane",
+            "View > Changes Pane",
+            "View > Show Hidden Files",
+            "View > Quick Switcher…",
+            "View > Quick Switcher Commands…",
+            "View > Filter Projects",
+            "Terminal > Split Right",
+            "Terminal > Split Down",
+            "Terminal > Focus Next Pane",
+            "Terminal > Focus Previous Pane",
+            "Terminal > Next Tab",
+            "Terminal > Previous Tab",
+            "Terminal > Move Tab to New Group",
+            "Terminal > Focus Next Group",
+            "Terminal > Focus Previous Group",
+            "Window > Minimize",
+            "Window > Zoom",
+        ]
+    );
+    assert!(listed.contains(&"View > Theme > Multishell Dark".to_owned()));
+}
+
+#[test]
+fn linux_lists_full_screen_and_none_of_the_items_macos_alone_has() {
+    let listed = paths(&listed_items(&MenuFacts::default(), OperatingSystem::Linux));
+    assert!(listed.contains(&"View > Enter Full Screen".to_owned()));
+    assert!(!listed.iter().any(|path| path.contains("Hide Others")));
+}
+
+#[test]
+fn an_item_is_found_with_or_without_its_ellipsis_and_nothing_else_is() {
+    let items = listed_items(&MenuFacts::default(), OperatingSystem::Mac);
+    let command = |words: &[&str]| menu_item_at(&path(words), &items).map(|item| item.command);
+    let find = Some(MenuCommand::Shortcut(ShortcutCommand::Find));
+    assert_eq!(command(&["Edit", "Find", "Find…"]), find);
+    assert_eq!(command(&["Edit", "Find", "Find"]), find);
+    assert_eq!(command(&["Edit", "Find"]), None);
+    assert_eq!(command(&["View", "Nothing"]), None);
+    assert_eq!(command(&["View"]), None);
+    assert_eq!(command(&[]), None);
+}
+
+#[test]
+fn with_no_window_only_what_needs_no_worktree_acts() {
+    use ShortcutCommand::*;
+    assert_eq!(
+        acting(&MenuFacts::default()),
+        HashSet::from([
+            Copy,
+            Cut,
+            FilterProjects,
+            NewProject,
+            Paste,
+            QuickSwitcher,
+            QuickSwitcherCommands,
+            SelectAll,
+            ToggleAgentBoard,
+        ])
+    );
+}
+
+#[test]
+fn each_tab_command_acts_only_where_the_tab_in_view_has_what_it_needs() {
+    use ShortcutCommand::*;
+    let file = facts_with(TabInView::default());
+    let acts = |facts: &MenuFacts, command| can_act(MenuCommand::Shortcut(command), facts);
+    for command in [
+        NewTab,
+        NewShellTab,
+        NewAgentTab,
+        OpenInEditor,
+        CloseTab,
+        ClosePane,
+    ] {
+        assert!(acts(&file, command), "{command:?}");
+    }
+    for (command, tab) in [
+        (
+            SplitRight,
+            TabInView {
+                is_terminal: true,
+                ..TabInView::default()
+            },
+        ),
+        (
+            FocusNextPane,
+            TabInView {
+                is_split: true,
+                ..TabInView::default()
+            },
+        ),
+        (
+            NextTab,
+            TabInView {
+                has_neighbour: true,
+                ..TabInView::default()
+            },
+        ),
+        (
+            MoveTabToNewGroup,
+            TabInView {
+                has_neighbour: true,
+                ..TabInView::default()
+            },
+        ),
+        (
+            FocusPreviousGroup,
+            TabInView {
+                has_other_group: true,
+                ..TabInView::default()
+            },
+        ),
+        (
+            Find,
+            TabInView {
+                find: Some(FindState { is_bar_up: false }),
+                ..TabInView::default()
+            },
+        ),
+        (
+            FindNext,
+            TabInView {
+                find: Some(FindState { is_bar_up: true }),
+                ..TabInView::default()
+            },
+        ),
+    ] {
+        assert!(!acts(&file, command), "{command:?}");
+        assert!(acts(&facts_with(tab), command), "{command:?}");
+    }
+}
+
+#[test]
+fn under_a_sheet_only_the_clipboard_and_the_apps_own_items_act() {
+    use ShortcutCommand::*;
+    let facts = MenuFacts {
+        is_sheet_up: true,
+        ..facts_with(TabInView::default())
+    };
+    assert_eq!(acting(&facts), HashSet::from([Copy, Cut, Paste, SelectAll]));
+    assert!(can_act(MenuCommand::Quit, &facts));
+}
+
+#[test]
+fn the_page_shown_the_hidden_files_and_the_theme_chosen_are_ticked() {
+    let facts = MenuFacts {
+        shown_page: Some(PanelPage::Changes),
+        shows_hidden_files: true,
+        theme: Some("nord"),
+        ..MenuFacts::default()
+    };
+    let ticked: Vec<String> = listed_items(&facts, OperatingSystem::Mac)
+        .into_iter()
+        .filter(|item| item.is_checked)
+        .map(|item| item.path.join(" > "))
+        .collect();
+    assert_eq!(
+        ticked,
+        [
+            "View > Changes Pane",
+            "View > Show Hidden Files",
+            "View > Theme > Nord"
+        ]
+    );
+}
+
+#[test]
+fn items_draw_the_keys_core_gives_them_on_a_mac_and_ghosttys_linux_ones_elsewhere() {
+    let keys = |words: &[&str], os| {
+        let items = listed_items(&MenuFacts::default(), os);
+        menu_item_at(&path(words), &items).unwrap().shortcut.clone()
+    };
+    for (words, mac, linux) in [
+        (["Multishell", "Quit Multishell"], "⌘Q", "Ctrl+Shift+Q"),
+        (["File", "New Worktree…"], "⌘N", "Ctrl+Shift+N"),
+        (["Terminal", "Focus Next Group"], "⌥⌘→", "Ctrl+Alt+Right"),
+        (["Terminal", "Next Tab"], "⌃⇥", "Ctrl+Tab"),
+    ] {
+        assert_eq!(keys(&words, OperatingSystem::Mac).as_deref(), Some(mac));
+        assert_eq!(keys(&words, OperatingSystem::Linux).as_deref(), Some(linux));
+    }
+    assert_eq!(keys(&["Window", "Zoom"], OperatingSystem::Mac), None);
+}
+
+#[test]
+fn every_default_is_the_same_keys_once_spelled_for_gpui_and_read_back() {
+    for command in ShortcutCommand::ALL {
+        let keys = command.default_combination();
+        let text = keystroke_text(keys);
+        let typed = gpui::Keystroke::parse_with_os(&text, OperatingSystem::Mac).unwrap();
+        assert_eq!(combination_of(&typed), Some(keys), "{command:?}");
+    }
+}
+
+#[test]
+fn the_switcher_leaves_out_editing_finding_themes_its_own_two_and_what_every_app_has() {
+    let items = listed_items(&MenuFacts::default(), OperatingSystem::Mac);
+    let titles: Vec<String> = items
+        .iter()
+        .filter(|item| item.is_for_switcher())
+        .map(ListedMenuItem::switcher_title)
+        .collect();
+    for kept in [
+        "Settings…",
+        "Quit Multishell",
+        "New Tab",
+        "Toggle Hidden Files",
+    ] {
+        assert!(titles.iter().any(|title| title == kept), "{kept}");
+    }
+    for left_out in [
+        "Copy",
+        "Find…",
+        "Multishell Dark",
+        "Quick Switcher…",
+        "Hide Others",
+        "Minimize",
+    ] {
+        assert!(!titles.iter().any(|title| title == left_out), "{left_out}");
+    }
+}
+
+struct Opened {
+    _folder: tempfile::TempDir,
+    window: WindowHandle<Workspace>,
+    cx: VisualTestContext,
+}
+
+/// The repository in view, the Mac's menus bound.
+fn opened(prepare: impl FnOnce(&mut WorkspaceStore)) -> Opened {
+    let (folder, mut store) = store_with_one_project();
+    prepare(&mut store);
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (cx, window) = window_over(store);
+    cx.update(|cx| {
+        cx.set_global(crate::window_requests::MainWindow(window));
+        init(OperatingSystem::Mac, cx);
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), &cx);
+    window
+        .update(&mut cx, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    Opened {
+        _folder: folder,
+        window,
+        cx,
+    }
+}
+
+fn open_terminal(store: &mut WorkspaceStore) {
+    store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+}
+
+impl Opened {
+    fn press(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+
+    fn focus_sidebar_filter(&mut self) {
+        self.press("alt-cmd-p");
+        assert!(!self.tabs_have_keyboard());
+    }
+
+    fn tabs_have_keyboard(&mut self) -> bool {
+        self.window
+            .update(&mut self.cx, |workspace, window, cx| {
+                let area = workspace.tab_area_in_view(cx).unwrap();
+                area.focus_handle(cx).contains_focused(window, cx)
+            })
+            .unwrap()
+    }
+
+    fn tab_and_pane_counts(&mut self) -> (usize, usize) {
+        self.cx.update(|_, cx| {
+            let saved = saved_workspace(cx).unwrap();
+            (saved.tabs.len(), saved.sessions.len())
+        })
+    }
+
+    fn drawn(&mut self, menu: &str, title: &str) -> (bool, bool) {
+        let menus = self.cx.update(|_, cx| cx.get_menus().unwrap());
+        let find = |menus: &[OwnedMenu]| {
+            menus
+                .iter()
+                .find(|it| it.name.as_ref() == menu)
+                .unwrap()
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    OwnedMenuItem::Action {
+                        name,
+                        action,
+                        checked,
+                        ..
+                    } if name == title => Some((action.as_any().is::<RunMenuCommand>(), *checked)),
+                    _ => None,
+                })
+        };
+        find(&menus).unwrap()
+    }
+}
+
+#[test]
+fn tab_and_pane_keys_act_on_the_tab_in_view_from_the_sidebar_and_take_the_keyboard_there() {
+    let mut opened = opened(open_terminal);
+
+    opened.focus_sidebar_filter();
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 2));
+    assert!(opened.tabs_have_keyboard());
+
+    opened.focus_sidebar_filter();
+    opened.press("cmd-d");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 3));
+    assert!(opened.tabs_have_keyboard());
+
+    opened.focus_sidebar_filter();
+    opened.press("cmd-shift-w");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+}
+
+#[test]
+fn the_find_keys_act_on_the_tab_in_view_from_the_sidebar() {
+    let mut opened = opened(open_terminal);
+    let bar_is_up = |opened: &mut Opened| {
+        opened
+            .window
+            .update(&mut opened.cx, |workspace, _, cx| {
+                let area = workspace.tab_area_in_view(cx).unwrap();
+                area.read(cx).tab_in_view(cx).unwrap().find.unwrap()
+            })
+            .unwrap()
+            .is_bar_up
+    };
+
+    opened.focus_sidebar_filter();
+    opened.press("cmd-f");
+    assert!(bar_is_up(&mut opened));
+    opened.cx.simulate_input("x");
+    let typed = opened
+        .window
+        .update(&mut opened.cx, |workspace, _, cx| {
+            let pane = saved_workspace(cx).unwrap().sessions[0].id;
+            let pane = workspace.panes().read(cx).pane(pane).unwrap();
+            pane.read(cx).find_bar_text().map(str::to_owned)
+        })
+        .unwrap();
+    assert_eq!(typed.as_deref(), Some("x"));
+
+    opened.focus_sidebar_filter();
+    opened.press("alt-cmd-f");
+    assert!(!bar_is_up(&mut opened));
+}
+
+#[test]
+fn under_a_sheet_the_tab_keys_leave_the_tabs_behind_it_alone() {
+    let mut opened = opened(open_terminal);
+    opened.press("cmd-n");
+    let is_sheet_up = |opened: &mut Opened| {
+        opened
+            .window
+            .update(&mut opened.cx, |workspace, _, _| workspace.is_sheet_up())
+            .unwrap()
+    };
+    assert!(is_sheet_up(&mut opened));
+
+    opened.press("cmd-w");
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+}
+
+#[test]
+fn with_the_agents_dashboard_over_the_tabs_their_keys_do_nothing() {
+    let mut opened = opened(open_terminal);
+    opened.press("cmd-shift-a");
+    opened.press("cmd-w");
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+}
+
+#[test]
+fn the_numbered_keys_show_that_tab_from_the_sidebar() {
+    let mut opened = opened(|store| {
+        open_terminal(store);
+        open_terminal(store);
+    });
+    let shown_position = |opened: &mut Opened| {
+        opened.cx.update(|_, cx| {
+            let saved = saved_workspace(cx).unwrap();
+            let worktree = WorktreeId::from(REPOSITORY);
+            let shown = saved.active_tab(&worktree).unwrap().id;
+            saved.tabs.iter().position(|tab| tab.id == shown)
+        })
+    };
+    assert_eq!(shown_position(&mut opened), Some(1));
+
+    opened.focus_sidebar_filter();
+    opened.press("secondary-1");
+    assert_eq!(shown_position(&mut opened), Some(0));
+}
+
+#[test]
+fn the_bar_is_drawn_again_as_an_item_greys_or_ticks() {
+    let mut opened = opened(open_terminal);
+    assert_eq!(opened.drawn("Terminal", "Focus Next Pane"), (false, false));
+    assert_eq!(opened.drawn("View", "Show Hidden Files"), (true, true));
+
+    opened.press("cmd-d");
+    opened
+        .cx
+        .update(|_, cx| perform(MenuCommand::HiddenFiles, cx));
+    opened.cx.run_until_parked();
+
+    assert_eq!(opened.drawn("Terminal", "Focus Next Pane"), (true, false));
+    assert_eq!(opened.drawn("View", "Show Hidden Files"), (true, false));
+}
+
+#[test]
+fn a_menu_click_reaches_the_tab_in_view_where_nothing_has_the_keyboard() {
+    let mut opened = opened(|store| {
+        let tab = store
+            .open_tab(Path::new(REPOSITORY), None, None)
+            .unwrap()
+            .id;
+        store.split_focused_pane(tab, SplitAxis::Horizontal);
+    });
+    opened.cx.update(|window, cx| {
+        window.blur(cx);
+    });
+    opened.cx.dispatch_action(RunMenuCommand {
+        command: MenuCommand::Shortcut(ShortcutCommand::ClosePane),
+    });
+    opened.cx.run_until_parked();
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+}
+
+#[test]
+fn new_agent_tab_with_no_agent_chosen_says_where_one_is() {
+    let mut opened = opened(open_terminal);
+    opened.press("alt-cmd-t");
+    let (title, message) = opened.cx.pending_prompt().unwrap();
+    assert_eq!(title, "No agent chosen");
+    assert!(message.contains("Settings > Agents"));
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+}
+
+#[test]
+fn with_settings_in_front_close_tab_closes_it_and_find_and_the_switcher_stay_shut() {
+    let mut opened = opened(open_terminal);
+    opened.press("cmd-,");
+    let settings = opened.cx.update(|_, cx| {
+        let main = opened.window.window_id();
+        let other = cx.windows().into_iter().find(|it| it.window_id() != main);
+        other.unwrap()
+    });
+    let mut settings_cx = VisualTestContext::from_window(settings, &opened.cx);
+    settings_cx.update(|window, _| window.activate_window());
+    settings_cx.run_until_parked();
+
+    settings_cx.simulate_keystrokes("cmd-p cmd-f cmd-shift-w");
+    settings_cx.run_until_parked();
+
+    let (switcher_is_up, find) = opened
+        .window
+        .update(&mut opened.cx, |workspace, _, cx| {
+            let area = workspace.tab_area_in_view(cx).unwrap();
+            let tab = area.read(cx).tab_in_view(cx).unwrap();
+            (workspace.quick_switcher().is_some(), tab.find)
+        })
+        .unwrap();
+    assert!(!switcher_is_up);
+    assert_eq!(find, Some(FindState { is_bar_up: false }));
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+    assert_eq!(opened.cx.update(|_, cx| cx.windows().len()), 1);
+}

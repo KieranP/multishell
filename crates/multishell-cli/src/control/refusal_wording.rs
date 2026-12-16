@@ -55,6 +55,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoFilesFolder { path } => format!(
             "the Files panel lists no folder {path}; `multishell files list` names its rows"
         ),
+        ControlRefusal::MenuItemDisabled { path } => {
+            format!("{path} is greyed out in the menu now")
+        }
         ControlRefusal::NoMenuItem { path } => {
             format!("no menu item {path}; `multishell ui menu` lists them")
         }

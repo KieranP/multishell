@@ -7,8 +7,8 @@ use multishell_core::model::worktree::{Worktree, WorktreeId};
 
 use super::recent::recent_worktrees;
 use super::rows::SwitcherTarget;
-use crate::app::menu_action;
 use crate::files_panel::{FileOpening, PanelPage};
+use crate::menus::{MenuFacts, listed_items, menu_item_at, perform};
 use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::stage_of;
@@ -20,6 +20,8 @@ pub(crate) enum SwitcherChoice {
     /// A file to open, by the rule of a click or of the helper.
     OpeningFile(FileOpening),
     NoMenuItem(Vec<String>),
+    /// Greyed since the switcher opened.
+    MenuItemDisabled(Vec<String>),
     ProjectWithNoWorktree(ProjectId),
     /// The row led to a worktree, tab or pane gone since it was listed.
     RowGone,
@@ -90,11 +92,16 @@ fn run_menu_item(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> SwitcherChoice {
-    let Some(action) = menu_action(&path) else {
+    let items = listed_items(&MenuFacts::of(workspace, cx), cx.platform_info().os);
+    let Some(item) = menu_item_at(&path, &items) else {
         return SwitcherChoice::NoMenuItem(path);
     };
+    if !item.can_act {
+        return SwitcherChoice::MenuItemDisabled(path);
+    }
     workspace.return_keyboard(window, cx);
-    window.dispatch_action(action, cx);
+    let command = item.command;
+    cx.defer(move |cx| perform(command, cx));
     SwitcherChoice::Done
 }
 

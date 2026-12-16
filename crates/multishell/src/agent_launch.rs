@@ -175,6 +175,24 @@ pub(crate) fn open_agent_tab(
     Some(tab)
 }
 
+/// New Agent Tab: the agent the worktree's project prefers, or an alert
+/// saying where one is chosen.
+pub(crate) fn open_preferred_agent_tab(worktree: &Path, cx: &mut App) {
+    match preferred_agent(worktree, cx) {
+        Some(agent) => {
+            open_agent_tab(worktree, None, &agent, None, cx);
+        }
+        // The command runs while its window is being updated.
+        None => cx.defer(|cx| {
+            crate::workspace::alert_in_main_window(
+                &t!("error-no-agent-title"),
+                &t!("error-no-agent-message"),
+                cx,
+            );
+        }),
+    }
+}
+
 pub(crate) fn split_agent_pane(
     target: SessionId,
     axis: SplitAxis,

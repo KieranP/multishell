@@ -17,6 +17,7 @@ use gpui::{
     hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::tabs::{TabId, TabRef};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::id::SessionId;
@@ -27,7 +28,7 @@ use crate::agents::{
     self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
 };
 use crate::alerts::show_alert;
-use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
+use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
@@ -36,6 +37,7 @@ use crate::files_panel::{
 };
 use crate::git_state::GitState;
 use crate::hosts::Hosts;
+use crate::menus::{self, MenuFacts, listed_items};
 use crate::metrics::{
     HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_SIDE, HEADER_HEIGHT, PANEL_SIDE_INSET,
 };
@@ -53,7 +55,7 @@ use crate::shared_settings::{
 };
 use crate::side_columns::SideColumnWidths;
 use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
-use crate::tabs::{OpenPanes, PanePlace, TabArea};
+use crate::tabs::{OpenPanes, PanePlace, TabArea, TabPosition};
 use crate::terminal::TerminalPane;
 use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};
 use crate::text_width::line_width_in;
@@ -138,7 +140,7 @@ impl Workspace {
             window,
             |workspace, _, event, window, cx| match event {
                 SidebarEvent::NewWorktree(project) => {
-                    workspace.open_new_worktree_sheet(project.clone(), window, cx);
+                    workspace.open_new_worktree_sheet(Some(project.clone()), window, cx);
                 }
                 SidebarEvent::NewRemoteProject => {
                     workspace.open_remote_project_sheet(window, cx);
@@ -202,6 +204,9 @@ impl Workspace {
         let file_changes =
             cx.observe_global_in::<SharedSettings>(window, Workspace::settle_trust_question);
         cx.defer_in(window, Workspace::settle);
+        // A window covered by another draws nothing, and its menus still change.
+        cx.observe_self(|workspace, cx| menus::follow(workspace, cx))
+            .detach();
         // Left open until the quit, so a Cancel still has its window.
         window.on_window_should_close(cx, |_, cx| {
             request_quit(cx);
@@ -391,11 +396,11 @@ impl Workspace {
 
     fn open_new_worktree_sheet(
         &mut self,
-        project: ProjectId,
+        project: Option<ProjectId>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let sheet = cx.new(|cx| NewWorktreeSheet::new(Some(project), window, cx));
+        let sheet = cx.new(|cx| NewWorktreeSheet::new(project, window, cx));
         let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
             let NewWorktreeSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
@@ -549,7 +554,8 @@ impl Workspace {
             return;
         }
         let panes = self.panes.clone();
-        let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, window, cx));
+        let commands = listed_items(&MenuFacts::of(self, cx), cx.platform_info().os);
+        let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, commands, window, cx));
         let events =
             cx.subscribe_in(
                 &switcher,
@@ -649,6 +655,64 @@ impl Workspace {
                     .child(files_panel_toggle(false, appearance.theme)),
             )
             .into_any_element()
+    }
+
+    pub(crate) fn is_sheet_up(&self) -> bool {
+        self.sheet.is_some()
+    }
+
+    /// The tabs a menu command acts on, even with a sheet over them.
+    pub(crate) fn tab_area_in_view(&self, cx: &App) -> Option<&Entity<TabArea>> {
+        self.tab_areas.get(worktree_in_view(cx)?)
+    }
+
+    /// A menu's command for this window, wherever the keyboard is.
+    pub(crate) fn run_menu_command(
+        &mut self,
+        command: ShortcutCommand,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match command {
+            ShortcutCommand::FilterProjects => self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.filter_projects(window, cx)),
+            ShortcutCommand::NewProject => self
+                .sidebar
+                .update(cx, |sidebar, cx| sidebar.new_project(window, cx)),
+            ShortcutCommand::NewWorktree => {
+                self.open_new_worktree_sheet(project_in_view_or_only(cx), window, cx);
+            }
+            ShortcutCommand::QuickSwitcher => {
+                self.toggle_quick_switcher(SwitcherScope::All, window, cx);
+            }
+            ShortcutCommand::QuickSwitcherCommands => {
+                self.toggle_quick_switcher(SwitcherScope::Commands, window, cx);
+            }
+            command => {
+                if let Some(area) = self.tab_area_in_view(cx).cloned() {
+                    area.update(cx, |area, cx| area.run_menu_command(command, window, cx));
+                }
+            }
+        }
+    }
+
+    /// Cmd+1 to Cmd+9, which no menu lists.
+    pub(crate) fn show_tab_at(
+        &mut self,
+        position: TabPosition,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.is_sheet_up() {
+            return;
+        }
+        if let Some(area) = self.tab_area_in_view(cx).cloned() {
+            area.update(cx, |area, cx| {
+                area.show_tab_at(position, cx);
+                area.take_keyboard(window, cx);
+            });
+        }
     }
 
     /// Brings the areas, panes and keyboard in line with the saved workspace.
@@ -950,6 +1014,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_seen_worktree(window, cx);
+        menus::follow(self, cx);
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();
@@ -1116,21 +1181,6 @@ impl Render for Workspace {
                     });
                 },
             ))
-            .on_action(cx.listener(|workspace, _: &FilterProjects, window, cx| {
-                workspace
-                    .sidebar
-                    .update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
-            }))
-            .on_action(
-                cx.listener(|workspace, _: &ToggleQuickSwitcher, window, cx| {
-                    workspace.toggle_quick_switcher(SwitcherScope::All, window, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|workspace, _: &ToggleQuickSwitcherCommands, window, cx| {
-                    workspace.toggle_quick_switcher(SwitcherScope::Commands, window, cx);
-                }),
-            )
             .on_drag_move(cx.listener(
                 move |workspace, event: &DragMoveEvent<SidebarResize>, _, cx| {
                     let Some(drag) = &workspace.sidebar_drag else {
@@ -1222,6 +1272,18 @@ pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
     stage_of(selected, cx).is_none().then_some(selected)
+}
+
+/// Where New Worktree starts from: the project of the worktree in view, else
+/// the only one there is.
+fn project_in_view_or_only(cx: &App) -> Option<ProjectId> {
+    let workspace = saved_workspace(cx)?;
+    let in_view = worktree_in_view(cx).and_then(|id| workspace.worktree(id));
+    match (in_view, workspace.projects.as_slice()) {
+        (Some(worktree), _) => Some(worktree.project_id.clone()),
+        (None, [only]) => Some(only.id().clone()),
+        (None, _) => None,
+    }
 }
 
 fn is_files_panel_on_screen(cx: &App) -> bool {

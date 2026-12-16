@@ -511,6 +511,11 @@ impl FileTab {
         }
     }
 
+    /// Not over an image, nor before the file is read.
+    pub(crate) fn takes_find(&self) -> bool {
+        matches!(self.shown, Shown::Text(_) | Shown::Notice(_))
+    }
+
     /// The find text while the bar is up.
     pub(crate) fn find_bar_text(&self) -> Option<&str> {
         self.find_field.as_ref().map(|_| self.find.text.as_str())
@@ -541,7 +546,7 @@ impl FileTab {
     }
 
     /// Cmd+F, which finds the selected text the first time it is asked.
-    pub(super) fn open_find_on_selection(
+    pub(crate) fn open_find_on_selection(
         &mut self,
         window: &mut Window,
         cx: &mut Context<FileTab>,

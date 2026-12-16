@@ -9,18 +9,18 @@ use gpui::{
     prelude::*, px, svg,
 };
 
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::SessionState;
 
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
-use super::tab_area::{GroupView, StripTab, TabArea, TabDrop, split_keys};
+use super::tab_area::{GroupView, StripTab, TabArea, TabDrop};
 use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, pane_mark};
-use crate::app::shortcut_label;
 use crate::appearance::Appearance;
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
@@ -29,6 +29,7 @@ use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_color_key;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
+use crate::menus::command_keys_label;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
@@ -62,7 +63,11 @@ fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
 
 /// The keys act on the focused group, so only its buttons name them.
 fn split_help(axis: SplitAxis, is_focused_group: bool, os: OperatingSystem) -> String {
-    let keys = format!(" ({})", shortcut_label(split_keys(axis, os), os));
+    let command = match axis {
+        SplitAxis::Horizontal => ShortcutCommand::SplitRight,
+        SplitAxis::Vertical => ShortcutCommand::SplitDown,
+    };
+    let keys = format!(" ({})", command_keys_label(command, os));
     match (axis, is_focused_group) {
         (SplitAxis::Horizontal, true) => t!("tab-split-right-here", keys = keys),
         (SplitAxis::Vertical, true) => t!("tab-split-down-here", keys = keys),

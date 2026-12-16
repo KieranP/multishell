@@ -29,11 +29,12 @@ use super::rows::SwitcherTarget;
 use super::scope::SwitcherScope;
 use super::sections::{SectionKind, sections};
 use crate::agents::{ELAPSED_TICK, redraw_every};
-use crate::app::{MenuCommand, Shortcut, log_error, menu_commands};
+use crate::app::{Shortcut, log_error};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files_panel::{PanelPage, client_of, listing_key};
 use crate::icons::Icon;
+use crate::menus::ListedMenuItem;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING,
 };
@@ -92,7 +93,7 @@ pub(crate) struct QuickSwitcher {
     /// The sidebar's, set by the workspace as it draws.
     worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
     /// The menu bar's items as it opened.
-    commands: Vec<MenuCommand>,
+    commands: Vec<ListedMenuItem>,
     files: Option<SwitcherFiles>,
     /// Requests waiting for the files to land, so they list what a person would see.
     file_waiters: Vec<oneshot::Sender<()>>,
@@ -116,6 +117,7 @@ impl QuickSwitcher {
     pub(crate) fn new(
         scope: SwitcherScope,
         panes: Entity<OpenPanes>,
+        commands: Vec<ListedMenuItem>,
         window: &mut Window,
         cx: &mut Context<QuickSwitcher>,
     ) -> QuickSwitcher {
@@ -135,13 +137,15 @@ impl QuickSwitcher {
         let blur = cx.on_blur(&field.focus_handle(cx), window, |_, _, cx| {
             cx.emit(QuickSwitcherEvent::LostKeyboard);
         });
-        let os = cx.platform_info().os;
         QuickSwitcher {
             state: SwitcherState::new(scope),
             field,
             panes,
             worktree_tabs: HashMap::new(),
-            commands: menu_commands(os),
+            commands: commands
+                .into_iter()
+                .filter(|item| item.can_act && item.is_for_switcher())
+                .collect(),
             files: None,
             file_waiters: Vec::new(),
             drawn: None,

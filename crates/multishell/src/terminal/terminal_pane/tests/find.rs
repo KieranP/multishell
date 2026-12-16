@@ -4,6 +4,15 @@ use super::*;
 use crate::components::text_field;
 use crate::find::{self, FindBarReport};
 
+#[test]
+fn the_edit_menus_select_all_and_copy_take_the_panes_text() {
+    let mut finding = FindingPane::printing("built in 3 s");
+    finding.visual.dispatch_action(text_field::SelectAll);
+    finding.visual.dispatch_action(text_field::Copy);
+    let copied = finding.visual.read_from_clipboard().unwrap().text();
+    assert!(copied.unwrap().contains("built in 3 s"));
+}
+
 struct FindingPane {
     pane: DrawnPane,
     visual: VisualTestContext,
@@ -14,7 +23,8 @@ impl FindingPane {
         let mut pane = DrawnPane::new("", (None, 13.0));
         pane.cx.update(|cx| {
             let bind = crate::app::bind_keys_in;
-            bind(FIND_KEY_CONTEXT, find_shortcuts(OperatingSystem::Mac), cx);
+            let finds = find_shortcuts(OperatingSystem::Mac);
+            crate::app::bind_keys_in(FIND_KEY_CONTEXT, finds, cx);
             bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             bind(FIND_FIELD_KEY_CONTEXT, find::field_shortcuts(), cx);
         });

@@ -77,9 +77,10 @@ later step.
   `quick-switcher`, `new-worktree`, `remote-project`, `shared-settings-trust` or
   `unsafe-paste`, the question left unanswered and the text unpasted. Native
   alerts and name fields, which Swift's could dismiss, stay up.
-- **`ui menu` with no path is not in this build**, where Swift listed the menu
-  items; with one it performs the item. No item is ever greyed out, so
-  `menuItemDisabled` is never sent.
+- **`ui menu` reads the app's own table, not the drawn menus**, so it answers on
+  Linux too, where no bar is drawn. Services and the open windows, which macOS
+  fills, are never listed, nor is View > Enter Full Screen on macOS. Cut, Copy,
+  Paste and Select All always read as enabled.
 - **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
   land (12h). Into an All changes file not yet read it steps to the file's
   header, as the arrow does, where Swift had read every file.

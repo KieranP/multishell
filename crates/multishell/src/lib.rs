@@ -17,6 +17,7 @@ mod find;
 mod git_state;
 mod hosts;
 mod icons;
+mod menus;
 mod metrics;
 mod notifications;
 mod panel_widths;

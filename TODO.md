@@ -637,24 +637,28 @@ capture.sh does.
       comments are in.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
-  - [ ] Multishell: About with the version and commit, Services, Hide, Hide
-        Others and Show All.
-  - [ ] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
+  - [x] Multishell: Services, Hide, Hide Others and Show All.
+  - [ ] Multishell: About with the version and commit, which the build does not
+        know yet.
+  - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
-  - [ ] Edit: Undo, Redo, Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] View: the Review pane, Show Hidden Files, the theme picker, Enable Debug
-        Tools and full screen.
-  - [ ] Terminal: splits, pane and group focus, next and previous tab, Move Tab
-        to New Group, and Actions.
-  - [ ] Window: Minimize, Zoom and the open windows.
-  - [ ] Items greyed while they cannot act, and ticks on the pane and hidden
-        files items.
-  - [ ] Tab and pane commands acting on the tab in view wherever the keyboard is
-        in the window, where they need it in the tab area.
-  - [ ] The default keys not yet bound: New Worktree, New Project, New Shell
-        Tab, New Agent Tab, Open in Editor and Review pane.
+  - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
+  - [ ] Edit: Undo and Redo, with 17g.
+  - [x] View: Show Hidden Files, the theme picker and full screen.
+  - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
+        Tools, with 18a.
+  - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
+        to New Group.
+  - [ ] Terminal: Actions, with 17e.
+  - [x] Window: Minimize, Zoom and the open windows.
+  - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
+        and theme items.
+  - [x] Tab and pane commands acting on the tab in view wherever the keyboard
+        is.
+  - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
+        and Open in Editor.
   - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
-  - [ ] `ui menu` with no path listing every item, and refusing a greyed one.
+  - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
   - [ ] One question at a time, a click for a second beeping; a question raised
@@ -664,8 +668,8 @@ capture.sh does.
         link whose target is away at launch or goes later, and saves failing.
   - [ ] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] Terminal alerts: too many open files, and no agent chosen for New Agent
-        Tab.
+  - [x] No agent chosen for New Agent Tab.
+  - [ ] Too many open files for another terminal.
   - [ ] Worktree alerts: no port block left, and a repository with no commits.
   - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.

@@ -1592,7 +1592,7 @@ fn new_worktree_sheet_shrunk_to_the_smallest_window(
     cx.update(|cx| hear_agents(&["claude", "codex"], cx));
     window
         .update(&mut cx, |workspace, window, cx| {
-            workspace.open_new_worktree_sheet(ProjectId::from(REPOSITORY), window, cx);
+            workspace.open_new_worktree_sheet(Some(ProjectId::from(REPOSITORY)), window, cx);
         })
         .unwrap();
     let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);

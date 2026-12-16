@@ -1,12 +1,11 @@
 //! The helper's requests of the Files panel: its rows, filter and folders,
-//! its search, and the menu items that open it.
+//! and its search.
 
 use gpui::App;
 use multishell_daemon::control::{ControlRefusal, ControlReply, control_id};
 use multishell_daemon::{Client, TextSearchQuery, WindowAsk};
 
 use super::{json_reply, main_window, no_window};
-use crate::app::menu_action;
 use crate::files_panel::{
     FilesPanel, ListedPage, PanelPage, SearchFailure, files_listing, search_listing,
 };
@@ -123,15 +122,4 @@ pub(super) fn search_files(query: TextSearchQuery, ask: WindowAsk, client: Clien
         client.answer_window_request(ask, reply);
     })
     .detach();
-}
-
-/// As a click on the item would, so a script opens the panel as a person does.
-pub(super) fn perform_menu_item(path: &[String], cx: &mut App) -> ControlReply {
-    let Some(action) = menu_action(path) else {
-        return ControlReply::refused(ControlRefusal::NoMenuItem {
-            path: path.join(" > "),
-        });
-    };
-    cx.dispatch_action(action.as_ref());
-    ControlReply::done()
 }

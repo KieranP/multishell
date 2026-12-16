@@ -110,6 +110,10 @@ pub enum ControlRefusal {
     NoHiddenWorktrees {
         id: String,
     },
+    /// The menu item at this path, its titles joined with ` > `, is greyed.
+    MenuItemDisabled {
+        path: String,
+    },
     /// The menu holds no item at this path, its titles joined with ` > `.
     NoMenuItem {
         path: String,
