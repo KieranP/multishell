@@ -1,6 +1,7 @@
 //! A terminal pane: a session on a host's daemon, drawn from the pane's own
 //! libghostty screen with the user's Ghostty configuration.
 
+mod active_keybinds;
 mod config;
 mod cursor_blink;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod terminal_font;
 mod terminal_pane;
 pub(crate) mod unsafe_paste_sheet;
 mod wheel_scroll;
+mod written_text;
 
 use std::path::PathBuf;
 
@@ -30,6 +32,7 @@ use gpui::{App, Global};
 use multishell_core::model::project::HostName;
 
 use crate::app::log_error;
+pub(crate) use config::KeybindAction;
 use config::TerminalSettings;
 
 pub(crate) use file_path_text::{FileMentions, file_path_text};

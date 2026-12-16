@@ -250,8 +250,8 @@ fn a_key_from_the_helper_goes_up_again_with_its_modifiers_around_it() {
         .pane
         .pane
         .window
-        .update(&mut program.pane.pane.cx, |pane, _, cx| {
-            pane.press_from_helper(&[key], cx)
+        .update(&mut program.pane.pane.cx, |pane, window, cx| {
+            pane.press_from_helper(&[key], window, cx)
         })
         .unwrap();
 

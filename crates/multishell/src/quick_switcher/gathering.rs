@@ -129,7 +129,10 @@ impl<'a> AppRows<'a> {
                     agent_display_name(agent),
                     title,
                 ),
-                None => (SwitcherRowKind::Shell, title, String::new()),
+                None => {
+                    let is_action = session.action_name.is_some();
+                    (SwitcherRowKind::Shell { is_action }, title, String::new())
+                }
             };
             let mut row = SwitcherRow::new(
                 SwitcherTarget::Pane(pane),

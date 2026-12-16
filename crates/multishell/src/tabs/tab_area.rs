@@ -112,6 +112,7 @@ pub(crate) struct PaneRow {
     pub(crate) state: Option<SessionState>,
     pub(crate) is_focused: bool,
     pub(crate) agent: Option<String>,
+    pub(crate) is_action: bool,
     /// When the state began, for the row's time in it.
     pub(crate) since: Option<Instant>,
     pub(crate) workers: Vec<WorkerSummary>,
@@ -272,6 +273,7 @@ impl TabArea {
         for tab in terminal_tabs_in_strip_order(workspace, &self.worktree) {
             for (pane, number) in numbered_panes(tab) {
                 let summary = self.panes.read(cx).summary(pane, cx);
+                let session = workspace.session(pane);
                 rows.push(PaneRow {
                     pane: pane.uuid(),
                     number,
@@ -279,8 +281,8 @@ impl TabArea {
                     title: self.pane_title(tab, pane, cx),
                     state: summary.and_then(|summary| summary.state),
                     is_focused: active == Some(pane),
-                    agent: agents::agent_at_prompt(summary, workspace.session(pane))
-                        .map(str::to_owned),
+                    agent: agents::agent_at_prompt(summary, session).map(str::to_owned),
+                    is_action: session.is_some_and(|session| session.action_name.is_some()),
                     since: summary
                         .and_then(|summary| agents::began_for(pane, summary.detail.age, cx)),
                     workers: summary

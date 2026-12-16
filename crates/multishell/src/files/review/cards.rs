@@ -10,6 +10,7 @@ use multishell_core::model::review_comment::ReviewComment;
 use super::composer::{HostsReviewCards, ReviewComposer};
 use super::placement::CardKey;
 use crate::appearance::Appearance;
+use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::components::text_field::TextFieldColors;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -37,10 +38,6 @@ pub(super) const DRAFT_LINES: usize = 4;
 const DRAFT_LINE_HEIGHT: f32 = 16.0;
 const DRAFT_PADDING: f32 = 6.0;
 const DRAFT_CORNER_RADIUS: f32 = 5.0;
-const BUTTON_HEIGHT: f32 = 24.0;
-const BUTTON_SIDE_PADDING: f32 = 10.0;
-const BUTTON_CORNER_RADIUS: f32 = 5.0;
-const DISABLED_OPACITY: f32 = 0.4;
 
 #[derive(Clone, Copy)]
 struct CardColors {
@@ -296,21 +293,9 @@ fn composer_content<V: HostsReviewCards>(
     let commit = cx.listener(|view: &mut V, _: &ClickEvent, window: &mut Window, cx| {
         view.commit_composer(window, cx);
     });
-    let button = |id: &'static str, label: String, fill: Hsla, text: Hsla| {
-        div()
-            .id(id)
-            .debug_selector(move || id.to_owned())
-            .flex_none()
-            .flex()
-            .items_center()
-            .h(px(BUTTON_HEIGHT))
-            .px(px(BUTTON_SIDE_PADDING))
-            .rounded(px(BUTTON_CORNER_RADIUS))
-            .bg(fill)
-            .text_size(px(metrics.secondary()))
-            .text_color(text)
-            .role(gpui::Role::Button)
-            .child(label)
+    let button = |id, label: String, fill, text, is_disabled| {
+        let colors = FilledButtonColors { fill, text };
+        filled_button(id, label, colors, metrics.secondary(), is_disabled)
     };
     div()
         .id("review-composer")
@@ -344,6 +329,7 @@ fn composer_content<V: HostsReviewCards>(
                         t!("action-cancel"),
                         colors.fill,
                         colors.text,
+                        false,
                     )
                     .on_click(cancel),
                 )
@@ -353,11 +339,9 @@ fn composer_content<V: HostsReviewCards>(
                         composer.commit_title(),
                         colors.waiting,
                         colors.background,
+                        !can_commit,
                     )
-                    .map(|button| match can_commit {
-                        true => button.on_click(commit),
-                        false => button.opacity(DISABLED_OPACITY),
-                    }),
+                    .when(can_commit, |button| button.on_click(commit)),
                 ),
         )
 }

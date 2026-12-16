@@ -13,7 +13,9 @@ use tokio::sync::oneshot;
 use crate::alert_words::AlertWords;
 use crate::platform::beep;
 use crate::presentations::PresentationKind;
+use crate::project_actions::action_in_force_in;
 use crate::prompts::{self, Prompt, PromptId, raise};
+use crate::shared_settings::SharedSettings;
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
@@ -28,6 +30,8 @@ pub(crate) enum Confirmation {
     RemoveWorktree(WorktreeId),
     UpdateWorktree(WorktreeId),
     AbortUpdate(WorktreeId),
+    /// Under the name asked about, as a rename asks again.
+    RestartAction(SessionId, String),
 }
 
 impl Confirmation {
@@ -41,6 +45,7 @@ impl Confirmation {
             Confirmation::RemoveWorktree(_) => PresentationKind::WorktreeRemoval,
             Confirmation::UpdateWorktree(_) => PresentationKind::BaseUpdate,
             Confirmation::AbortUpdate(_) => PresentationKind::UpdateAbort,
+            Confirmation::RestartAction(..) => PresentationKind::ActionRestart,
         }
     }
 
@@ -56,6 +61,9 @@ impl Confirmation {
             Confirmation::RemoveWorktree(id)
             | Confirmation::UpdateWorktree(id)
             | Confirmation::AbortUpdate(id) => workspace.worktree(id).is_none(),
+            Confirmation::RestartAction(session, name) => {
+                action_in_force_in(*session, cx) != Some(name)
+            }
         }
     }
 }
@@ -73,7 +81,7 @@ enum Standing {
 
 struct Questions {
     standing: Weak<Standing>,
-    _subject_watch: Subscription,
+    _subject_watches: [Subscription; 2],
 }
 
 impl Global for Questions {}
@@ -101,10 +109,13 @@ fn hold(question: Standing, cx: &mut App) -> QuestionHold {
     if cx.has_global::<Questions>() {
         cx.global_mut::<Questions>().standing = standing;
     } else {
-        let _subject_watch = cx.observe_global::<WorkspaceState>(withdraw_if_moot);
+        let _subject_watches = [
+            cx.observe_global::<WorkspaceState>(withdraw_if_moot),
+            cx.observe_global::<SharedSettings>(withdraw_if_moot),
+        ];
         cx.set_global(Questions {
             standing,
-            _subject_watch,
+            _subject_watches,
         });
     }
     QuestionHold(held)

@@ -6,7 +6,7 @@ use gpui::{Context, Hsla};
 use multishell_core::model::settings::WorktreeSortOrder;
 
 use super::Sidebar;
-use crate::components::context_menu::{ContextMenuItem, check_mark};
+use crate::components::context_menu::ContextMenuItem;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -57,7 +57,6 @@ impl Sidebar {
         let (chosen, shows_active_first) = saved_workspace(cx)
             .map(|it| (it.worktree_sort_order, it.shows_active_worktrees_first))
             .unwrap_or_default();
-        let check = |is_checked| check_mark(is_checked, mark_size, mark_color);
         sort_menu_entries(chosen, shows_active_first)
             .into_iter()
             .map(|entry| match entry {
@@ -70,7 +69,7 @@ impl Sidebar {
                         cx.notify();
                     }),
                 )
-                .with_mark(check(is_chosen)),
+                .with_check(is_chosen, mark_size, mark_color),
                 SortMenuEntry::ActiveFirst { is_on } => ContextMenuItem::new(
                     t!("worktrees-active-first"),
                     cx.listener(move |sidebar, _, _, cx| {
@@ -79,7 +78,7 @@ impl Sidebar {
                         cx.notify();
                     }),
                 )
-                .with_mark(check(is_on)),
+                .with_check(is_on, mark_size, mark_color),
             })
             .collect()
     }

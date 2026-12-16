@@ -5,7 +5,6 @@ use super::*;
 use crate::model::project::Project;
 use crate::model::tabs::{PaneNode, TabId};
 use crate::model::workspace::test_support::check_invariants;
-use crate::model::worktree::Worktree;
 use crate::shared::cycle_direction::CycleDirection;
 use crate::store::StateFile;
 
@@ -913,4 +912,44 @@ fn an_action_run_again_takes_the_pane_it_had_with_a_session_of_its_own() {
     assert_eq!(tab(&store, ran_in.id).focused_session_id, second);
     assert_eq!(active_tab(&store, &worktree), Some(ran_in.id));
     check_invariants(store.workspace(), "an action run again");
+}
+
+#[test]
+fn an_actions_tabs_follow_its_new_name_bar_one_whose_worktree_has_a_tab_of_it() {
+    let (mut store, main, feature) = two_worktree_store();
+    let followed = store.open_action_tab(&main, "Serve").unwrap();
+    let outdone = store.open_action_tab(&feature, "Serve").unwrap();
+    let holding = store.open_action_tab(&feature, "Start").unwrap();
+    let other = store.open_action_tab(&main, "Test").unwrap();
+
+    let renamed = ActionTabChange::Renamed {
+        from: "Serve".to_owned(),
+        to: "Start".to_owned(),
+    };
+    store.change_action_tabs(std::slice::from_ref(&renamed), Path::new("/other"));
+    assert_eq!(action_of(&store, &followed), Some("Serve"));
+    store.change_action_tabs(&[renamed], &main);
+
+    assert_eq!(action_of(&store, &followed), Some("Start"));
+    let title = |tab: &TerminalTab| {
+        store
+            .workspace()
+            .session(tab.focused_session_id)
+            .map(|it| it.title.as_str())
+    };
+    assert_eq!(title(&followed), Some("Start"));
+    assert_eq!(action_of(&store, &outdone), None);
+    assert_eq!(action_of(&store, &holding), Some("Start"));
+    assert_eq!(action_of(&store, &other), Some("Test"));
+
+    store.change_action_tabs(&[ActionTabChange::LetGo("Start".to_owned())], &main);
+
+    assert_eq!(action_of(&store, &followed), None);
+    assert_eq!(action_of(&store, &holding), None);
+    assert_eq!(action_of(&store, &other), Some("Test"));
+}
+
+fn action_of<'a>(store: &'a WorkspaceStore, tab: &TerminalTab) -> Option<&'a str> {
+    let session = store.workspace().session(tab.focused_session_id)?;
+    session.action_name.as_deref()
 }

@@ -1468,3 +1468,67 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Written and not yet run, as nothing is pushed
 
 </details>
+
+<details>
+<summary>4a79da71 An action's play mark (21a)</summary>
+
+- Tabs, sidebar pane rows, board cards and switcher rows show the play symbol for an action's pane, and an agent's own mark once one is at its prompt
+
+</details>
+
+<details>
+<summary>81d74977 Spoken labels for the sidebar, tabs and header (17h, part 1)</summary>
+
+- A screen reader reads the header, menus, text fields, placeholders, file tabs, each tab group's position and where a dragged tab would land
+- A worktree row offers Rename, Show Modified Files and Clear Auto Rename Failure, and a terminal tab Rename, as buttons inside it
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>4531a112 Sending a review from the Review page (13d, part 2)</summary>
+
+- The page's foot picks an agent, each listed with its tab and state, starting on the one last focused, and sends it every comment waiting
+- The foot says what was sent and to whom, that there is no agent here, that the pane closed or that it took no paste
+- An agent's state change redraws the foot and none of the page's rows
+- Not yet tried on a real remote host
+
+</details>
+
+<details>
+<summary>636e4a32 Restarting an action (21b)</summary>
+
+- Picking an action whose tab is still in use asks before it stops what runs there
+- The question goes once its tab or action does, and asks again under a renamed action's new name
+- An action's open tabs follow its new name, and a removed action's are let go
+- `info` and `ui dismiss` know the question as `action-restart`
+
+</details>
+
+<details>
+<summary>1c988b7a Ghostty's key sequences, chains and key tables (3j)</summary>
+
+- A pane honours every Ghostty keybind that acts inside it: sequences, chains, key tables, catch_all and the performable, unconsumed and all prefixes
+- New actions adjust and scroll to the selection, copy a link or title, set the font size, search, and write the screen to a file
+- The app's own keys win, except for those a sequence begun or an active table names
+- Actions for tabs, splits and the window are read and do nothing yet
+
+</details>
+
+<details>
+<summary>46c572d6 The helper's actions commands (21c)</summary>
+
+- `multishell actions list WORKTREE_ID` prints a worktree's actions with their state and keys, then those waiting on trust
+- `multishell actions run WORKTREE_ID NAME` runs one in the background; `--restart` ends what its tab still runs, and `--force` an agent working there
+- The daemon protocol is 37
+
+</details>
+
+<details>
+<summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
+
+- make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given
+- The install adds a menu entry, the icon and a link to the helper in bin
+- Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
+
+</details>

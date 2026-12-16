@@ -19,11 +19,12 @@ use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use crate::agent_launch::agent_display_name;
-use crate::agents::{agent_at_prompt, pane_mark};
+use crate::agents::{PaneMark, agent_at_prompt, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::screen_reader::undrawn_button;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_color_key;
@@ -35,7 +36,7 @@ use crate::metrics::{
 };
 use crate::review_comments::count_badge::{review_count_badge, spoken_with_pending};
 use crate::review_comments::{pending_count, pending_count_on};
-use crate::spoken::{SpokenTab, state_name, terminal_tab};
+use crate::spoken::{SpokenTab, all_changes_tab, file_tab, state_name, terminal_tab};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -119,9 +120,11 @@ impl TabArea {
         agent_at_prompt(self.panes.read(cx).summary(pane, cx), session).map(str::to_owned)
     }
 
+    /// `spoken_position` says which group's strip it is, where there are several.
     pub(super) fn strip(
         &mut self,
         group: &GroupView,
+        spoken_position: Option<String>,
         width: f32,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
@@ -165,6 +168,8 @@ impl TabArea {
                 Arc::new(ElementId::Uuid(group_id.uuid())),
                 "tabs".into(),
             ))
+            .role(Role::TabList)
+            .when_some(spoken_position, |row, position| row.aria_label(position))
             .flex()
             .flex_row()
             .h_full()
@@ -410,6 +415,15 @@ impl TabArea {
         let insertion_color =
             theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
         let strip = strip.to_vec();
+        let rename_button = terminal.clone().map(|terminal| {
+            undrawn_button(
+                "rename",
+                t!("action-rename-spoken"),
+                cx.listener(move |area, _: &(), window, cx| {
+                    area.begin_renaming(&terminal, is_shown, window, cx);
+                }),
+            )
+        });
         let ring = color(InterfaceColorKey::Background);
         let wash = is_washed(is_shown, is_hovered)
             .then(|| theme.interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar));
@@ -426,8 +440,9 @@ impl TabArea {
                     agent_name: agent_name.as_deref(),
                 });
                 let ground = GlyphGround { ring, wash };
+                let mark = PaneMark::of(agent.as_deref(), is_action_tab(&terminal, cx));
                 let glyph = state_glyph(
-                    terminal, state, agent, ground, theme, metrics, text_color, cx,
+                    terminal, state, mark, ground, theme, metrics, text_color, cx,
                 );
                 (glyph, spoken)
             }
@@ -455,7 +470,13 @@ impl TabArea {
                     wash,
                 )
                 .into_any_element();
-                (glyph, spoken_with_pending(&tab_title, pending_comments))
+                let spoken = match tab {
+                    StripTab::File { .. } => file_tab(&tab_title, is_shown, change),
+                    StripTab::AllChanges { .. } | StripTab::Terminal(_) => {
+                        all_changes_tab(&tab_title, is_shown)
+                    }
+                };
+                (glyph, spoken_with_pending(&spoken, pending_comments))
             }
         };
 
@@ -562,20 +583,21 @@ impl TabArea {
             // While renaming, a click or drag in the field places the caret or
             // selects; showing the tab would take the keyboard and commit.
             .when(renaming.is_none(), |tab| {
-                tab.on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
-                    if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
-                        area.begin_renaming(terminal, is_shown, window, cx);
-                    } else {
-                        area.show_tab(id, cx);
-                    }
-                }))
-                .on_drag(DraggedTab(id), {
-                    let area = cx.entity();
-                    move |_, _, _, cx| {
-                        area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
-                        cx.new(|_| EmptyDragPreview)
-                    }
-                })
+                tab.children(rename_button)
+                    .on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
+                        if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
+                            area.begin_renaming(terminal, is_shown, window, cx);
+                        } else {
+                            area.show_tab(id, cx);
+                        }
+                    }))
+                    .on_drag(DraggedTab(id), {
+                        let area = cx.entity();
+                        move |_, _, _, cx| {
+                            area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
+                            cx.new(|_| EmptyDragPreview)
+                        }
+                    })
             })
     }
 
@@ -863,19 +885,26 @@ struct GlyphGround {
     wash: Option<Hsla>,
 }
 
-/// A split tab's own symbol, its panes being more than one, gives way to the
-/// mark of an agent in the focused pane.
-fn shows_split_symbol(agent: Option<&str>, tab: &TerminalTab) -> bool {
-    agent.is_none() && !tab.root.is_leaf()
+/// Whether its focused pane is an action's, as its agent is that pane's.
+fn is_action_tab(tab: &TerminalTab, cx: &App) -> bool {
+    saved_workspace(cx)
+        .and_then(|workspace| workspace.session(tab.focused_session_id))
+        .is_some_and(|session| session.action_name.is_some())
 }
 
-/// The focused pane's agent mark, else the split or terminal glyph, its state badged on
-/// the corner; while there is a state it is a button that clears it.
+/// A split tab's own symbol, its panes being more than one, gives way to the
+/// mark of an agent in the focused pane.
+fn shows_split_symbol(mark: PaneMark<'_>, tab: &TerminalTab) -> bool {
+    !matches!(mark, PaneMark::Agent(_)) && !tab.root.is_leaf()
+}
+
+/// The focused pane's mark or the split symbol, its state badged on the corner;
+/// while there is a state it is a button that clears it.
 #[allow(clippy::too_many_arguments)]
 fn state_glyph(
     tab: TerminalTab,
     state: Option<SessionState>,
-    agent: Option<String>,
+    mark: PaneMark<'_>,
     ground: GlyphGround,
     theme: &Theme,
     metrics: Metrics,
@@ -888,10 +917,10 @@ fn state_glyph(
         let color = theme.interface_color(dot_color_key(state), InterfaceSection::States);
         state_dot(dot_kind(state), color, layout.diameter)
     });
-    let mark = if shows_split_symbol(agent.as_deref(), &tab) {
+    let mark = if shows_split_symbol(mark, &tab) {
         glyph(Icon::SplitRight, size, SPLIT_ASPECT_RATIO, text_color).into_any_element()
     } else {
-        pane_mark(agent.as_deref(), size, text_color, theme)
+        pane_mark(mark, size, text_color, theme)
     };
     let badged = with_corner_badge(mark, badge, layout, ground.ring, ground.wash);
     if state.is_none() {
@@ -1022,8 +1051,10 @@ mod tests {
         store.split_focused_pane(whole.id, SplitAxis::Horizontal);
         let split = store.workspace().tab(whole.id).unwrap();
 
-        assert!(!shows_split_symbol(None, &whole));
-        assert!(shows_split_symbol(None, split));
-        assert!(!shows_split_symbol(Some("claude"), split));
+        assert!(!shows_split_symbol(PaneMark::Shell, &whole));
+        assert!(!shows_split_symbol(PaneMark::Action, &whole));
+        assert!(shows_split_symbol(PaneMark::Shell, split));
+        assert!(shows_split_symbol(PaneMark::Action, split));
+        assert!(!shows_split_symbol(PaneMark::Agent("claude"), split));
     }
 }

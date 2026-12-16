@@ -4,6 +4,7 @@
 use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
 
 use super::block_button::BlockButtonColors;
+use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -47,6 +48,8 @@ pub(crate) fn placeholder(
         )
         .child(
             div()
+                .id("placeholder-title")
+                .reads_as(title.clone())
                 .mt(px(SYMBOL_GAP))
                 .max_w_full()
                 .text_center()
@@ -57,6 +60,8 @@ pub(crate) fn placeholder(
         )
         .child(
             div()
+                .id("placeholder-caption")
+                .reads_as(caption.clone())
                 .mt(px(CAPTION_GAP))
                 .max_w(px(CAPTION_MAX_WIDTH))
                 .text_center()
