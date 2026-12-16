@@ -1,6 +1,7 @@
 //! What each project's pull request host and CI service last said, as the
 //! daemon of its host reads them. See Docs/design/services/reads.md.
 
+mod ci_page;
 mod glyphs;
 mod marks;
 mod merge_path;
@@ -27,21 +28,28 @@ use multishell_daemon::{
 use serde_json::{Value, json};
 
 use crate::words::t;
+use crate::workspace_state::saved_workspace;
 
+pub(crate) use ci_page::{CiPage, ci_page, offers_ci_page, run_details_problem, run_list_problem};
 pub(crate) use glyphs::{ci_run_glyph, merge_step_glyph, pull_request_glyph};
 pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
 pub(crate) use merge_path::{
     MergePath, MergePathEnd, MergeStep, MergeStepKind, check_name, merge_path, spoken_check,
 };
 pub(crate) use new_pull_request::create_pull_request;
-pub(crate) use page_readings::{forget_pages_but, hear_page};
+pub(crate) use page_readings::{forget_pages_but, hear_ci_page, hear_page, workflows_of};
+#[cfg(test)]
+pub(crate) use pages::asked_pages_for_test;
 pub(crate) use pages::{
-    PullRequestOffer, is_web_address, open_ci_run, open_page, open_pull_request, pull_request_offer,
+    PullRequestOffer, is_web_address, open_ci_job, open_ci_run, open_page, open_pull_request,
+    pull_request_offer,
 };
 pub(crate) use pull_request_page::{
     PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
 };
-pub(crate) use wording::{ServiceWords, state_text};
+pub(crate) use wording::{
+    ServiceWords, ci_status_text, run_start_text, spoken_ci_status, state_text,
+};
 
 #[derive(Default)]
 pub(crate) struct Services(HashMap<ProjectId, HeardServices>);
@@ -116,6 +124,12 @@ pub(crate) fn repository_fit_caption(
     }
 }
 
+fn is_turned_on(integration: ServiceIntegration, project: &Path, cx: &App) -> bool {
+    saved_workspace(cx)
+        .and_then(|workspace| workspace.project(project))
+        .is_some_and(|project| project.settings.enables(integration))
+}
+
 pub(crate) fn service_name(integration: ServiceIntegration) -> &'static str {
     match integration {
         ServiceIntegration::CircleCi => "CircleCI",
@@ -181,6 +195,7 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
     };
     let services = ProjectServices {
         is_pull_request_host_installed: true,
+        can_read_ci_runs: true,
         pull_requests: Some(reading(ServiceIntegration::GitHub)),
         ci_runs: Some(reading(ServiceIntegration::CircleCi)),
         branches: worktree
@@ -196,7 +211,9 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
 
 #[cfg(test)]
 pub(crate) mod samples {
-    use multishell_daemon::{PullRequestCheck, RemoteRepository, ReviewThread};
+    use multishell_daemon::{
+        CiJob, CiRunDetails, CiWorkflow, PullRequestCheck, RemoteRepository, ReviewThread,
+    };
 
     use super::*;
 
@@ -242,6 +259,27 @@ pub(crate) mod samples {
             },
             base_branch: "main".to_owned(),
             updated_at: 0,
+        }
+    }
+
+    pub(crate) fn ci_job(name: &str, status: CiRunStatus) -> CiJob {
+        CiJob {
+            id: Some(format!("{name}-id")),
+            name: name.to_owned(),
+            status,
+        }
+    }
+
+    /// Of `ci_run`'s run, with one workflow named `ci`.
+    pub(crate) fn ci_run_details(jobs: Vec<CiJob>) -> CiRunDetails {
+        CiRunDetails {
+            run: "r1".to_owned(),
+            workflows: Some(vec![CiWorkflow {
+                name: "ci".to_owned(),
+                status: CiRunStatus::Failed,
+                jobs,
+            }]),
+            failure: None,
         }
     }
 

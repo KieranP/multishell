@@ -98,6 +98,12 @@ impl InstalledTools {
             .filter(|(_, real)| !self.can_read_runs.contains_key(real))
     }
 
+    /// No until its version has said so.
+    pub(super) fn can_read_ci_runs(&self) -> bool {
+        let real = self.circleci.as_ref().map(|(_, real)| real);
+        real.is_some_and(|it| self.can_read_runs.get(it) == Some(&true))
+    }
+
     /// Whether the `circleci` in use turned out to read.
     pub(super) fn record_check(&mut self, checked: RealExecutable, can_read: bool) -> bool {
         let is_in_use = self
@@ -118,10 +124,7 @@ impl InstalledTools {
             circleci: self
                 .circleci
                 .clone()
-                .filter(|(_, real)| {
-                    is_on(ServiceIntegration::CircleCi)
-                        && self.can_read_runs.get(real) == Some(&true)
-                })
+                .filter(|_| is_on(ServiceIntegration::CircleCi) && self.can_read_ci_runs())
                 .map(|(tool, _)| tool),
         }
     }

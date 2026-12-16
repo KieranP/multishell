@@ -1,7 +1,8 @@
-//! One CI run of a branch, as its service lists them.
+//! One CI run of a branch, as its service lists them, and what its jobs did.
 
 use serde::{Deserialize, Serialize};
 
+use super::readings::ServiceReadFailure;
 use super::remote_repository::RemoteRepository;
 
 /// The fewest characters git takes as naming one commit.
@@ -33,6 +34,30 @@ pub struct CiRun {
     /// Seconds since the epoch.
     pub created_at: Option<u64>,
     pub repository: Option<RemoteRepository>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiWorkflow {
+    pub name: String,
+    pub status: CiRunStatus,
+    pub jobs: Vec<CiJob>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiJob {
+    /// What the service finds its page by, `None` where it gave none.
+    pub id: Option<String>,
+    pub name: String,
+    pub status: CiRunStatus,
+}
+
+/// A run's workflows as last read, and why the last read failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiRunDetails {
+    /// The run's id.
+    pub run: String,
+    pub workflows: Option<Vec<CiWorkflow>>,
+    pub failure: Option<ServiceReadFailure>,
 }
 
 impl CiRun {

@@ -1,11 +1,15 @@
 //! A moment as the user's clock writes it: its time, and its day where that is
 //! not today.
 
+mod age;
+
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
 use jiff::{Timestamp, Zoned, civil::Date, tz::TimeZone};
+
+pub(crate) use age::age_text;
 
 /// A local day, hour and minute, and whether the text names the day.
 type WrittenMinute = (Date, i8, i8, bool);

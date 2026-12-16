@@ -5,12 +5,12 @@ mod status_words;
 
 use std::path::Path;
 
-use multishell_core::shared::decoding::lossy_elements;
+use multishell_core::shared::decoding::{lossy, lossy_elements};
 use multishell_core::shared::utc_time::UtcTime;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::ci_run::{CiRun, CiRunStatus};
+use super::ci_run::{CiJob, CiRun, CiRunStatus, CiWorkflow};
 use super::readings::ServiceReadFailure;
 use super::remote_repository::RemoteRepository;
 use super::tool_runner::{InstalledTool, first_line};
@@ -93,6 +93,27 @@ pub(super) async fn newest_run_on(
     Ok(runs.into_iter().next())
 }
 
+pub(super) async fn workflows_of(
+    circleci: &InstalledTool,
+    project: &Path,
+    run: &str,
+) -> Result<Vec<CiWorkflow>, ServiceReadFailure> {
+    let arguments = ["run", "get", run, "--json", "--no-interactive"];
+    workflows_in(&circleci.read(&arguments, project).await?)
+}
+
+/// Each with a name; a run stopped before any workflow began lists none.
+fn workflows_in(json: &[u8]) -> Result<Vec<CiWorkflow>, ServiceReadFailure> {
+    let run: RunDetailRecord =
+        serde_json::from_slice(json).map_err(|_| ServiceReadFailure::UnreadableAnswer)?;
+    let workflow = |it: WorkflowRecord| CiWorkflow {
+        status: it.progress.status(),
+        name: it.name,
+        jobs: it.jobs.into_iter().map(JobRecord::into_job).collect(),
+    };
+    Ok(run.workflows.into_iter().map(workflow).collect())
+}
+
 /// `null` is Go's empty list. A record missing what the row needs costs itself
 /// alone; output that is not a JSON array fails the read.
 fn runs_in(json: &[u8]) -> Result<Vec<CiRun>, ServiceReadFailure> {
@@ -106,12 +127,65 @@ fn runs_in(json: &[u8]) -> Result<Vec<CiRun>, ServiceReadFailure> {
     )
 }
 
+/// How a run, a workflow and a job each say where they stand.
 #[derive(Deserialize)]
-struct RunRecord {
-    id: String,
+struct Progress {
     phase: Option<String>,
     outcome: Option<String>,
     current_outcome: Option<String>,
+}
+
+impl Progress {
+    /// Words this build does not know are kept as such, so no run before is
+    /// shown in this one's place.
+    fn status(&self) -> CiRunStatus {
+        status_words::status(
+            self.phase.as_deref(),
+            self.outcome.as_deref(),
+            self.current_outcome.as_deref(),
+        )
+        .unwrap_or(CiRunStatus::Unknown)
+    }
+}
+
+#[derive(Deserialize)]
+struct RunDetailRecord {
+    #[serde(default, deserialize_with = "lossy")]
+    workflows: Vec<WorkflowRecord>,
+}
+
+#[derive(Deserialize)]
+struct WorkflowRecord {
+    name: String,
+    #[serde(flatten)]
+    progress: Progress,
+    #[serde(default, deserialize_with = "lossy")]
+    jobs: Vec<JobRecord>,
+}
+
+#[derive(Deserialize)]
+struct JobRecord {
+    id: Option<String>,
+    name: String,
+    #[serde(flatten)]
+    progress: Progress,
+}
+
+impl JobRecord {
+    fn into_job(self) -> CiJob {
+        CiJob {
+            status: self.progress.status(),
+            id: self.id,
+            name: self.name,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RunRecord {
+    id: String,
+    #[serde(flatten)]
+    progress: Progress,
     /// `null` for a run of a tag, which no worktree's branch is.
     branch: Option<String>,
     revision: String,
@@ -127,16 +201,9 @@ struct Commit {
 
 impl RunRecord {
     fn into_run(self) -> Option<CiRun> {
-        let phase = self.phase.as_deref();
-        // A status this build does not know is kept, so the run before it is not shown.
-        let status = status_words::status(
-            phase,
-            self.outcome.as_deref(),
-            self.current_outcome.as_deref(),
-        )
-        .unwrap_or(CiRunStatus::Unknown);
+        let status = self.progress.status();
         Some(CiRun {
-            is_finished: status_words::is_finished(phase, status),
+            is_finished: status_words::is_finished(self.progress.phase.as_deref(), status),
             id: self.id,
             branch: self.branch?,
             commit: self.revision,
@@ -223,6 +290,45 @@ mod tests {
         let run = runs_in(json.as_bytes()).unwrap().remove(0);
         assert_eq!(run.status, CiRunStatus::Failed);
         assert!(run.is_under_way());
+    }
+
+    #[test]
+    fn a_runs_workflows_list_every_named_job_with_its_id_and_status() {
+        let json = r#"{"id":"run-2","phase":"ended","outcome":"failed","branch":"main","revision":"bbb2222",
+          "workflows":[{"id":"w1","name":"prep_and_test","phase":"ended","outcome":"failed","duration":"26m37s","jobs":[
+            {"id":"j1","name":"prep","phase":"ended","outcome":"succeeded","type":"build"},
+            {"id":null,"name":"approve","phase":"mystery"},
+            {"id":"j3","phase":"ended","outcome":"succeeded"}]},
+            {"name":"nightly","phase":"started","jobs":null}]}"#;
+        let job = |id: Option<&str>, name: &str, status| CiJob {
+            id: id.map(str::to_owned),
+            name: name.to_owned(),
+            status,
+        };
+
+        assert_eq!(
+            workflows_in(json.as_bytes()).unwrap(),
+            [
+                CiWorkflow {
+                    name: "prep_and_test".to_owned(),
+                    status: CiRunStatus::Failed,
+                    jobs: vec![
+                        job(Some("j1"), "prep", CiRunStatus::Passed),
+                        job(None, "approve", CiRunStatus::Unknown),
+                    ],
+                },
+                CiWorkflow {
+                    name: "nightly".to_owned(),
+                    status: CiRunStatus::Running,
+                    jobs: Vec::new(),
+                },
+            ]
+        );
+        assert_eq!(workflows_in(br#"{"id":"run-2"}"#), Ok(Vec::new()));
+        assert_eq!(
+            workflows_in(b"Error: not logged in"),
+            Err(ServiceReadFailure::UnreadableAnswer)
+        );
     }
 
     #[test]

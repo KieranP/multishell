@@ -107,6 +107,11 @@ impl Metrics {
         self.badge() + 1.0
     }
 
+    /// How far a CI job sits inside its workflow's name.
+    pub(crate) fn service_page_job_indent(self) -> f32 {
+        self.badge() + 8.0
+    }
+
     /// A services page's chevrons, and a check's Required tag.
     pub(crate) fn service_page_mark_size(self) -> f32 {
         self.small() - 1.0

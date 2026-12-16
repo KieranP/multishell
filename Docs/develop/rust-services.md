@@ -32,10 +32,15 @@ What a user sees is in Docs/design/services/.
   by the host of the worktree in view. The daemon looks for the tools as a project
   comes to it, as an integration is turned on and on the return to the front,
   whatever the integrations say, as the tab shows with all of them off.
-- **`GitWatchOrder::panel`** names the worktree the files panel is on and whether
-  its pull request page shows. While it does, the daemon reads that pull
-  request's checks and review threads and sends `PullRequestPage`, which carries
-  each part as it lands. Only the panel's own worktree keeps its threads.
+- **`ProjectServices::can_read_ci_runs`** does the same for the CI page, once
+  the `circleci` found has said a version able to list runs.
+- **`GitWatchOrder::panel`** names the worktree the files panel is on and which
+  services' page shows. On the pull request page the daemon reads its checks and
+  review threads and sends `PullRequestPage`, which carries each part as it
+  lands. On the CI page it reads the newest run's workflows and sends `CiPage`.
+  Only the panel's own worktree keeps its threads and its run's workflows.
+- **A `CiPage` names the run it is of**, as the row's list can tell the app of a
+  newer run first. The app then draws no workflows rather than the old run's.
 - **`merge_blockers`** is here, not in the app, as the pace depends on it: a
   blocked merge with nothing else to account for it, just after a push, is asked
   about each minute as a running check is.
@@ -57,7 +62,7 @@ while a Mac sleeps. A clock set back reads as the pace having passed.
 ## Later steps
 
 Each adds a request to the same module, answered off the read loop: a pull
-request's merge options, the merge, a branch's earlier runs and a run's details.
+request's merge options, the merge, a branch's earlier runs and a run's report.
 
 ## Tests
 

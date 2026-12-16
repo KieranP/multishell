@@ -1,7 +1,7 @@
-//! What a row's tooltip and a screen reader say of its pull request and CI run,
-//! and why either may be old.
+//! What a row's tooltip, the panel's pages and a screen reader say of a pull
+//! request and a CI run, and why either may be old.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::short_commit;
@@ -11,7 +11,7 @@ use multishell_daemon::{
 };
 
 use super::service_name;
-use crate::local_time::clock_text;
+use crate::local_time::{age_text, clock_text};
 use crate::words::t;
 
 /// The words of a row that draws a glyph for either.
@@ -128,15 +128,7 @@ pub(super) fn outgrown_text(pull_request: &PullRequest) -> String {
 
 /// `CircleCI passed`, and the commit it ran where that is not `local_tip`.
 fn ci_run_text(run: &CiRun, local_tip: Option<&str>) -> String {
-    let service = service_name(ServiceIntegration::CircleCi);
-    let status = match run.status {
-        CiRunStatus::Passed => t!("ci-passed", service = service),
-        CiRunStatus::Failed => t!("ci-failed", service = service),
-        CiRunStatus::Running => t!("ci-running", service = service),
-        CiRunStatus::OnHold => t!("ci-on-hold", service = service),
-        CiRunStatus::Cancelled => t!("ci-cancelled", service = service),
-        CiRunStatus::Unknown => t!("ci-unknown", service = service),
-    };
+    let status = ci_status_text(run.status);
     match local_tip {
         Some(tip) if !run.ran(tip) => t!(
             "ci-other-commit",
@@ -145,6 +137,46 @@ fn ci_run_text(run: &CiRun, local_tip: Option<&str>) -> String {
         ),
         _ => status,
     }
+}
+
+pub(crate) fn ci_status_text(status: CiRunStatus) -> String {
+    let service = service_name(ServiceIntegration::CircleCi);
+    match status {
+        CiRunStatus::Passed => t!("ci-passed", service = service),
+        CiRunStatus::Failed => t!("ci-failed", service = service),
+        CiRunStatus::Running => t!("ci-running", service = service),
+        CiRunStatus::OnHold => t!("ci-on-hold", service = service),
+        CiRunStatus::Cancelled => t!("ci-cancelled", service = service),
+        CiRunStatus::Unknown => t!("ci-unknown", service = service),
+    }
+}
+
+/// What a glyph draws and the name beside it does not say.
+pub(crate) fn spoken_ci_status(status: CiRunStatus) -> String {
+    match status {
+        CiRunStatus::Passed => t!("spoken-ci-passed"),
+        CiRunStatus::Failed => t!("spoken-ci-failed"),
+        CiRunStatus::Running => t!("spoken-ci-running"),
+        CiRunStatus::OnHold => t!("spoken-ci-on-hold"),
+        CiRunStatus::Cancelled => t!("spoken-ci-cancelled"),
+        CiRunStatus::Unknown => t!("spoken-ci-unknown"),
+    }
+}
+
+/// `Started 4 minutes ago · the local tip`, saying nothing of a tip unknown.
+pub(crate) fn run_start_text(run: &CiRun, local_tip: Option<&str>, now: SystemTime) -> String {
+    let created_at = run
+        .created_at
+        .and_then(|it| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(it)));
+    let started = created_at
+        .and_then(|it| age_text(it, now))
+        .map(|age| t!("ci-started", age = age));
+    let tip = local_tip.map(|tip| match run.ran(tip) {
+        true => t!("ci-the-local-tip"),
+        false => t!("ci-not-the-local-tip"),
+    });
+    let parts: Vec<String> = [started, tip].into_iter().flatten().collect();
+    parts.join(" · ")
 }
 
 pub(super) fn read_problem_text(
@@ -188,8 +220,6 @@ pub(super) fn failure_text(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use multishell_daemon::ServiceReadSource;
 
     use super::super::samples::{ci_run, pull_request};
@@ -270,6 +300,27 @@ mod tests {
             ci_run_text(&ci_run("1f8e7d6c5b", CiRunStatus::OnHold), None),
             "CircleCI on hold, waiting on an approval"
         );
+    }
+
+    #[test]
+    fn a_run_says_when_it_started_and_whether_it_ran_the_local_tip_where_either_is_known() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_240);
+        let said = |created_at, local_tip| {
+            let run = CiRun {
+                created_at,
+                ..ci_run("9f2bcef611", CiRunStatus::Passed)
+            };
+            run_start_text(&run, local_tip, now)
+        };
+        let started = Some(1_700_000_000);
+
+        assert_eq!(
+            said(started, Some("9f2bcef611")),
+            "Started 4 minutes ago · the local tip"
+        );
+        assert_eq!(said(started, None), "Started 4 minutes ago");
+        assert_eq!(said(None, Some("other0000")), "not the local tip");
+        assert_eq!(said(None, None), "");
     }
 
     #[test]

@@ -82,7 +82,6 @@ pub(crate) fn open_pull_request(worktree: &WorktreeId, cx: &mut App) {
 
 /// The branch's newest run, whose address the host's own tool is asked for.
 pub(crate) fn open_ci_run(worktree: &WorktreeId, cx: &mut App) {
-    let integration = ServiceIntegration::CircleCi;
     let Some(entry) = saved_workspace(cx).and_then(|workspace| workspace.worktree(worktree)) else {
         return;
     };
@@ -92,10 +91,22 @@ pub(crate) fn open_ci_run(worktree: &WorktreeId, cx: &mut App) {
     let page = ServiceWebPage::CiRun {
         branch: upstream.branch.clone(),
     };
-    let client = Hosts::of_project(&entry.project_id, cx);
-    let worktree = worktree.clone();
+    open_ci_page(entry.clone(), page, cx);
+}
+
+/// `job` is its service's own id for it.
+pub(crate) fn open_ci_job(worktree: &WorktreeId, job: String, cx: &mut App) {
+    let entry = saved_workspace(cx).and_then(|workspace| workspace.worktree(worktree));
+    if let Some(entry) = entry.cloned() {
+        open_ci_page(entry, ServiceWebPage::CiJob { id: job }, cx);
+    }
+}
+
+fn open_ci_page(worktree: Worktree, page: ServiceWebPage, cx: &mut App) {
+    let client = Hosts::of_project(&worktree.project_id, cx);
     cx.spawn(async move |cx| {
-        find_and_open(client, &worktree, page, integration, cx).await;
+        let integration = ServiceIntegration::CircleCi;
+        find_and_open(client, worktree.id(), page, integration, cx).await;
     })
     .detach();
 }
@@ -149,7 +160,7 @@ struct AskedPages(Vec<(std::path::PathBuf, ServiceWebPage)>);
 impl Global for AskedPages {}
 
 #[cfg(test)]
-pub(super) fn asked_pages_for_test(cx: &App) -> Vec<(std::path::PathBuf, ServiceWebPage)> {
+pub(crate) fn asked_pages_for_test(cx: &App) -> Vec<(std::path::PathBuf, ServiceWebPage)> {
     cx.try_global::<AskedPages>()
         .map(|asked| asked.0.clone())
         .unwrap_or_default()

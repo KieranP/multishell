@@ -7,7 +7,7 @@ use std::time::Duration;
 use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 
-use super::ci_run::CiRun;
+use super::ci_run::{CiRun, CiRunDetails};
 use super::pull_request::PullRequest;
 use super::pull_request_checks::PullRequestChecks;
 use super::review_threads::ReviewThreads;
@@ -80,6 +80,9 @@ pub struct ProjectServices {
     /// Whether a pull request host's tool is on this host, turned on for the
     /// project or not.
     pub is_pull_request_host_installed: bool,
+    /// Whether a CI service's tool is on this host and new enough to read runs,
+    /// turned on for the project or not.
+    pub can_read_ci_runs: bool,
     /// `None` where no pull request host is turned on and installed, or none
     /// has been asked yet.
     pub pull_requests: Option<ServiceReading>,
@@ -98,4 +101,11 @@ pub struct PullRequestPageReading {
     pub checks: Option<PullRequestChecks>,
     /// Of the panel's own worktree alone, and an open pull request.
     pub threads: Option<ReviewThreads>,
+}
+
+/// What the panel's CI page read past the list, of its own worktree alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiPageReading {
+    /// `None` until asked, and where the branch has no run.
+    pub newest_run: Option<CiRunDetails>,
 }
