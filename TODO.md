@@ -177,9 +177,11 @@ capture.sh does.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
-  - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
+  - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
-  - [ ] Promised files, and a border on the pane under the drag.
+  - [x] A border on the pane under the drag. Promised files are left out: GPUI
+        0.3.0 registers its window only for file names, so a drag of promises
+        never reaches the app.
   - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:

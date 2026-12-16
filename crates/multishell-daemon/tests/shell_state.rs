@@ -98,7 +98,7 @@ impl ShellSession {
             while !wanted(&self.summary) {
                 match self.attachment.updates.recv().await {
                     Some(SessionUpdate::Changed(summary)) => self.summary = summary,
-                    Some(SessionUpdate::News(_)) => {}
+                    Some(SessionUpdate::News(_) | SessionUpdate::AgentDirectoryMoved(_)) => {}
                     Some(SessionUpdate::Exited(exit)) => {
                         panic!("the shell exited {exit:?}: {}", self.shown_text());
                     }

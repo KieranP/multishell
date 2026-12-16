@@ -6,6 +6,7 @@ use libghostty_vt::key::OptionAsAlt;
 use multishell_daemon::control::ControlKey;
 
 use super::TerminalPane;
+use super::keyboard::InputSource;
 use crate::app::log_error;
 use crate::terminal::input::{KeyInput, committed_key, named_key};
 
@@ -54,7 +55,7 @@ impl TerminalPane {
         }
         for key in keys {
             let input = named_key(key);
-            if !self.run_bound_key(&input, cx) {
+            if !self.run_bound_key(&input, InputSource::Helper, cx) {
                 self.type_as_us_keyboard(&input, cx);
             }
         }

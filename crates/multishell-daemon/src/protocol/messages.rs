@@ -545,6 +545,13 @@ pub enum Event {
     GitState(GitStateEvent),
     /// A change of a session's dot worth a banner, sent once as it lands.
     SessionNews { session: SessionId, news: StateNews },
+    /// Where the agent at the session's prompt now says it runs; `None` once
+    /// it has left. Apart from the summary, so a move redraws nothing.
+    AgentDirectoryMoved {
+        session: SessionId,
+        #[serde(with = "crate::protocol::wire_path::option")]
+        directory: Option<PathBuf>,
+    },
     /// The state a report naming only a directory left on the deepest
     /// watched worktree holding it; `None` once nothing stands there.
     WorktreeChanged {

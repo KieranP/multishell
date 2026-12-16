@@ -10,6 +10,7 @@ use gpui::{
 use libghostty_vt::mouse::{Action, Button};
 
 use super::TerminalPane;
+use super::keyboard::InputSource;
 use crate::platform::selection_clipboard;
 use crate::terminal::config::MiddleClickAction;
 use crate::terminal::input::ghostty_mods;
@@ -126,9 +127,7 @@ impl TerminalPane {
 
     fn paste_on_middle_click(&mut self, cx: &mut Context<Self>) {
         let text = match self.settings.middle_click_action {
-            MiddleClickAction::ClipboardPaste => {
-                cx.read_from_clipboard().and_then(|item| item.text())
-            }
+            MiddleClickAction::ClipboardPaste => self.clipboard_text(InputSource::User, cx),
             MiddleClickAction::PrimaryPaste => selection_clipboard::read(cx),
             MiddleClickAction::Ignore => None,
         };
