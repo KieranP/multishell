@@ -9,6 +9,7 @@ mod hooks;
 mod list_reads;
 mod new_worktree_draft;
 mod new_worktree_sheet;
+mod refresh;
 mod removal;
 mod removal_dialog;
 mod selection;
@@ -22,7 +23,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use gpui::{App, Task};
+use gpui::App;
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ProjectSettings;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -31,17 +32,13 @@ use multishell_core::shared::id::SessionId;
 use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
-use multishell_daemon::{ListedWorktree, MergeState, SessionState, WorktreeStatus};
+use multishell_daemon::{MergeState, SessionState, WorktreeStatus};
 use serde_json::{Value, json};
 
-use crate::app::log_error;
 use crate::git_state::status_summary;
-use crate::hosts::Hosts;
-use crate::review_comments::{delete_review_files, read_review_files_of_new_worktrees};
 use crate::terminal::ShellHome;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
-use list_reads::WorktreeListReads;
 
 pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
@@ -53,6 +50,9 @@ pub(crate) use folder_check::require_folder;
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
 pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
+pub(crate) use refresh::{
+    Refreshed, list_again_on_request, refresh_project, refresh_project_on_request, unreadable_title,
+};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, can_remove, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;
 pub(crate) use selection::SettledSelection;
@@ -62,7 +62,7 @@ pub(crate) use stage_view::{stage_view, stage_wording};
 pub(crate) use stages::show_running_creation_for_test;
 pub(crate) use stages::{
     WorktreeStage, WorktreeStages, is_being_written, pending_creations, show_creation,
-    shown_creation, stage_of,
+    shown_creation, stage_of, stop_in_project,
 };
 
 const WORKTREE_ID_VARIABLE: &str = "MULTISHELL_WORKTREE_ID";
@@ -100,46 +100,6 @@ pub(crate) fn refresh_host(host: &str, cx: &mut App) {
     }
 }
 
-/// Replaces the project's worktrees with git's list, bar one a later list beat,
-/// keeping those being removed; selects the main one where nothing is.
-pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
-    let Some(client) = Hosts::of_project(&project, cx) else {
-        return Task::ready(());
-    };
-    let serial = cx.default_global::<WorktreeListReads>().begin();
-    cx.spawn(async move |cx| {
-        let listed = match client.list_worktrees(project.clone()).await {
-            Ok(listed) => listed,
-            Err(error) => return log_error("listing a project's worktrees", &error),
-        };
-        cx.update(|cx| {
-            if !cx
-                .default_global::<WorktreeListReads>()
-                .lands(&project, serial)
-            {
-                return;
-            }
-            let removing = stages::being_removed(cx);
-            let discovered = listed
-                .into_iter()
-                .map(|listed| stored_worktree(listed, &project))
-                .collect();
-            let forgotten = change(cx, |store| {
-                store.replace_worktrees(discovered, &project, &removing)
-            })
-            .unwrap_or_default();
-            stages::forget(&forgotten, cx);
-            delete_review_files(&forgotten, cx);
-            read_review_files_of_new_worktrees(cx);
-            let has_selection = saved_workspace(cx)
-                .is_some_and(|workspace| workspace.selected_worktree().is_some());
-            if !has_selection {
-                select_main_worktree(&project, cx);
-            }
-        });
-    })
-}
-
 pub(crate) fn select_main_worktree(project: &ProjectId, cx: &mut App) {
     change(cx, |store| {
         let main = store
@@ -152,17 +112,6 @@ pub(crate) fn select_main_worktree(project: &ProjectId, cx: &mut App) {
         }
     });
     show_creation(None, cx);
-}
-
-fn stored_worktree(listed: ListedWorktree, project: &ProjectId) -> Worktree {
-    let mut worktree = Worktree::new(&listed.folder, project.clone(), listed.head);
-    worktree.branch = listed.branch;
-    worktree.is_primary = listed.is_primary;
-    worktree.is_locked = listed.is_locked;
-    worktree.is_initializing = listed.is_initializing;
-    worktree.is_bare = listed.is_bare;
-    worktree.created_at = listed.created_at;
-    worktree
 }
 
 /// What kind of checkout it is, as the dot's tooltip names it; `in_sentence`
@@ -456,10 +405,10 @@ mod tests {
             crate::workspace_state::set_store_for_test(store, cx);
             crate::git_state::hear_default_branch_for_test(
                 PathBuf::from("/code/widgets"),
-                multishell_daemon::DefaultBranchName {
+                Some(multishell_daemon::DefaultBranchName {
                     short_name: "origin/develop".to_owned(),
                     name_without_remote: "develop".to_owned(),
-                },
+                }),
                 cx,
             );
         });

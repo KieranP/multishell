@@ -15,6 +15,8 @@ path = "src/main.rs"
 base64.workspace = true
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
+# Which families are fixed-pitch, which GPUI does not say; usvg links this version already.
+fontdb = "0.24"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -23,6 +25,7 @@ multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }
 regex = "1.13"
+serde.workspace = true
 serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true
@@ -36,7 +39,7 @@ uuid.workspace = true
 # test-support compiles in Window::render_to_image, which the screenshot reads.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
-# Banners with a sound, which GPUI's play without.
+# Banners with a sound, which GPUI's play without, and their permission.
 mac-usernotifications = { version = "0.3", default-features = false }
 # The Dock icon's badge, Reduce Motion and number grouping, none of which GPUI reads.
 objc2 = "0.6"

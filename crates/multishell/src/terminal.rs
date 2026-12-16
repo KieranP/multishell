@@ -15,6 +15,7 @@ mod screen;
 mod terminal_colors;
 mod terminal_font;
 mod terminal_pane;
+pub(crate) mod unsafe_paste_sheet;
 mod wheel_scroll;
 
 use std::path::PathBuf;
@@ -30,7 +31,10 @@ pub(crate) use link_clicks::take_asked_links_for_test;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
-pub(crate) use terminal_pane::{AUTOSCROLL_INTERVAL, TerminalPane, TerminalPaneEvent};
+pub(crate) use terminal_pane::{
+    AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, TerminalPane, TerminalPaneEvent,
+    find_shortcuts,
+};
 
 /// The user's Ghostty configuration as last read, and where it was read
 /// from. Panes follow it as it changes.

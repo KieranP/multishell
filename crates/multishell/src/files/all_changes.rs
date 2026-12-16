@@ -1029,12 +1029,12 @@ fn content_of(read: FileRead, path: &str) -> Content {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::find::FindBarReport;
     use multishell_daemon::ChangeKind;
 
     use super::super::all_changes_view::SCROLL_BAR;
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
     use super::super::file_tab_view::BAR_HEIGHT;
-    use super::super::find_matches::FindBarReport;
     use crate::components::scroll_bar::drag_thumb_for_test;
 
     fn appearance(cx: &mut App) {
@@ -1312,7 +1312,7 @@ mod tests {
             bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             bind(
                 super::super::FIND_FIELD_KEY_CONTEXT,
-                super::super::find_field_shortcuts(),
+                crate::find::field_shortcuts(),
                 cx,
             );
         });

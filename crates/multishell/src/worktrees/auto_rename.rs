@@ -447,7 +447,7 @@ mod tests {
                 short_name: "origin/main".to_owned(),
                 name_without_remote: "main".to_owned(),
             };
-            git_state::hear_default_branch_for_test(project.to_path_buf(), base, cx);
+            git_state::hear_default_branch_for_test(project.to_path_buf(), Some(base), cx);
             let operation = Uuid::new_v4();
             let run = Run {
                 operation,

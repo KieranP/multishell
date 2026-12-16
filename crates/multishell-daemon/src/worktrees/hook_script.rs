@@ -1,5 +1,5 @@
-//! A project's worktree hook run through the login shell, as the Swift app's
-//! ShellCommand ran it; Docs/design/hooks.md says what a hook finds.
+//! A project's worktree hook run through its Shell setting's shell, else the
+//! login shell; Docs/design/hooks.md says what a hook finds.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
@@ -10,6 +10,7 @@ use multishell_core::integrations::shells::any_shell_quoted;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use crate::executable::installed_shell;
 use crate::process::{CapturedProgram, Launch, login_shell, stop_group, wait_for_exit};
 use crate::protocol::SessionExit;
 use crate::shell_integration::command_line_invocation;
@@ -36,6 +37,9 @@ pub struct HookRun {
     /// as a pre-delete hook's worktree may already be.
     #[serde(default, with = "crate::protocol::wire_path::option")]
     pub directory_if_gone: Option<PathBuf>,
+    /// The Shell setting's; `None`, or one not installed, is the login shell.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
+    pub shell: Option<PathBuf>,
 }
 
 /// Why a hook did not finish well, with what it said after the marker.
@@ -60,10 +64,11 @@ pub(crate) fn hook_shell() -> PathBuf {
 /// Runs to its end, its timeout, or `stop`, the group hung up on then killed.
 pub(crate) async fn run_hook(
     run: &HookRun,
-    shell: &Path,
+    login_shell: &Path,
     stop: oneshot::Receiver<()>,
 ) -> Result<(), HookFailure> {
     let directory = starting_directory(run).await;
+    let shell = installed_shell(run.shell.as_deref(), login_shell);
     let (program, flags) = command_line_invocation(shell);
     let mut arguments: Vec<String> = flags.iter().map(|it| (*it).to_owned()).collect();
     arguments.push(EVAL_SCRIPT_COMMAND.to_owned());
@@ -173,7 +178,7 @@ fn failure_message(standard_output: &[u8], standard_error: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use multishell_test_support::scratch::{physical_path, scratch_dir};
+    use multishell_test_support::scratch::{physical_path, scratch_dir, write_script};
 
     use super::*;
     use crate::process::{KILL_AFTER_HANG_UP, is_taken};
@@ -192,6 +197,7 @@ mod tests {
             unset: vec!["MULTISHELL_PORT".to_owned()],
             timeout: Some(Duration::from_secs(20)),
             directory_if_gone: None,
+            shell: None,
         }
     }
 
@@ -273,6 +279,31 @@ mod tests {
         assert_eq!(outcome, Ok(()));
         let ran_in = std::fs::read_to_string(project.join("ran-in")).unwrap();
         assert_eq!(ran_in, format!("{}\n", project.display()));
+    }
+
+    #[tokio::test]
+    async fn a_hook_starts_through_the_shell_chosen_for_it_and_through_the_login_shell_once_that_is_gone()
+     {
+        let scratch = scratch_dir("hook");
+        let shells = scratch.path().join("shells");
+        std::fs::create_dir_all(&shells).unwrap();
+        let started_by = |name: &str| {
+            let script = format!("STARTED_BY={name}\nexport STARTED_BY\nexec /bin/sh \"$@\"");
+            write_script(&script, &shells.join(name).join("bash")).unwrap()
+        };
+        std::fs::create_dir_all(shells.join("chosen")).unwrap();
+        std::fs::create_dir_all(shells.join("login")).unwrap();
+        let (chosen, login) = (started_by("chosen"), started_by("login"));
+        let mut run = hook("printf '%s' \"$STARTED_BY\" > started-by", scratch.path());
+        run.shell = Some(chosen.clone());
+        let started_by_file = scratch.path().join("started-by");
+
+        assert_eq!(run_hook(&run, &login, never_stopped()).await, Ok(()));
+        assert_eq!(std::fs::read_to_string(&started_by_file).unwrap(), "chosen");
+
+        std::fs::remove_file(chosen).unwrap();
+        assert_eq!(run_hook(&run, &login, never_stopped()).await, Ok(()));
+        assert_eq!(std::fs::read_to_string(&started_by_file).unwrap(), "login");
     }
 
     #[tokio::test]

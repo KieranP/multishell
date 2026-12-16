@@ -174,7 +174,7 @@ capture.sh does.
         root.
   - [x] The same while a program holds the mouse, bare file names too.
   - [x] A beep for a refused link.
-- [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
+- [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
   - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
@@ -198,7 +198,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait` and `show`.
+- [ ] 3l. The helper's panes commands:
+  - [x] `panes show`.
+  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.
@@ -230,8 +232,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 5. Projects</summary>
+<details>
+<summary>[x] 5. Projects</summary>
 
 - [x] 5a. The state directory, and the Swift state file loaded and saved
       unchanged.
@@ -240,21 +242,21 @@ capture.sh does.
 - [x] 5d. The projects filter, sort menu and removal prompt.
 - [x] 5e. Project icons and tints for 25 of Swift's symbol names.
 - [x] 5f. `projects add` and `projects list`.
-- [ ] 5g. The no-selection placeholder, with New Project when there is no
+- [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
-- [ ] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
+- [x] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
       `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and
       `ui filter`.
-- [ ] 5i. The helper's `config global list` and `get`, and `set` for every key,
+- [x] 5i. The helper's `config global list` and `get`, and `set` for every key,
       where this build takes `themeID` and three panel keys.
-- [ ] 5j. A project git cannot read, its `.git` gone or damaged, dimmed with one
+- [x] 5j. A project git cannot read, its `.git` gone or damaged, dimmed with one
       alert, not only one whose folder is gone.
-- [ ] 5k. Removing a project stopping its running creates and hooks.
+- [x] 5k. Removing a project stopping its running creates and hooks.
 
 </details>
 
-<details open>
-<summary>[ ] 6. Worktrees</summary>
+<details>
+<summary>[x] 6. Worktrees</summary>
 
 - [x] 6a. Worktrees listed per project from git, and selected.
 - [x] 6b. The New Worktree sheet: project, Based-on, branch, agent and a task
@@ -266,7 +268,7 @@ capture.sh does.
 - [x] 6f. The helper's `worktrees clear-status`.
 - [x] 6g. A new branch from the trunk's remote branch tracking it, where every
       new branch is now made with `--no-track`.
-- [ ] 6h. Hooks started through the Shell setting's shell, global or the
+- [x] 6h. Hooks started through the Shell setting's shell, global or the
       project's, not only `$SHELL`.
 - [x] 6i. Remove Worktree greyed while its worktree is being made, removed,
       updated or still checked out by git, from the app or a terminal.
@@ -595,26 +597,27 @@ capture.sh does.
   - [x] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
-  - [ ] Asking for notification permission as a toggle turns on, and the
+  - [x] Asking for notification permission as a toggle turns on, and the
         captions for not asked and refused.
-  - [ ] Integration tool status and repository-fit lines.
-  - [ ] The Global column's values as links to the All Projects page that sets
+  - [x] Integration tool status.
+  - [ ] Integration repository-fit lines, from step 14's reads.
+  - [x] The Global column's values as links to the All Projects page that sets
         them.
-  - [ ] The default branch's "Not detected" and "No branch to measure merges
+  - [x] The default branch's "Not detected" and "No branch to measure merges
         against", where it now says it is still looking.
-  - [ ] The worktrees left without a port block, named under the port fields.
-  - [ ] Font pickers: monospaced families apart from the rest, a missing font
+  - [x] The worktrees left without a port block, named under the port fields.
+  - [x] Font pickers: monospaced families apart from the rest, a missing font
         said, and Refresh.
-  - [ ] The icon picker's 14 named groups with a jump bar, arrow keys and
-        Return, and tooltips naming each icon and tint.
-  - [ ] Shortcut recording showing held modifiers, and ended by a click
+  - [x] The icon palette's arrow keys and Return, and tooltips naming each icon
+        and tint.
+  - [x] Shortcut recording showing held modifiers, and ended by a click
         elsewhere.
-  - [ ] Shells searched for on the login PATH, "not installed" for a missing
+  - [x] Shells searched for on the login PATH, "not installed" for a missing
         login shell, and Refresh on a project's shell and agent.
-  - [ ] A project's agent flags hidden for a custom agent.
-  - [ ] The (i) on Hooks > Environment, and New Agent Tab's keys in the agent's.
-  - [ ] Removing a project returning to All Projects, not closing the window.
-  - [ ] The window opening on the workspace window's screen, and the search
+  - [x] A project's agent flags hidden for a custom agent.
+  - [x] The (i) on Hooks > Environment, and New Agent Tab's keys in the agent's.
+  - [x] Removing a project returning to All Projects, not closing the window.
+  - [x] The window opening on the workspace window's screen, and the search
         finding Theme files.
 - [ ] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
@@ -627,10 +630,12 @@ capture.sh does.
 <details open>
 <summary>[ ] 17. Dialogs, alerts and menus</summary>
 
-- [ ] 17a. A generic alert; the quit prompt while any terminal is live, unless
-      Settings turns it off; the close prompt for a working agent or an unsent
-      review comment; closing the window quits.
-- [ ] 17b. The unsafe-paste confirmation.
+- [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
+      live, which `multishell quit` skips; the close prompt for a working agent;
+      closing the window quits.
+- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
+      comments are in.
+- [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [ ] Multishell: About with the version and commit, Services, Hide, Hide
         Others and Show All.
@@ -760,9 +765,11 @@ capture.sh does.
 <details open>
 <summary>[ ] 20. Updating from the base and fetching</summary>
 
-- [ ] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
+- [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
 - [ ] 20b. Merge from Base and Rebase onto Base:
+  - [x] The daemon's side: the checks behind each refusal but a working agent,
+        the base's remote fetched, and the merge or rebase itself.
   - [ ] From the row, header and card menus, the base's remote fetched first.
   - [ ] The row's spinner, its tooltip naming the step.
   - [ ] A question when an agent works, or a rebase would rewrite a pushed

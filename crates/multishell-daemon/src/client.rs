@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use multishell_core::model::settings::ServiceIntegration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
@@ -26,8 +27,11 @@ use crate::protocol::{
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
     StateDetail, StateNews, TerminalSize, WindowAsk, read_frame, write_frame,
 };
+use crate::service_tools::ServiceToolStatus;
+use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BranchOutcome, BranchRemoval, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
     WorktreeRemoval,
 };
 
@@ -309,6 +313,15 @@ impl Client {
         }
     }
 
+    /// The project's default remote fetched, `RequestFailure::FetchTimedOut`
+    /// where it never answered.
+    pub async fn fetch(&self, project: PathBuf) -> Result<(), ClientError> {
+        match self.request(RequestBody::Fetch { project }).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     pub async fn new_worktree_branches(
         &self,
         project: PathBuf,
@@ -334,6 +347,37 @@ impl Client {
             .await?
         {
             ReplyBody::BlockingBranch(existing) => Ok(existing),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// Asked before an update's question and again after its fetch.
+    pub async fn check_base_update(
+        &self,
+        asked: BaseUpdateCheck,
+    ) -> Result<Result<CheckedBaseUpdate, BaseUpdateRefusal>, ClientError> {
+        match self.request(RequestBody::CheckBaseUpdate(asked)).await? {
+            ReplyBody::BaseUpdateChecked(checked) => Ok(checked),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::BaseRemoteMissing` where no remote holds it any more.
+    pub async fn fetch_base(&self, worktree: PathBuf, base_ref: String) -> Result<(), ClientError> {
+        let body = RequestBody::FetchBase { worktree, base_ref };
+        match self.request(body).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::IndexLocked` where another git held the index.
+    pub async fn update_from_base(
+        &self,
+        update: BaseUpdate,
+    ) -> Result<BaseUpdateOutcome, ClientError> {
+        match self.request(RequestBody::UpdateFromBase(update)).await? {
+            ReplyBody::BaseUpdateRan(outcome) => Ok(outcome),
             _ => Err(ClientError::UnexpectedReply),
         }
     }
@@ -559,6 +603,15 @@ impl Client {
         }
     }
 
+    /// A watched project's branches and merges read again, their events sent
+    /// before this answers; nothing where it is not watched.
+    pub async fn read_branches(&self, project: PathBuf) -> Result<(), ClientError> {
+        match self.request(RequestBody::ReadBranches { project }).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     /// The project's file as its host's disk has it now, confined there.
     pub async fn read_shared_settings(
         &self,
@@ -619,6 +672,31 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::EditorRan(ended) => Ok(ended),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// What new tabs there can run.
+    pub fn find_shells(&self) -> impl Future<Output = Result<HostShells, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindShells);
+        async move {
+            match reply.await? {
+                ReplyBody::Shells(shells) => Ok(shells),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Each tool asked of its service, so for a page opening and never a poll.
+    pub fn read_service_tools(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(ServiceIntegration, ServiceToolStatus)>, ClientError>> + use<>
+    {
+        let reply = self.request(RequestBody::ReadServiceTools);
+        async move {
+            match reply.await? {
+                ReplyBody::ServiceTools(tools) => Ok(tools),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

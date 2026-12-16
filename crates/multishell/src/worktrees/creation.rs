@@ -296,6 +296,9 @@ impl Creation {
         }
         cx.update(|cx| refresh_project(project_id.clone(), cx))
             .await;
+        if !cx.update(|cx| is_project_listed(&project_id, cx)) {
+            return Err(CreationFailure::NoProject);
+        }
         let listed = cx.update(|cx| listed_on_branch(&project_id, &self.branch, &self.folder, cx));
         let Some(id) = listed else {
             return Err(CreationFailure::Refused {
@@ -343,6 +346,10 @@ struct FileList {
     placement: FilePlacement,
     text: String,
     is_the_repositorys: bool,
+}
+
+fn is_project_listed(project: &ProjectId, cx: &App) -> bool {
+    saved_workspace(cx).is_some_and(|workspace| workspace.project(project).is_some())
 }
 
 /// The project's file lists in the order they are placed, blank ones left out.

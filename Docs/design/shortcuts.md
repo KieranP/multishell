@@ -74,7 +74,7 @@ the bottom.
 - **One judge**, for the page, the reset arrow and `config global`, so none lets
   through what another refuses. In the Rust app it is
   `settings::shortcuts::judge` over Core's `KeyCombination::refusal` and
-  `ShortcutOverrides::command_holding`; `config global` waits for its step.
+  `ShortcutOverrides::command_holding`.
 - **Restore Defaults sits in the page header and asks once, inline**, before
   clearing every change in every part. Not per part: a part is a fit to the
   window, not a unit anyone restores.
@@ -158,6 +158,9 @@ the bottom.
   added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
   its own there; Escape in the field closes it. Copy and Select All in a file
   tab are Ctrl+C and Ctrl+A for the same reason.
+- **Off macOS a pane's find is Ctrl+Shift+F, Ctrl+Shift+G for Next and
+  Ctrl+Shift+H for Previous**, GNOME Terminal's keys: Ctrl+F is the shell's, and
+  Shift is already spent on Next.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.

@@ -1,0 +1,175 @@
+//! Merge from Base and Rebase onto Base on the worktree's host, a request to
+//! each step the row names; see Docs/design/worktrees/updating-from-base.md.
+
+mod checks;
+mod run;
+mod stopped_operation;
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+pub(crate) use checks::check_base_update;
+pub(crate) use run::{fetch_base, update_from_base};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMethod {
+    Merge,
+    Rebase,
+}
+
+impl UpdateMethod {
+    fn subcommand(self) -> &'static str {
+        match self {
+            UpdateMethod::Merge => "merge",
+            UpdateMethod::Rebase => "rebase",
+        }
+    }
+}
+
+/// An update as its menu item named it, to hold against what git says now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaseUpdateCheck {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub worktree: PathBuf,
+    pub branch: String,
+    /// As git prints it short: `origin/main`.
+    pub base: String,
+    pub default_branch_override: Option<String>,
+    pub method: UpdateMethod,
+}
+
+/// Nothing refuses it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckedBaseUpdate {
+    /// What git is handed, as a tag may share the base's short name.
+    pub base_ref: String,
+    /// Only for a rebase, the one that rewrites.
+    pub rewrites_pushed_branch: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseUpdateRefusal {
+    /// A merge or rebase stopped partway there, whoever began it.
+    UnfinishedUpdate(UpdateMethod),
+    /// A cherry-pick, revert or `git am` stopped partway.
+    PickingCommits,
+    /// As status prints each.
+    UncommittedChanges(Vec<String>),
+    /// The worktree is on `to`, a short commit where detached.
+    BranchMoved { to: String },
+    /// `None` where the project has no base to update this branch from now.
+    BaseChanged { to: Option<String> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaseUpdate {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub worktree: PathBuf,
+    pub branch: String,
+    /// As its check answered: `refs/remotes/origin/main`.
+    pub base_ref: String,
+    pub method: UpdateMethod,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseUpdateOutcome {
+    Updated,
+    /// Left in progress for someone to resolve.
+    Stopped {
+        conflicted_paths: Vec<String>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+    use crate::git::test_repository::{git_in, repository};
+
+    /// `origin/main` one unfetched commit past a `feature` worktree with one
+    /// of its own, each writing readme.txt as given.
+    pub(super) struct Behind {
+        pub(super) _scratch: tempfile::TempDir,
+        pub(super) top: PathBuf,
+        pub(super) feature: PathBuf,
+        pub(super) landed: String,
+    }
+
+    pub(super) fn commit_file(folder: &Path, name: &str, text: &str) {
+        std::fs::write(folder.join(name), text).unwrap();
+        git_in(folder, &["add", name]);
+        git_in(folder, &["commit", "-q", "-m", &format!("write {name}")]);
+    }
+
+    /// Git as the daemon runs it has no identity of its own here, and must
+    /// not sign with the account's.
+    pub(super) fn set_identity(top: &Path) {
+        for (key, value) in [
+            ("user.name", "T"),
+            ("user.email", "t@t"),
+            ("commit.gpgsign", "false"),
+            ("maintenance.auto", "false"),
+        ] {
+            git_in(top, &["config", key, value]);
+        }
+    }
+
+    pub(super) fn feature_behind_origin(main_text: &str, feature_text: &str) -> Behind {
+        let (scratch, top) = repository();
+        set_identity(&top);
+        commit_file(&top, "readme.txt", "hello\n");
+        let origin = top.with_file_name("origin.git");
+        let feature = top.with_file_name("feature");
+        let (origin, folder) = (origin.to_str().unwrap(), feature.to_str().unwrap());
+        git_in(&top, &["clone", "-q", "--bare", ".", origin]);
+        git_in(&top, &["remote", "add", "origin", origin]);
+        git_in(&top, &["fetch", "-q", "origin"]);
+        git_in(&top, &["worktree", "add", "-q", "-b", "feature", folder]);
+        commit_file(&feature, "feature.txt", "feature\n");
+        if feature_text != "hello\n" {
+            commit_file(&feature, "readme.txt", feature_text);
+        }
+        let fetched = git_in(&top, &["rev-parse", "HEAD"]);
+        commit_file(&top, "landed.txt", "landed\n");
+        if main_text != "hello\n" {
+            commit_file(&top, "readme.txt", main_text);
+        }
+        git_in(&top, &["push", "-q", "origin", "main"]);
+        git_in(&top, &["update-ref", "refs/remotes/origin/main", &fetched]);
+        let landed = git_in(&top, &["rev-parse", "HEAD"]);
+        Behind {
+            _scratch: scratch,
+            top,
+            feature,
+            landed,
+        }
+    }
+
+    pub(super) fn conflicting() -> Behind {
+        feature_behind_origin("from main\n", "from feature\n")
+    }
+
+    /// git that may exit non-zero, as one stopping on a conflict does.
+    pub(super) fn try_git(folder: &Path, arguments: &[&str]) {
+        let _stopped = std::process::Command::new(crate::git::test_repository::git_for_tests())
+            .args(arguments)
+            .current_dir(folder)
+            .env("GIT_EDITOR", "true")
+            .output()
+            .unwrap();
+    }
+
+    pub(super) fn update(behind: &Behind, method: UpdateMethod) -> BaseUpdate {
+        BaseUpdate {
+            worktree: behind.feature.clone(),
+            branch: "feature".to_owned(),
+            base_ref: "refs/remotes/origin/main".to_owned(),
+            method,
+        }
+    }
+}

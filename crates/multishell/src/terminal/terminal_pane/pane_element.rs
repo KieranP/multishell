@@ -22,6 +22,7 @@ use crate::terminal::links::underline;
 use crate::terminal::row_layout::{
     CursorRect, TextSpan, background_spans, cursor_rect, glyph_cell, text_spans,
 };
+use crate::terminal::screen::show_highlights;
 
 /// Ghostty's bar and underline cursors and its text lines are the font's
 /// underline thickness, one point for the fonts this app draws with.
@@ -165,7 +166,10 @@ fn prepaint(
         pane.fit(layout, grid_size(width, height, insets, cell), cx);
         let is_focused = pane.is_focused(window);
         let is_lit = pane.blink.is_lit(Instant::now());
-        let mut frame = pane.screen.as_mut()?.frame().clone();
+        let screen = pane.screen.as_mut()?;
+        let highlights = screen.find_highlights();
+        let mut frame = screen.frame().clone();
+        show_highlights(&mut frame, &highlights, &pane.colors.search);
         let preedit = pane
             .keyboard
             .preedit

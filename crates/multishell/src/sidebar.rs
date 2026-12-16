@@ -4,6 +4,7 @@
 
 mod agents_row;
 mod fitted_width;
+mod helper_requests;
 mod hidden_section_row;
 mod listing;
 mod pane_row;
@@ -18,8 +19,8 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, Focusable,
-    FontWeight, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
-    PromptLevel, Render, Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
+    FontWeight, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, Render,
+    Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -29,6 +30,7 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
+use crate::alerts::{confirm, show_alert};
 use crate::app::{filter_projects_keys, log_error, shortcut_label};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -50,6 +52,7 @@ use crate::metrics::{
     SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
     SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
+use crate::platform;
 use crate::projects;
 use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
@@ -71,7 +74,7 @@ use pane_row::pane_row;
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{
     ClickHandler, HostLabel, ToggleFacts, collapsed_state, host_label, project_row,
-    project_row_look, toggle_area,
+    project_row_look, project_row_slot, toggle_area,
 };
 use worktree_menu::WorktreeNaming;
 use worktree_row::{
@@ -258,15 +261,22 @@ impl Sidebar {
 
     /// Filter Projects: the field up with the keyboard in it, its text kept.
     pub(crate) fn filter_projects(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+        let field = self.open_filter_field(window, cx);
+        window.focus(&field.focus_handle(cx), cx);
+    }
+
+    fn open_filter_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Sidebar>,
+    ) -> Entity<TextField> {
         if let Some(filter) = &self.filter_field {
-            window.focus(&filter.field.focus_handle(cx), cx);
-            return;
+            return filter.field.clone();
         }
         let colors = field_colors(cx.global::<Appearance>().theme);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx).with_placeholder(t!("sidebar-filter").into())
         });
-        window.focus(&field.focus_handle(cx), cx);
         let events = cx.subscribe(&field, |sidebar, _, event, cx| match event {
             TextFieldEvent::Changed(text) => {
                 sidebar.listing.set_filter_text(text.clone());
@@ -276,10 +286,11 @@ impl Sidebar {
             TextFieldEvent::Commit(_) => {}
         });
         self.filter_field = Some(FilterField {
-            field,
+            field: field.clone(),
             _events: events,
         });
         cx.notify();
+        field
     }
 
     /// Closing clears the text, so no row is missing with nothing saying why.
@@ -349,7 +360,7 @@ impl Sidebar {
 
     /// The folder picker, then the repository holding the folder picked; a
     /// folder in none is said so in an alert, as Swift's New Project did.
-    fn new_project(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+    pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -376,14 +387,7 @@ impl Sidebar {
             let _closed = cx.update(|window, cx| {
                 let path = folder.display().to_string();
                 let (title, message) = projects::not_added_alert(&refusal, &path, None);
-                let ok = t!("action-ok");
-                drop(window.prompt(
-                    PromptLevel::Critical,
-                    &title,
-                    Some(&message),
-                    &[ok.as_str()],
-                    cx,
-                ));
+                drop(show_alert(&title, &message, window, cx));
             });
         })
         .detach();
@@ -406,17 +410,15 @@ impl Sidebar {
                     .sum()
             })
             .unwrap_or(0);
-        let remove = t!("project-removal-remove");
-        let cancel = t!("action-cancel");
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = confirm(
             &t!("project-removal-title", name = project.name()),
-            Some(&projects::removal_message(live_terminals)),
-            &[remove.as_str(), cancel.as_str()],
+            &projects::removal_message(live_terminals),
+            &t!("project-removal-remove"),
+            window,
             cx,
         );
         cx.spawn(async move |_, cx| {
-            if answer.await == Ok(0) {
+            if answer.await {
                 cx.update(|cx| projects::remove_project(&id, cx));
             }
         })
@@ -574,10 +576,12 @@ impl Sidebar {
                 .filter_map(|worktree| self.worktree_tabs.get(*worktree)?.state),
         );
         let shown_state = collapsed_state(is_expanded, state);
+        let is_fetching = projects::is_fetching(&id, cx);
         let spoken = spoken::project(SpokenProject {
             name: &project.name(),
             is_expanded,
             is_missing,
+            is_fetching,
             state: shown_state,
             worktree_count: worktrees_here.len(),
         });
@@ -590,7 +594,7 @@ impl Sidebar {
                 is_missing,
                 glyph: project_glyph(settings.icon_glyph.as_deref()),
                 tint: icon_tint_slot(settings.icon_tint()),
-                collapsed_state: shown_state,
+                slot: project_row_slot(is_fetching, shown_state),
             };
             toggle_area(
                 ("toggle-project", index),
@@ -698,6 +702,35 @@ impl Sidebar {
                 cx.notify();
             }),
         );
+        let fetched = id.clone();
+        let fetch = ContextMenuItem::new(
+            t!("action-fetch"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                projects::fetch_from_menu(fetched.clone(), cx);
+                cx.notify();
+            }),
+        )
+        .disabled(projects::is_fetching(id, cx));
+        let refreshed = id.clone();
+        let refresh = ContextMenuItem::new(
+            t!("action-refresh"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                worktrees::refresh_project_on_request(refreshed.clone(), cx).detach();
+                cx.notify();
+            }),
+        );
+        let revealed = id.clone();
+        let reveal = ContextMenuItem::new(
+            platform::reveal_in_file_browser_label(),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                platform::reveal_in_file_browser(&revealed, cx);
+                cx.notify();
+            }),
+        );
+        let is_here = project.host.is_none();
         let settings_of = id.clone();
         let project_settings = ContextMenuItem::new(
             t!("action-project-settings"),
@@ -715,13 +748,16 @@ impl Sidebar {
                 cx.notify();
             }),
         );
-        Some(vec![
+        let mut items = vec![
             new_worktree,
+            refresh,
+            fetch,
             ContextMenuItem::Separator,
             project_settings,
-            ContextMenuItem::Separator,
-            remove,
-        ])
+        ];
+        items.extend(is_here.then_some(reveal));
+        items.extend([ContextMenuItem::Separator, remove]);
+        Some(items)
     }
 
     /// The Projects label, with the sort menu in the + column, beside the
@@ -854,6 +890,26 @@ impl Sidebar {
         )
     }
 
+    fn in_drawn_order<'a>(
+        &self,
+        workspace: &SavedWorkspace,
+        project: &Project,
+        listed: &[&'a Worktree],
+        cx: &App,
+    ) -> Vec<&'a Worktree> {
+        let active = worktrees::active_worktrees(&self.worktree_tabs);
+        let trunk = git_state::trunk_of(project.id(), cx);
+        let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
+        worktrees::sorted_worktrees(
+            workspace,
+            &project_in_force(project, cx).settings,
+            listed,
+            &active,
+            trunk,
+            last_commit,
+        )
+    }
+
     /// The entry's shown or hidden worktrees in sort order, the selected one's
     /// tabs under its row; the shown ones end with the creations under way.
     fn worktree_rows(
@@ -879,7 +935,6 @@ impl Sidebar {
         let name_form = |name: &str, badges: f32| {
             branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
         };
-        let active = worktrees::active_worktrees(&self.worktree_tabs);
         let lit = lit_worktree(cx);
         let drop_fill = theme.interface_color(
             InterfaceColorKey::Selection,
@@ -887,17 +942,7 @@ impl Sidebar {
         );
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
-        let trunk = git_state::trunk_of(project.id(), cx);
-        let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
-        let sorted = worktrees::sorted_worktrees(
-            workspace,
-            &project_in_force(project, cx).settings,
-            listed,
-            &active,
-            trunk,
-            last_commit,
-        );
-        for worktree in sorted {
+        for worktree in self.in_drawn_order(workspace, project, listed, cx) {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
             let is_selected = lit == Some(&id);
@@ -1248,12 +1293,10 @@ fn stage_title(stage: &WorktreeStage) -> (String, bool) {
 
 /// Why the host could not be reached, in ssh's or its own words.
 fn say_unreachable(host: &str, reason: &str, window: &mut Window, cx: &mut App) {
-    let ok = t!("action-ok");
-    drop(window.prompt(
-        PromptLevel::Warning,
+    drop(show_alert(
         &t!("error-host-unreachable-title", host = host),
-        Some(reason),
-        &[ok.as_str()],
+        reason,
+        window,
         cx,
     ));
 }
@@ -1287,5 +1330,69 @@ fn field_colors(theme: &Theme) -> TextFieldColors {
         text: color(InterfaceColorKey::Text),
         placeholder: color(InterfaceColorKey::TextTertiary),
         selection: color(InterfaceColorKey::SelectionBackground),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::workspace::tests::{store_with_a_project_on, window_over};
+
+    const PROJECT: &str = "/repos/demo";
+
+    fn project_menu(
+        host: Option<&str>,
+    ) -> (
+        tempfile::TempDir,
+        TestAppContext,
+        VisualTestContext,
+        Vec<ContextMenuItem>,
+    ) {
+        let (folder, store) = store_with_a_project_on(host);
+        let (cx, window) = window_over(store);
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let items = window
+            .update(&mut visual, |workspace, _, cx| {
+                workspace.sidebar().update(cx, |sidebar, cx| {
+                    sidebar.project_menu_items(&PathBuf::from(PROJECT), cx)
+                })
+            })
+            .unwrap()
+            .unwrap();
+        (folder, cx, visual, items)
+    }
+
+    fn labels(items: &[ContextMenuItem]) -> Vec<Option<&str>> {
+        items.iter().map(ContextMenuItem::label_for_test).collect()
+    }
+
+    #[test]
+    fn a_projects_menu_refreshes_and_reveals_it_where_this_machine_has_its_folder() {
+        let reveal = platform::reveal_in_file_browser_label();
+        let (_folder, _cx, mut visual, items) = project_menu(None);
+        assert_eq!(
+            labels(&items),
+            [
+                Some("New Worktree…"),
+                Some("Refresh"),
+                Some("Fetch"),
+                None,
+                Some("Project Settings…"),
+                Some(reveal.as_str()),
+                None,
+                Some("Remove Project…"),
+            ]
+        );
+        visual.update(|window, cx| items[5].click_for_test(window, cx));
+        let revealed = visual.update(|_, cx| platform::revealed_paths_for_test(cx));
+        assert_eq!(revealed, [PathBuf::from(PROJECT)]);
+
+        let (_folder, _cx, _visual, remote) = project_menu(Some("build-box"));
+        assert!(labels(&remote).contains(&Some("Refresh")));
+        assert!(!labels(&remote).contains(&Some(reveal.as_str())));
     }
 }

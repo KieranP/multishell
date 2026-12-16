@@ -4,6 +4,7 @@
 
 mod agent_launch;
 mod agents;
+mod alerts;
 mod app;
 mod appearance;
 mod components;
@@ -12,6 +13,7 @@ mod editor_launch;
 mod file_actions;
 mod files;
 mod files_panel;
+mod find;
 mod git_state;
 mod hosts;
 mod icons;
@@ -22,7 +24,10 @@ mod path_fit;
 mod platform;
 mod projects;
 mod quick_switcher;
+mod quitting;
 mod review_comments;
+#[cfg(test)]
+mod scratch_project;
 mod screenshot;
 mod settings;
 mod shared_settings;

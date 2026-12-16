@@ -19,6 +19,11 @@ pub type WorktreeId = PathBuf;
 /// git's own shortest abbreviation; anything shorter names too many commits.
 const SHORTEST_COMMIT_PREFIX: usize = 7;
 
+/// What a detached worktree is called by.
+pub fn short_commit(head: &str) -> String {
+    head.chars().take(SHORTEST_COMMIT_PREFIX).collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {
@@ -102,7 +107,7 @@ impl Worktree {
         }
         match &self.branch {
             Some(branch) => branch.clone(),
-            None => self.head.chars().take(SHORTEST_COMMIT_PREFIX).collect(),
+            None => short_commit(&self.head),
         }
     }
 

@@ -2,11 +2,13 @@
 //! count on the Dock icon. See Docs/design/agents/board-and-pane-rows.md.
 
 mod log;
+pub(crate) mod permission;
 mod policy;
 mod subject;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::rc::Rc;
 use std::time::SystemTime;
 
 use gpui::{App, Global};
@@ -23,6 +25,7 @@ use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{display_name, shown_creation, stage_of};
 use log::{NotificationLog, PostedBanner};
+pub(crate) use permission::{NotificationPermission, PermissionAnswer, PermissionDesk};
 pub(crate) use policy::SHORTEST_NOTIFIED_SECONDS;
 use policy::{notification_body, notification_title, should_notify};
 use subject::NotificationSubject;
@@ -41,6 +44,7 @@ impl Global for Notifications {}
 /// A click on a banner brings its pane or worktree up.
 pub(crate) fn init(cx: &mut App) {
     cx.set_global(Notifications::default());
+    permission::install_permission_desk(Rc::new(crate::platform::SystemPermissionDesk), cx);
     init_banners(
         |tag, cx| {
             if let Some(subject) = NotificationSubject::from_tag(tag) {

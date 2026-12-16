@@ -1,6 +1,7 @@
 //! The pane's own libghostty terminal, fed the daemon's snapshot and stream,
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
+mod find;
 mod frame_builder;
 mod links;
 mod mouse_reports;
@@ -20,6 +21,7 @@ use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::TerminalSize;
 
+pub(crate) use find::show_highlights;
 pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
 
@@ -40,6 +42,8 @@ pub(crate) struct Screen {
     colors: TerminalColors,
     settings: TerminalSettings,
     size: TerminalSize,
+    /// The search under the pane's find bar, while it has a find text.
+    find: Option<find::Find>,
     /// The pane around the grid, as the pane last laid it out.
     surface: SurfaceSize,
     frame: Frame,
@@ -76,6 +80,7 @@ impl Screen {
             colors: colors.clone(),
             settings: settings.clone(),
             size,
+            find: None,
             surface: SurfaceSize {
                 width: u32::from(size.columns) * size.cell_width,
                 height: u32::from(size.rows) * size.cell_height,
@@ -165,6 +170,14 @@ impl Screen {
         let mut bytes = Vec::new();
         self.keys.encode_to_vec(&event, &mut bytes)?;
         Ok(bytes)
+    }
+
+    /// Ghostty's own rule: a program that asked for brackets runs nothing it
+    /// is handed inside them.
+    pub(crate) fn is_safe_to_paste(&self, text: &str) -> bool {
+        !self.settings.clipboard_paste_protection
+            || (self.settings.clipboard_paste_bracketed_safe && self.mode(Mode::BRACKETED_PASTE))
+            || paste::is_safe(text)
     }
 
     /// Bracketed if the program asked, else with newlines as carriage
@@ -281,6 +294,33 @@ mod tests {
         assert_eq!(screen.encode_paste("a\nb"), b"a\rb");
         screen.write(b"\x1b[?2004h");
         assert_eq!(screen.encode_paste("a\nb"), b"\x1b[200~a\nb\x1b[201~");
+    }
+
+    #[test]
+    fn a_paste_of_lines_is_unsafe_unless_the_program_brackets_it_or_the_settings_say_otherwise() {
+        let judged = |settings: &TerminalSettings, is_bracketed: bool| {
+            let mut screen = screen_of(20, 4, settings);
+            if is_bracketed {
+                screen.write(b"\x1b[?2004h");
+            }
+            screen.is_safe_to_paste("a\nb")
+        };
+        let default = TerminalSettings::default();
+        assert!(screen().is_safe_to_paste("ls -la"));
+        assert!(!judged(&default, false));
+        assert!(judged(&default, true));
+
+        let asks_even_bracketed = TerminalSettings {
+            clipboard_paste_bracketed_safe: false,
+            ..TerminalSettings::default()
+        };
+        assert!(!judged(&asks_even_bracketed, true));
+
+        let never_asks = TerminalSettings {
+            clipboard_paste_protection: false,
+            ..TerminalSettings::default()
+        };
+        assert!(judged(&never_asks, false));
     }
 
     #[test]

@@ -2,10 +2,10 @@
 //! told and where it starts; see Docs/design/hooks.md.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use gpui::AsyncApp;
 use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::worktrees::{HookFailure, HookRun};
 use multishell_daemon::{Client, ClientError, RequestFailure};
@@ -46,7 +46,7 @@ pub(crate) fn hook_run(
     stage: HookStage,
     project: &Project,
     worktree: &HookWorktree,
-    timeout: Option<Duration>,
+    workspace: &SavedWorkspace,
 ) -> Option<HookRun> {
     let settings = &project.settings;
     let script = match stage {
@@ -83,8 +83,9 @@ pub(crate) fn hook_run(
         directory,
         environment,
         unset,
-        timeout,
+        timeout: workspace.project_hook_timeout(),
         directory_if_gone,
+        shell: workspace.shell_path_for(project).map(PathBuf::from),
     })
 }
 
@@ -134,9 +135,13 @@ pub(crate) async fn run_stage_hook(
     if cx.update(|cx| stages::is_stopped(stage_key, cx)) {
         return Err(HookFailure::Stopped);
     }
-    let timeout = cx.update(|cx| saved_workspace(cx).and_then(|it| it.project_hook_timeout()));
-    let Some(run) = hook_run(stage, &project.in_force, worktree, timeout) else {
-        return Ok(());
+    let run = cx.update(|cx| {
+        saved_workspace(cx).map(|workspace| hook_run(stage, &project.in_force, worktree, workspace))
+    });
+    let run = match run {
+        None => return Err(HookFailure::Stopped),
+        Some(None) => return Ok(()),
+        Some(Some(run)) => run,
     };
     let hook = Uuid::new_v4();
     cx.update(|cx| stages::advance(stage_key, stage.shown_as(), Some(hook), cx));
@@ -211,7 +216,12 @@ mod tests {
     fn a_blank_hook_runs_nothing() {
         let project = project_with(|it| it.settings.post_create_hook = "  \n".to_owned());
         assert_eq!(
-            hook_run(HookStage::PostCreate, &project, &feat(None), None),
+            hook_run(
+                HookStage::PostCreate,
+                &project,
+                &feat(None),
+                &SavedWorkspace::default()
+            ),
             None
         );
     }
@@ -220,7 +230,13 @@ mod tests {
     fn a_hook_is_told_its_project_worktree_branch_and_port() {
         let project = project_with(|it| it.settings.post_create_hook = "npm ci\n".to_owned());
 
-        let run = hook_run(HookStage::PostCreate, &project, &feat(Some(3100)), None).unwrap();
+        let run = hook_run(
+            HookStage::PostCreate,
+            &project,
+            &feat(Some(3100)),
+            &SavedWorkspace::default(),
+        )
+        .unwrap();
 
         assert_eq!(run.script, "npm ci");
         assert_eq!(
@@ -242,7 +258,13 @@ mod tests {
     fn a_worktree_with_no_port_block_has_its_port_unset_rather_than_inherited() {
         let project = project_with(|it| it.settings.pre_create_hook = "true".to_owned());
 
-        let run = hook_run(HookStage::PreCreate, &project, &feat(None), None).unwrap();
+        let run = hook_run(
+            HookStage::PreCreate,
+            &project,
+            &feat(None),
+            &SavedWorkspace::default(),
+        )
+        .unwrap();
 
         assert!(
             !run.environment
@@ -250,6 +272,24 @@ mod tests {
                 .any(|(name, _)| name == "MULTISHELL_PORT")
         );
         assert_eq!(run.unset, ["MULTISHELL_PORT"]);
+    }
+
+    #[test]
+    fn a_hook_starts_through_the_projects_shell_else_the_global_one() {
+        let mut project = project_with(|it| it.settings.pre_delete_hook = "true".to_owned());
+        let workspace = SavedWorkspace {
+            preferred_shell_id: Some("/bin/bash".to_owned()),
+            ..SavedWorkspace::default()
+        };
+        let shell = |project: &Project| {
+            hook_run(HookStage::PreDelete, project, &feat(None), &workspace)
+                .unwrap()
+                .shell
+        };
+
+        assert_eq!(shell(&project), Some(PathBuf::from("/bin/bash")));
+        project.settings.preferred_shell_id = Some("/opt/fish".to_owned());
+        assert_eq!(shell(&project), Some(PathBuf::from("/opt/fish")));
     }
 
     #[test]

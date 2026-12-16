@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, ScrollHandle,
-    SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, ScrollHandle, SharedString,
+    Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_daemon::Client;
@@ -20,6 +20,7 @@ use super::new_worktree_draft::{
 use super::stage_view::stage_wording;
 use super::stages;
 use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
+use crate::alerts::show_alert;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu,
@@ -627,14 +628,7 @@ fn alert(failure: CreationFailure, window: &mut Window, cx: &mut App) {
         CreationFailure::Busy => (t!("error-worktree-not-created"), t!("error-worktree-busy")),
         CreationFailure::NoProject | CreationFailure::Stopped => return,
     };
-    let ok = t!("action-ok");
-    drop(window.prompt(
-        PromptLevel::Critical,
-        &title,
-        Some(&message),
-        &[ok.as_str()],
-        cx,
-    ));
+    drop(show_alert(&title, &message, window, cx));
 }
 
 impl Render for NewWorktreeSheet {

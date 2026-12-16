@@ -451,13 +451,13 @@ fn a_hook_padded_past_the_box_says_there_is_more_to_read() {
     app.turn_to(FEATURE);
     app.cx.update(|window, _| window.refresh());
     app.cx.run_until_parked();
-    assert!(app.cx.debug_bounds("trust-more-below").is_none());
+    assert!(app.cx.debug_bounds("sheet-more-below").is_none());
 
     app.hear(confined_by_nothing(&padded));
     app.cx.update(|window, _| window.refresh());
     app.cx.run_until_parked();
 
-    assert!(app.cx.debug_bounds("trust-more-below").is_some());
+    assert!(app.cx.debug_bounds("sheet-more-below").is_some());
     let button = app.cx.debug_bounds("trust-trust").unwrap();
     let viewport = app.cx.update(|window, _| window.viewport_size());
     assert!(button.bottom() < viewport.height);
@@ -510,14 +510,14 @@ fn a_short_window_gives_a_hook_less_room_and_says_there_is_more_with_the_buttons
     app.turn_to(FEATURE);
     app.cx.update(|window, _| window.refresh());
     app.cx.run_until_parked();
-    assert!(app.cx.debug_bounds("trust-more-below").is_none());
+    assert!(app.cx.debug_bounds("sheet-more-below").is_none());
 
     app.cx.simulate_resize(gpui::size(px(720.0), px(420.0)));
     app.cx.run_until_parked();
     app.cx.update(|window, _| window.refresh());
     app.cx.run_until_parked();
 
-    assert!(app.cx.debug_bounds("trust-more-below").is_some());
+    assert!(app.cx.debug_bounds("sheet-more-below").is_some());
     let button = app.cx.debug_bounds("trust-trust").unwrap();
     assert!(button.bottom() < px(420.0), "{button:?}");
     let text = app.cx.debug_bounds("trust-covered-text").unwrap();

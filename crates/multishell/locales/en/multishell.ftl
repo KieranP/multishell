@@ -1,6 +1,8 @@
 action-cancel = Cancel
 action-dismiss = Dismiss
 action-ok = OK
+action-fetch = Fetch
+action-quit = Quit
 action-remove-project = Remove Project…
 action-export = Export
 auto-rename-agent-exited = { $agent } stopped with exit status { $status } and said nothing.
@@ -16,16 +18,27 @@ auto-rename-timed-out = { $agent } gave no name within { $seconds } seconds.
 auto-rename-unreadable-branch = git could not read the branch: { $reason }
 branch-name-clashes = git will not make { $branch } beside the branch { $existing }: it keeps one as a folder of the other.
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
+close-pane-title = Close this pane?
+close-tab-title = Close this tab?
+dialog-agent-still-working = An agent here reported that it is still working. Closing ends it.
+empty-add-project = Add a project to get started
+empty-add-project-detail = Point Multishell at a git repository. Its worktrees appear in the sidebar, and each one gets its own set of terminals.
 empty-no-terminals = No terminals in { $name }
 empty-no-terminals-detail = Open a shell, or start an agent in this worktree.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
+empty-select-worktree = Select a worktree
+empty-select-worktree-detail = Pick one in the sidebar and its terminals open here.
 error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-editor-failed-title = { $editor } failed
 error-editor-not-installed-message = Install { $editor }, or choose another editor in Settings > General, then use Refresh.
 error-ended-by-signal = Ended by a signal.
 error-exit-status = Exit status { $status }.
+error-fetch-failed-title = Fetch failed
+error-fetch-timed-out-message = The remote did not answer in time, or it asked for a password. Multishell has no terminal to type one into: use an SSH key or a git credential helper.
+error-fetch-timed-out-title = Fetch did not finish
 error-host-dropped = The connection to { $host } dropped while adding { $path }. Try again once the host is back.
+error-host-not-connected = Its connection is down. Try again once the host is back.
 error-host-unreachable-title = Cannot reach { $host }
 error-files-skipped-message = An entry is a path inside the repository, placed at the same path in the worktree, and ~ and variables are not expanded. These name somewhere else, so they were skipped and the rest placed:
 error-files-skipped-title = Some listed files were not placed
@@ -47,6 +60,7 @@ error-pre-create-hook = Worktree not created: its pre-create hook { $outcome }
 error-project-not-added-title = Project not added
 error-project-on-another-host = { $path } is already a project on { $host }, and a path is one project on one host only.
 error-project-on-this-computer = { $path } is already a project on this computer, and a path is one project on one host only.
+error-project-unreadable-title = git cannot read { $project }
 error-something-went-wrong = Something went wrong
 error-terminal-not-started-message = The terminal could not be started: { $reason }
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
@@ -68,11 +82,23 @@ menu-new-worktree = New Worktree…
 menu-remove-worktree = Remove Worktree…
 merged-removal-note = { $branch } is merged into { $into }.
 merged-removal-note-upstream-gone = { $branch } tracked a remote branch that is gone, so it was likely squash-merged. Check before deleting it: a closed pull request leaves the same trace.
+paste-unsafe-message = The program in this pane could run this text as it lands, reading a line break or a sequence inside it as keys. Check it before pasting.
+paste-unsafe-paste = Paste
+paste-unsafe-title = Paste text that could run commands?
 project-removal-nothing-on-disk = Nothing on disk is touched; the repository and its worktrees stay where they are.
 project-removal-remove = Remove Project
 project-removal-takes = Takes the project and its worktrees out of the sidebar.
 project-removal-title = Remove project { $name }?
 removal-branch-was-kept = The branch { $branch } was kept.
+quit-agents-working = { $count ->
+    [one] One of them has an agent that is still working.
+   *[other] { $count } of them have agents that are still working.
+}
+quit-terminals-open = { $count ->
+    [one] One terminal is still open and will be closed.
+   *[other] { $count } terminals are still open and will be closed.
+}
+quit-title = Quit Multishell?
 removal-changed-files = { $count ->
     [one] It has { $count } changed file, kept in the Trash with the directory.
    *[other] It has { $count } changed files, kept in the Trash with the directory.
@@ -254,6 +280,7 @@ spoken-auto-renaming = Auto Rename running
 spoken-branch = branch { $branch }
 spoken-collapsed = collapsed
 spoken-elapsed = for { $elapsed }
+spoken-fetching = fetching
 spoken-hidden-section = Hidden worktrees
 spoken-lane-count = { $count } { $lane }
 spoken-expanded = expanded
@@ -293,6 +320,7 @@ tab-use-shell-title = Use Shell Title
 sidebar-collapse = Collapse
 sidebar-collapsed-state = { $state } in a terminal of a collapsed worktree
 sidebar-expand = Expand
+sidebar-fetching = Fetching from the remote
 sidebar-new-worktree = New Worktree
 sidebar-not-reachable = { $path } is not reachable right now
 kind-bare = Bare repository
@@ -578,6 +606,7 @@ hooks-copied-paths-info = Copied from the repository into the new worktree befor
 hooks-create = Create
 hooks-delete = Delete
 hooks-environment = Environment
+hooks-environment-info = Each script runs as sh with these variables, started by your login shell: your startup files' exports reach it, their functions and aliases do not. The first failing line stops it.
 hooks-linked-paths = Link into new worktrees
 hooks-linked-paths-info = Symlinked from the new worktree to the repository's own copy, so node_modules or a build cache is shared. Same paths and patterns as the copy list. A list in { $file } fills a blank one.
 hooks-post-create = Post-create
@@ -594,12 +623,29 @@ inherited-detected = Detected: { $branch }
 inherited-detecting = Detecting…
 inherited-from-file = From { $file }
 inherited-default = Default
+inherited-not-detected = Not detected
 inherited-off = Off
 inherited-on = On
+integrations-checking = Asking { $tool }…
 integrations-circleci-info = Each worktree's newest CircleCI run, read through circleci every two minutes while Multishell is in front, and every minute while one is running.
 integrations-circleci-label = Show CircleCI runs
 integrations-github-info = Each worktree's pull request, read through gh every two minutes while Multishell is in front. A merged one marks its branch as landed.
 integrations-github-label = Show GitHub pull requests
+integrations-logged-out = { $tool } is not logged in. Run { $tool } auth login in a terminal.
+integrations-needs-git = { $tool } is installed, but nothing is read without git.
+integrations-no-login = It did not say whether it is logged in.
+integrations-no-version = It did not say which version it is.
+integrations-not-installed = { $homebrew ->
+    [yes] { $tool } is not on your login shell's PATH. Install it with brew install { $tool }.
+   *[no] { $tool } is not on its host's login shell's PATH.
+}
+integrations-ready = { $tool } { $version }, logged in.
+integrations-ready-as = { $tool } { $version }, logged in as { $account }.
+integrations-too-old = { $homebrew ->
+    [yes] { $tool } { $version } is too old: version { $minimum } or later is needed. Run brew upgrade { $tool }.
+   *[no] { $tool } { $version } is too old: version { $minimum } or later is needed.
+}
+integrations-unreadable = { $tool } said: { $said }
 label-agents = Agents
 label-command = Command
 menu-close-find = Close Find
@@ -629,6 +675,9 @@ menu-undo = Undo
 notifications-attention-info = An agent stopped for a permission prompt or a question.
 notifications-done-info = An agent finished its turn, or a shell command exited cleanly. A command that ran under { $seconds } seconds is not reported.
 notifications-error-info = An agent's turn failed, or a shell command exited non-zero. A command that ran under { $seconds } seconds is not reported.
+notifications-not-asked = { $shown_tab } Permission is asked for the first time you turn one of these on.
+notifications-refused = Notifications from Multishell are turned off, so these do nothing until they are allowed again.
+notifications-refused-at = Notifications from Multishell are turned off in { $location }. Turn them on there, or these do nothing.
 notifications-section-states = Reported states
 notifications-shown-tab = The active tab on screen does not send notifications while you are working in Multishell.
 notifications-which-tabs = A tab you are not looking at posts a notification when it reports one of these.
@@ -637,12 +686,14 @@ option-agent-default-model = The agent's default model
 option-custom-command-item = Custom command…
 option-custom-path = Custom path…
 option-login-shell = Login shell ({ $shell })
+option-login-shell-not-installed = Login shell ({ $shell }) (not installed)
 option-none = None
 option-not-installed = { $name } (not installed)
 option-project-agent = The project's agent
 option-shell-path = { $name }  { $path }
 option-system-font = System
 option-system-monospace = System monospace
+platform-notification-settings = System Settings > Notifications
 project-active-first-info = Whether this project's worktrees with a terminal open, or with a reported state, are listed above the rest, whatever the global says.
 project-auto-start-create-info = Whether the New Worktree sheet starts with Start an agent on for this project, whatever the global says.
 project-auto-start-tab-info = Whether New Tab, and the first tab of a worktree turned to here, start the agent, whatever the global says.
@@ -665,6 +716,7 @@ project-open-on-select-info = Whether turning to a worktree here with no tabs st
 project-override-help = Override "{ $setting }" for this project
 project-override-same = Same
 project-override-start = Override
+project-open-global = Open { $page } in All Projects
 project-preferred-agent = Preferred agent
 project-preferred-agent-info = New Agent Tab{ $keys } in this project's worktrees starts this agent instead of the global one. None opts the project out.
 project-refresh-from-git = Refresh from git
@@ -679,6 +731,24 @@ project-table-sidebar = Sidebar
 project-table-updating = Updating from base
 project-tint-info = One of the theme's sixteen project icon colours, so a later theme change recolours the icon with it.
 project-tint-label = Tint
+project-tint-slot = { $slot ->
+    [0] Black
+    [1] Red
+    [2] Green
+    [3] Yellow
+    [4] Blue
+    [5] Magenta
+    [6] Cyan
+    [7] White
+    [8] Bright black
+    [9] Bright red
+    [10] Bright green
+    [11] Bright yellow
+    [12] Bright blue
+    [13] Bright magenta
+    [14] Bright cyan
+   *[15] Bright white
+}
 project-use-global = Use the value in the Global column
 project-worktree-path = Worktree path
 project-worktree-path-info = Where this project's worktrees are created. {"{"}project{"}"} is the repository folder name, ~ is home. Relative paths start at the repository. A value the repository ships fills a blank one here.
@@ -816,6 +886,8 @@ worktrees-port-block-size = Port block size
 worktrees-port-block-size-info = How many ports each worktree's block holds. A project counts up from MULTISHELL_PORT, a web server on + 1 and so on. A block that would end past 65535 is not given.
 worktrees-port-block-start = Starting port
 worktrees-port-block-start-info = Each worktree gets a block of ports from here, its first in MULTISHELL_PORT and {"{"}{"{"}port{"}"}{"}"}. A change moves every block's ports; open shells keep theirs until reopened.
+worktrees-without-ports = No port block ending by { $highest } is left for { $names }, so MULTISHELL_PORT is unset there.
+worktrees-without-ports-name = { $worktree } ({ $project })
 worktrees-ports = ports
 worktrees-prefix-example = A branch typed as "{ $typed }" is named { $branch }.
 worktrees-prefix-none = None
@@ -830,6 +902,7 @@ worktrees-send-conflicts-info = When a merge or rebase from the base stops on co
 worktrees-trash-removed = Move a removed worktree to the Trash
 worktrees-trash-removed-info = On, the directory and any uncommitted work can be put back from the Trash. Off, it is deleted outright, for trees too large to keep there. A volume with no Trash deletes it either way.
 project-merge-base-finding = Finding the branch merges are measured against…
+project-no-merge-base = No branch to measure merges against, so no worktree is badged as merged.
 project-merges-measured = Merges are measured against { $branch }.
 project-prefix-example = A branch typed as "{ $typed }" is named { $branch } and goes to { $path }.
 project-prefix-example-from-file = A branch typed as "{ $typed }" is named { $branch } and goes to { $path }. The prefix comes from { $file }.
@@ -851,10 +924,10 @@ error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.
 
     { $error }
-error-host-not-connected = The project's host is not connected. Export again once it is.
+error-export-host-not-connected = The project's host is not connected. Export again once it is.
 shared-settings-title = Trust what { $project }'s { $file } asks for?
 shared-settings-message = The repository asks for this. A hook runs through your shell when a worktree is created or removed, where your own hook for that stage is blank. A linked or copied path is read from your checkout into each new worktree, including files git does not track. An agent it starts runs with your own flags. An action runs through your shell when you pick it.
-shared-settings-more-below = Scroll to read the rest
+sheet-more-below = Scroll to read the rest
 shared-settings-trust = Trust
 shared-settings-stop-trusting = Stop Trusting
 shared-settings-create-run = Its hooks and file lists are used where yours are blank.

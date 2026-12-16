@@ -1,4 +1,7 @@
+mod closing_and_quitting;
+mod no_selection;
 mod trust_question;
+mod unsafe_paste;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -58,7 +61,7 @@ pub(crate) fn store_with_one_project() -> (TempDir, WorkspaceStore) {
     store_with_a_project_on(None)
 }
 
-fn store_with_a_project_on(host: Option<&str>) -> (TempDir, WorkspaceStore) {
+pub(crate) fn store_with_a_project_on(host: Option<&str>) -> (TempDir, WorkspaceStore) {
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) =
         WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));

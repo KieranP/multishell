@@ -91,6 +91,15 @@ const MENU_ORDER: [(Modifier, char, &str); 4] = [
 ];
 
 impl ShortcutModifiers {
+    /// In the order a menu draws them.
+    pub fn glyphs(self) -> String {
+        MENU_ORDER
+            .iter()
+            .filter(|(modifier, _, _)| self.holds(*modifier))
+            .map(|(_, glyph, _)| *glyph)
+            .collect()
+    }
+
     pub const NONE: ShortcutModifiers = ShortcutModifiers {
         control: false,
         option: false,
@@ -199,11 +208,7 @@ impl KeyCombination {
 
     /// As a Mac menu draws it, `⌃⇧⇥`, `⌘K`, `F5`.
     pub fn glyphs(&self) -> String {
-        let mut glyphs: String = MENU_ORDER
-            .iter()
-            .filter(|(modifier, _, _)| self.modifiers.holds(*modifier))
-            .map(|(_, glyph, _)| *glyph)
-            .collect();
+        let mut glyphs = self.modifiers.glyphs();
         match self.key {
             ShortcutKey::Character(character) => glyphs.push_str(&capital_of(character)),
             ShortcutKey::Function(number) => glyphs.push_str(&format!("F{number}")),
@@ -238,6 +243,27 @@ impl KeyCombination {
             }
             *held = true;
         }
+        Some(KeyCombination::new(key, modifiers))
+    }
+}
+
+impl KeyCombination {
+    /// Keys as a menu draws them, `⌃⇧⇥`; `None` for a glyph given twice or no key.
+    pub fn from_glyphs(text: &str) -> Option<KeyCombination> {
+        let mut modifiers = ShortcutModifiers::NONE;
+        let mut rest = text;
+        while let Some((modifier, glyph, _)) = MENU_ORDER
+            .iter()
+            .find(|(_, glyph, _)| rest.starts_with(*glyph))
+        {
+            let held = modifiers.flag(*modifier);
+            if *held {
+                return None;
+            }
+            *held = true;
+            rest = rest.strip_prefix(*glyph)?;
+        }
+        let key = key_named(&rest.to_lowercase())?;
         Some(KeyCombination::new(key, modifiers))
     }
 }
@@ -344,6 +370,25 @@ fn is_format(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_drawn_as_a_menu_draws_them_read_back_as_the_same_keys() {
+        for spelling in [
+            "ctrl+shift+tab",
+            "cmd+backslash",
+            "cmd+k",
+            "cmd+f5",
+            "ctrl+alt+shift+cmd+left",
+            "cmd+space",
+            "cmd+plus",
+        ] {
+            let keys = KeyCombination::from_spelling(spelling).unwrap();
+            assert_eq!(KeyCombination::from_glyphs(&keys.glyphs()), Some(keys));
+        }
+        for text in ["⌘", "⌘⌘K", "⌘KK", "", "K⌘"] {
+            assert_eq!(KeyCombination::from_glyphs(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn glyphs_draw_modifiers_in_menu_order_then_the_capital_or_named_key() {

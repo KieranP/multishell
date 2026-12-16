@@ -1133,3 +1133,69 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 20: `FileRead` carries the file's change
 
 </details>
+
+<details>
+<summary>f87ba13d Projects, the sidebar and every setting from the helper (5h, 5i, 5j, 5k)</summary>
+
+- The helper's `projects` `remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and `ui filter`
+- `config global` `list`, `get` and `set` for every key the Settings pages write
+- A project git cannot read is dimmed with one alert, and listed again each minute until it can be read
+- Removing a project stops its running creates and hooks
+- Daemon protocol 21, for the new window requests
+
+</details>
+
+<details>
+<summary>bbfafcdf Each host asked for its tools, and notification permission (16k)</summary>
+
+- Turning a notification on asks for the permission; the page says where to lift a refusal
+- Integrations say whether `gh` and `circleci` are installed, new enough and logged in on the project's host
+- Shells are searched for on the host's login PATH, and a missing login shell is said
+- A Global value links to the page that sets it; a default branch none was found for is said; worktrees without ports are named
+- Font lists put monospaced families first, mark a missing one and can refresh; the icon palette takes the arrows and Return
+- Recording a shortcut shows the held modifiers and ends on a click elsewhere
+- Removing a project leaves Settings open on All Projects, and Settings opens on the workspace window's screen
+- Daemon protocol 22, for the two new questions to a host
+
+</details>
+
+<details>
+<summary>804dbf5a Find in a terminal's scrollback (3h, part of 3l)</summary>
+
+- A find bar per pane over the engine's own search: matches lit in view, a count, next and previous, Cmd+F over a selection, and keys of their own off macOS.
+- `panes find` and `panes show`, the first answered once the scrollback has been read.
+- The find bar, its actions and its field are one module for file tabs, All changes and panes.
+
+</details>
+
+<details>
+<summary>9b8fa5b5 Fetch, and updating from the base on the host (6h, 20a, part of 20b)</summary>
+
+- A hook starts through the project's Shell setting, or the login shell once that shell is gone.
+- A project's Fetch in its menu and `projects fetch`, with a spinner on its row; it ends once worktrees and merges are read again.
+- The daemon's half of Merge from Base and Rebase onto Base: every refusal checked against git, the base's remote fetched, and a conflict left in progress for someone to resolve. No menu asks for it yet.
+- The tests of an agent's first command run in each shell again. They had all run in `/bin/sh` since a shell could be chosen.
+
+</details>
+
+<details>
+<summary>eb2134db Questions before a quit, a close or an unsafe paste (5g, 17a, 17b)</summary>
+
+- Cmd+Q and the window's close button ask while a shell on this machine is live, and say how many hold a working agent; `multishell quit` still asks nothing.
+- Closing a pane or tab whose agent is working asks first.
+- A paste Ghostty's rule calls unsafe shows its text in a sheet, with Paste on Return; the sheet goes if its pane ends.
+- A placeholder where no worktree is selected, with New Project where there is no project; the project menu's Refresh and Reveal.
+- One module for alerts, in place of a copy of the OK prompt at each caller.
+
+</details>
+
+<details>
+<summary>40fba35d Scroll bars, a hidden tab's file, and review comments kept (12r, 12s, 12t, 12u, 13a)</summary>
+
+- A thumb over the edge of the Files, Changes and Search lists, file tabs and All changes, hiding a second after a scroll unless the system keeps them shown.
+- A tab behind another is struck through once its file goes, and not once it is back.
+- A click on a file, or a switcher row, that opens nothing beeps.
+- A commit in a repository embedded in a worktree reads its open files again.
+- Review comments are read from and written to the files the Swift app kept, byte for byte; one that will not read is set aside with an alert. Nothing writes a comment yet.
+
+</details>

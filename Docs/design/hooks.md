@@ -4,9 +4,11 @@
   Only a pre hook can refuse.
 - **Login and interactive**, or interactive alone for csh and tcsh, which refuse
   `-l` beside `-c`, so the rc files set the environment: a Finder-launched app's
-  bare PATH fails `npm install` on Homebrew or a version manager. With `$SHELL`
-  unset it is zsh, as a terminal's is. Cost: startup time, stderr noise under
-  `-i`, no `.login` for csh.
+  bare PATH fails `npm install` on Homebrew or a version manager. It is the
+  shell the project's panes start (settings.md), so a hook finds the PATH they
+  do, or the login shell once that one is uninstalled. With `$SHELL` unset it is
+  zsh, as a terminal's is. Cost: startup time, stderr noise under `-i`, no
+  `.login` for csh.
 - **The script is sh, which that shell `exec`s**, the text passed in an env var:
   csh takes no newline inside quotes, and an interactive csh expands a `!` in
   them. So a hook reads alike under every login shell, zsh's unmatched glob no

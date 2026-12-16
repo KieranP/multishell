@@ -141,7 +141,8 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
             background = Some(foreground);
             foreground = swapped;
         }
-        if cell.is_selected().unwrap_or(false) {
+        let is_selected = cell.is_selected().unwrap_or(false);
+        if is_selected {
             background = Some(look.theme.selection_background);
             foreground = look.theme.selection_foreground.unwrap_or(foreground);
         }
@@ -168,6 +169,7 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
             underline_color,
             strikethrough: style.strikethrough,
             width,
+            is_selected,
         });
     }
     row

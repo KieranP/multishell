@@ -153,6 +153,7 @@ fn all_projects_row_labels(page: SettingsPage) -> Vec<String> {
         SettingsPage::Appearance => vec![
             t!("appearance-section-theme"),
             t!("appearance-theme"),
+            t!("appearance-theme-files"),
             t!("appearance-section-terminal"),
             t!("appearance-terminal-font"),
             t!("appearance-terminal-size"),
@@ -160,6 +161,7 @@ fn all_projects_row_labels(page: SettingsPage) -> Vec<String> {
             t!("appearance-file-font"),
             t!("appearance-file-size"),
             t!("appearance-section-interface"),
+            t!("appearance-ui-font"),
             t!("appearance-ui-size"),
         ],
         SettingsPage::General => vec![
@@ -332,5 +334,7 @@ mod tests {
         let found = |query| pages_matching(&all, query, |page| search_terms(page, &all));
         assert_eq!(found("diff algorithm"), [SettingsPage::Worktrees]);
         assert_eq!(found("rename model"), [SettingsPage::Agents]);
+        assert_eq!(found("theme files"), [SettingsPage::Appearance]);
+        assert_eq!(found("ui font"), [SettingsPage::Appearance]);
     }
 }

@@ -56,6 +56,10 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
   them back out. The reasons to ask are read again too: what the click or the
   command line's flags agreed to is carried as a consent, and a reason it does
   not cover asks again, or refuses, before git writes.
+- **The check, the fetch and the update are a request each to the worktree's
+  host**: the row names the step, and only the app knows an agent is working. The
+  check reads the branch and resolves the base there, so neither is held against
+  a list the app has yet to read again.
 - **A removal and an update exclude each other**: Remove is off while the app's
   fetch, merge, rebase or Abort runs there, a removal confirmed in its dialog
   meanwhile does nothing, and a removal begun first ends the update silently.

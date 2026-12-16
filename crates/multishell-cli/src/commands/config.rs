@@ -2,7 +2,7 @@
 
 use multishell_daemon::control::ControlRequest;
 
-use super::{CONFIG, not_in_this_build};
+use super::CONFIG;
 use crate::Environment;
 use crate::arguments::project_id;
 use crate::control::ask;
@@ -44,22 +44,24 @@ fn run_project(words: &[String], environment: &Environment) -> Outcome {
 }
 
 fn run_global(words: &[String], environment: &Environment) -> Outcome {
-    match words {
-        [verb, key, value] if verb == "set" => {
-            let request = ControlRequest::WriteGlobalSetting {
-                key: key.clone(),
-                value: value.clone(),
-            };
-            ask(&request, environment)
+    let request = match words {
+        [verb] if verb == "list" => ControlRequest::ReadGlobalSettings { key: None },
+        [verb, key] if verb == "get" => ControlRequest::ReadGlobalSettings {
+            key: Some(key.clone()),
+        },
+        [verb, key, value] if verb == "set" => ControlRequest::WriteGlobalSetting {
+            key: key.clone(),
+            value: value.clone(),
+        },
+        _ => {
+            return Err(UsageError::new(
+                "config global needs: list, get KEY or set KEY VALUE",
+                CONFIG,
+            )
+            .into());
         }
-        [verb] if verb == "list" => Err(not_in_this_build("config global list").into()),
-        [verb, _] if verb == "get" => Err(not_in_this_build("config global get").into()),
-        _ => Err(UsageError::new(
-            "config global needs: list, get KEY or set KEY VALUE",
-            CONFIG,
-        )
-        .into()),
-    }
+    };
+    ask(&request, environment)
 }
 
 #[cfg(test)]

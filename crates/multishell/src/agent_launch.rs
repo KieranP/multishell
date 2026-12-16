@@ -9,7 +9,7 @@ mod host_agents;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use gpui::{App, Global, PromptLevel, Window};
+use gpui::{App, Global, Window};
 use multishell_core::model::tabs::{GroupId, TerminalTab};
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::id::SessionId;
@@ -17,6 +17,7 @@ use multishell_core::shared::layout::SplitAxis;
 use multishell_daemon::HostAgents;
 use multishell_daemon::control::ControlRefusal;
 
+use crate::alerts::show_alert;
 use crate::window_requests::MainWindow;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -235,12 +236,10 @@ pub(crate) fn pane_start(session: SessionId, host: Option<&str>, cx: &mut App) -
 }
 
 pub(crate) fn alert_missing_agent(name: &str, window: &mut Window, cx: &mut App) {
-    let ok = t!("action-ok");
-    drop(window.prompt(
-        PromptLevel::Warning,
+    drop(show_alert(
         &t!("error-not-installed-title", agent = name),
-        Some(&t!("error-agent-not-installed-message", agent = name)),
-        &[ok.as_str()],
+        &t!("error-agent-not-installed-message", agent = name),
+        window,
         cx,
     ));
 }
@@ -253,12 +252,7 @@ pub(crate) fn is_agent_working_in(sessions: &[SessionId], cx: &App) -> bool {
     else {
         return false;
     };
-    let panes = workspace.panes().read(cx);
-    sessions.iter().any(|session| {
-        panes
-            .summary(*session, cx)
-            .is_some_and(|summary| summary.is_agent_working)
-    })
+    workspace.panes().read(cx).is_agent_working_in(sessions, cx)
 }
 
 #[cfg(test)]

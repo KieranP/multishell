@@ -1,6 +1,7 @@
 //! The projects in the sidebar: added from a folder git names a repository,
 //! removed, reordered and collapsed, and which of them are missing from disk.
 
+mod fetch;
 mod remote_project_sheet;
 
 use std::collections::BTreeSet;
@@ -21,31 +22,62 @@ use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
+pub(crate) use fetch::{FetchFailure, fetch, fetch_from_menu, is_fetching};
 pub(crate) use remote_project_sheet::{RemoteProjectSheet, RemoteProjectSheetEvent};
 
-/// Projects whose folder is not there, drawn dimmed. The daemon's watch
-/// says when one goes or comes back.
+/// Projects drawn dimmed: those whose folder is not there, as the daemon's
+/// watch says, and those git could not list when last asked.
 #[derive(Default)]
-struct MissingProjects(BTreeSet<ProjectId>);
+pub(crate) struct MissingProjects {
+    gone: BTreeSet<ProjectId>,
+    unreadable: BTreeSet<ProjectId>,
+}
+
+impl MissingProjects {
+    fn contains(&self, id: &ProjectId) -> bool {
+        self.gone.contains(id) || self.unreadable.contains(id)
+    }
+}
 
 impl Global for MissingProjects {}
 
 pub(crate) fn is_missing(id: &ProjectId, cx: &App) -> bool {
     cx.try_global::<MissingProjects>()
-        .is_some_and(|missing| missing.0.contains(id))
+        .is_some_and(|missing| missing.contains(id))
+}
+
+pub(crate) fn unreadable_projects(cx: &App) -> BTreeSet<ProjectId> {
+    cx.try_global::<MissingProjects>()
+        .map(|missing| missing.unreadable.clone())
+        .unwrap_or_default()
 }
 
 /// Whether the project came back from missing.
 pub(crate) fn set_missing(id: &ProjectId, is_missing: bool, cx: &mut App) -> bool {
-    if !cx.has_global::<MissingProjects>() {
-        cx.set_global(MissingProjects::default());
-    }
-    let missing = &mut cx.global_mut::<MissingProjects>().0;
+    let gone = &mut cx.default_global::<MissingProjects>().gone;
     if is_missing {
-        missing.insert(id.clone());
+        gone.insert(id.clone());
         false
     } else {
-        missing.remove(id)
+        gone.remove(id)
+    }
+}
+
+/// Whether that is news, which the user is told once.
+pub(crate) fn mark_unreadable(id: &ProjectId, cx: &mut App) -> bool {
+    let is_news = cx
+        .default_global::<MissingProjects>()
+        .unreadable
+        .insert(id.clone());
+    cx.refresh_windows();
+    is_news
+}
+
+/// git listed it, or the user asked for an answer again.
+pub(crate) fn clear_unreadable(id: &ProjectId, cx: &mut App) {
+    if unreadable_projects(cx).contains(id) {
+        cx.default_global::<MissingProjects>().unreadable.remove(id);
+        cx.refresh_windows();
     }
 }
 
@@ -121,8 +153,8 @@ async fn add_through(
     Ok(id)
 }
 
-/// Read before the add lets go of a host no project names.
-fn unreachable_reason(host: Option<&str>, cx: &App) -> Option<String> {
+/// An add reads it before letting go of a host no project names.
+pub(crate) fn unreachable_reason(host: Option<&str>, cx: &App) -> Option<String> {
     match Hosts::state_of(host?, cx)? {
         HostState::Unreachable(reason) => Some(reason),
         _ => None,
@@ -167,6 +199,7 @@ pub(crate) fn not_added_alert(
 
 /// Its worktrees, tabs and shells go with it; nothing on disk is touched.
 pub(crate) fn remove_project(id: &ProjectId, cx: &mut App) {
+    worktrees::stop_in_project(id, cx);
     let closed = change(cx, |store| store.remove_project(id)).unwrap_or_default();
     release_review_files(&closed, cx);
     forget_missing(id, cx);
@@ -215,20 +248,18 @@ pub(crate) fn set_expanded(id: &ProjectId, is_expanded: bool, cx: &mut App) {
 
 fn forget_missing(id: &ProjectId, cx: &mut App) {
     if cx.has_global::<MissingProjects>() {
-        cx.global_mut::<MissingProjects>().0.remove(id);
+        let missing = cx.global_mut::<MissingProjects>();
+        missing.gone.remove(id);
+        missing.unreadable.remove(id);
     }
 }
 
 /// `projects list`'s answer, as the Swift app printed it.
 pub(crate) fn project_list(workspace: &SavedWorkspace, cx: &App) -> Value {
-    let missing = cx
-        .try_global::<MissingProjects>()
-        .map(|missing| missing.0.clone())
-        .unwrap_or_default();
-    project_entries(workspace, &missing)
+    project_entries(workspace, |project| is_missing(project, cx))
 }
 
-fn project_entries(workspace: &SavedWorkspace, missing: &BTreeSet<ProjectId>) -> Value {
+fn project_entries(workspace: &SavedWorkspace, is_missing: impl Fn(&ProjectId) -> bool) -> Value {
     let entries: Vec<Value> = workspace
         .projects
         .iter()
@@ -236,7 +267,7 @@ fn project_entries(workspace: &SavedWorkspace, missing: &BTreeSet<ProjectId>) ->
             let path = project.id().display().to_string();
             let mut entry = json!({
                 "id": control_id::project(&path),
-                "isMissing": missing.contains(project.id()),
+                "isMissing": is_missing(project.id()),
                 "name": project.name(),
                 "path": path,
                 "worktreeCount": workspace.worktrees_of(project.id()).count(),
@@ -327,7 +358,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let listed = project_entries(&workspace, &BTreeSet::new());
+        let listed = project_entries(&workspace, |_| false);
 
         assert_eq!(listed[0]["host"], json!("build-box"));
         assert!(listed[1].get("host").is_none());
@@ -348,7 +379,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let listed = project_entries(&workspace, &BTreeSet::from([gone.id().clone()]));
+        let listed = project_entries(&workspace, |project| project == gone.id());
 
         assert_eq!(
             pretty_json(&listed).unwrap(),

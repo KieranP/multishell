@@ -10,7 +10,7 @@ use super::wire_uuid;
 use crate::git::TextSearchQuery;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::json::socket_line;
-use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_core::shared::layout::{ProjectPlacement, SplitAxis, TabPlacement};
 
 /// What the helper names its requests by; a request from a newer one is not
 /// read, its cases possibly meaning something else by now.
@@ -71,6 +71,16 @@ pub enum ControlRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    DescribePane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A pane's find bar, answered with the pane described.
+    FindInPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        action: FindBarAction,
+    },
     ClearPaneState {
         #[serde(with = "wire_uuid")]
         id: Uuid,
@@ -81,6 +91,11 @@ pub enum ControlRequest {
     },
     ClearWorktreeState {
         id: String,
+    },
+    /// Every setting, or the one `key` names.
+    ReadGlobalSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     WriteGlobalSetting {
         key: String,
@@ -98,12 +113,44 @@ pub enum ControlRequest {
         value: String,
     },
     ListProjects {},
+    /// Nothing on disk goes. Refused while an agent in it works, bar `force`.
+    RemoveProject {
+        id: String,
+        force: bool,
+    },
+    MoveProject {
+        id: String,
+        placement: ProjectPlacement,
+        anchor: String,
+    },
+    SetProjectExpanded {
+        id: String,
+        expanded: bool,
+    },
+    SetHiddenSectionExpanded {
+        id: String,
+        expanded: bool,
+    },
+    /// Answered once git has listed its worktrees again.
+    RefreshProject {
+        id: String,
+    },
+    /// The sidebar's rows as drawn.
+    ListSidebar {},
+    /// As typed in the sidebar's field; empty closes it.
+    FilterSidebar {
+        text: String,
+    },
     /// An absolute path; the app finds the repository's main worktree. On
     /// `host`, as ssh names it, where given; else on the asking helper's host.
     AddProject {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
+    },
+    /// Answered once its worktrees and merges are read again.
+    FetchProject {
+        id: String,
     },
     /// Every worktree, or one project's by its control id.
     ListWorktrees {
@@ -643,6 +690,12 @@ mod tests {
                 r#"{"request":{"addProject":{"host":"me@build-box","path":"/srv/widgets"}},"v":1}"#,
             ),
             (
+                ControlRequest::FetchProject {
+                    id: "p-3f9a2c1d".to_owned(),
+                },
+                r#"{"request":{"fetchProject":{"id":"p-3f9a2c1d"}},"v":1}"#,
+            ),
+            (
                 ControlRequest::ListWorktrees { project: None },
                 r#"{"request":{"listWorktrees":{}},"v":1}"#,
             ),
@@ -804,6 +857,19 @@ mod tests {
                     title: None,
                 },
                 format!(r#"{{"request":{{"renameTab":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::DescribePane { id: id() },
+                format!(r#"{{"request":{{"describePane":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::FindInPane {
+                    id: id(),
+                    action: FindBarAction::Next {},
+                },
+                format!(
+                    r#"{{"request":{{"findInPane":{{"action":{{"next":{{}}}},"id":"{id_text}"}}}},"v":1}}"#
+                ),
             ),
             (
                 ControlRequest::ClearPaneState { id: id() },
@@ -999,6 +1065,61 @@ mod tests {
                 r#"{"request":{"quickSwitcher":{"_0":{"choosesSelected":false}}},"v":1}"#,
             ),
             (
+                ControlRequest::ReadGlobalSettings { key: None },
+                r#"{"request":{"readGlobalSettings":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ReadGlobalSettings {
+                    key: Some("themeID".to_owned()),
+                },
+                r#"{"request":{"readGlobalSettings":{"key":"themeID"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::RemoveProject {
+                    id: "p-89abcdef".to_owned(),
+                    force: true,
+                },
+                r#"{"request":{"removeProject":{"force":true,"id":"p-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::MoveProject {
+                    id: "p-89abcdef".to_owned(),
+                    placement: ProjectPlacement::Above,
+                    anchor: "p-01234567".to_owned(),
+                },
+                r#"{"request":{"moveProject":{"anchor":"p-01234567","id":"p-89abcdef","placement":{"above":{}}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetProjectExpanded {
+                    id: "p-89abcdef".to_owned(),
+                    expanded: false,
+                },
+                r#"{"request":{"setProjectExpanded":{"expanded":false,"id":"p-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetHiddenSectionExpanded {
+                    id: "p-89abcdef".to_owned(),
+                    expanded: true,
+                },
+                r#"{"request":{"setHiddenSectionExpanded":{"expanded":true,"id":"p-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::RefreshProject {
+                    id: "p-89abcdef".to_owned(),
+                },
+                r#"{"request":{"refreshProject":{"id":"p-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ListSidebar {},
+                r#"{"request":{"listSidebar":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::FilterSidebar {
+                    text: "feat".to_owned(),
+                },
+                r#"{"request":{"filterSidebar":{"text":"feat"}},"v":1}"#,
+            ),
+            (
                 ControlRequest::DismissPresentation {},
                 r#"{"request":{"dismissPresentation":{}},"v":1}"#,
             ),
@@ -1047,7 +1168,7 @@ mod tests {
             None
         );
         assert_eq!(
-            ControlRequest::parse(r#"{"request":{"listSidebar":{}},"v":1}"#),
+            ControlRequest::parse(r#"{"request":{"noSuchRequest":{}},"v":1}"#),
             None
         );
         assert_eq!(

@@ -3,9 +3,7 @@
 
 use std::path::Path;
 
-use gpui::{
-    AnyElement, ClipboardItem, Context, PromptLevel, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, ClipboardItem, Context, SharedString, Window, div, prelude::*, px};
 use multishell_core::shared::agents::agent;
 use multishell_daemon::agent_hooks::{
     AgentHookChange, AgentHookFile, AgentHookIntegration, AgentHookRefusal, InstallState,
@@ -21,6 +19,7 @@ use super::form::{
 use super::location::SettingsSection;
 use super::window::SettingsView;
 use crate::agent_launch::known_agents;
+use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::components::popover::Popover;
 use crate::hosts::Hosts;
@@ -246,14 +245,7 @@ fn change(
                 Ok(files) => view.agent_hook_files = files,
                 Err(ClientError::Refused(RequestFailure::AgentHooks(refusal))) => {
                     let (title, message) = refusal_alert(&refusal, home().as_deref());
-                    let ok = t!("action-ok");
-                    drop(window.prompt(
-                        PromptLevel::Critical,
-                        &title,
-                        Some(&message),
-                        &[ok.as_str()],
-                        cx,
-                    ));
+                    drop(show_alert(&title, &message, window, cx));
                     page_opened(SettingsSection::AgentHooks, cx);
                 }
                 Err(error) => log_error("changing an agent's hooks", &error),
@@ -298,14 +290,7 @@ fn install_command_line_tool(
         let _closed = view.update_in(cx, |view, window, cx| {
             view.is_installing_command_line_tool = false;
             if let Some((title, message)) = install_failure_alert(&outcome) {
-                let ok = t!("action-ok");
-                drop(window.prompt(
-                    PromptLevel::Critical,
-                    &title,
-                    Some(&message),
-                    &[ok.as_str()],
-                    cx,
-                ));
+                drop(show_alert(&title, &message, window, cx));
             }
             read_command_line_tool(cx);
         });

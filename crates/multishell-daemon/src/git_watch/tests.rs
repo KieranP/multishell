@@ -408,6 +408,60 @@ async fn a_forced_read_answers_even_behind_another_window() {
     );
 }
 
+#[tokio::test]
+async fn a_forced_branch_read_answers_after_the_merges_it_moved_are_sent() {
+    let (_scratch, top) = repository();
+    let tree = linked_worktree(&top, "work");
+    git_in(&tree, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    git_in(
+        &top,
+        &["merge", "-q", "--no-ff", "-m", "merge work", "work"],
+    );
+    let worktrees = vec![worktree(&top, "main", true), worktree(&tree, "work", false)];
+    let mut watch = watching(order_of(&top, worktrees, false)).await;
+
+    watch.client.read_branches(top.clone()).await.unwrap();
+
+    let mut heard_merges = false;
+    while let Ok(event) = watch.events.try_recv() {
+        heard_merges |= matches!(event, GitStateEvent::Merges { .. });
+    }
+    assert!(heard_merges);
+}
+
+#[tokio::test]
+async fn a_branch_read_of_a_project_not_watched_is_answered() {
+    let (_scratch, top) = repository();
+    let watch = watching(order_of(&top, Vec::new(), false)).await;
+
+    let reading = watch.client.read_branches(top.join("elsewhere"));
+
+    let answered = tokio::time::timeout(PATIENCE, reading).await;
+    assert!(matches!(answered, Ok(Ok(()))));
+}
+
+#[tokio::test]
+async fn a_branch_read_asked_amid_a_scan_waits_for_one_begun_after_it() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames, git_on_path());
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
+        .await;
+    watch.start_scan(&top);
+    let (reply, _answer) = oneshot::channel();
+    watch.force_scan(&top, reply);
+
+    let first = finished_within(&mut watch, PATIENCE).await.unwrap();
+    watch.finish(first).await;
+    let answered_by_the_first = watch.askers_to_answer.len();
+    let second = finished_within(&mut watch, PATIENCE).await.unwrap();
+    watch.finish(second).await;
+
+    assert_eq!(answered_by_the_first, 0);
+    assert_eq!(watch.askers_to_answer.len(), 1);
+}
+
 #[test]
 fn changes_gather_for_the_next_read_until_a_whole_read_covers_them() {
     let mut pending = Pending::Paths(vec![PathBuf::from("a")]);
@@ -730,4 +784,42 @@ async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
     watch.client.watch_git(order_of(&top, vec![shown], true));
 
     watch.status_where(&top, |it| it.untracked == 1).await;
+}
+
+#[tokio::test]
+async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_its_return() {
+    let (_scratch, top) = repository();
+    let (frames, _frames) = tokio::sync::mpsc::channel(64);
+    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut finished = watch.finished_reads.take().unwrap();
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
+        .await;
+    let relists = |watch: &mut GitWatch| {
+        std::mem::take(&mut watch.outbox)
+            .into_iter()
+            .filter(|event| matches!(event, GitStateEvent::WorktreesChanged { .. }))
+            .count()
+    };
+    let aside = top.join("git-aside");
+    std::fs::rename(top.join(".git"), &aside).unwrap();
+    relists(&mut watch);
+
+    watch.check_git_directories().await;
+    assert_eq!(relists(&mut watch), 1);
+    assert!(watch.projects[&top].common.is_none());
+
+    watch.check_git_directories().await;
+    assert_eq!(relists(&mut watch), 0);
+
+    std::fs::rename(&aside, top.join(".git")).unwrap();
+    watch.check_git_directories().await;
+    while watch.projects[&top].common.is_none() {
+        let done = tokio::time::timeout(PATIENCE, finished.recv())
+            .await
+            .expect("the git directory was found in time")
+            .unwrap();
+        watch.finish(done).await;
+    }
+    assert!(relists(&mut watch) >= 1);
 }

@@ -176,6 +176,13 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NothingPresented {} => {
             "no alert, dialog, sheet, quick switcher or name field is up".to_owned()
         }
+        ControlRefusal::NoHiddenWorktrees { id } => format!(
+            "project {id} has no hidden worktrees; `multishell worktrees hide WORKTREE_ID` hides one"
+        ),
+        ControlRefusal::ProjectBesideItself { id } => {
+            format!("project {id} moves beside another project, not itself")
+        }
+        ControlRefusal::ProjectFolderMissing { id } => format!("project {id}'s folder is gone"),
         ControlRefusal::ProjectWithNoWorktree { id } => {
             format!("project {id} has no worktree to show")
         }
