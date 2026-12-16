@@ -693,16 +693,19 @@ capture.sh does.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
-  - [ ] A group's position, the drop bands, file and All changes tabs, and the
-        find bar's match count.
+  - [x] A group's position, the drop bands, file and All changes tabs.
+  - [x] The worktree header, menus, text fields and placeholders.
+  - [ ] The find bar's match count.
   - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
-  - [ ] Dashboard cards and columns, and each worker behind the worker chip.
+  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+        behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints.
-  - [ ] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
-        Failure on a worktree, Rename on a tab, Move Up and Down on an action.
+  - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
+        Failure on a worktree, Rename on a tab.
+  - [ ] Move Up and Down on an action, and the play button and its badge.
 
 </details>
 

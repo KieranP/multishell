@@ -13,8 +13,8 @@ use std::rc::Rc;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, ScrollEvent, SharedString, Subscription, UTF16Selection, Window, actions, div,
-    prelude::*, px, size,
+    Point, Render, Role, ScrollEvent, SharedString, Subscription, UTF16Selection, Window, actions,
+    div, prelude::*, px, size,
 };
 
 use crate::app::Shortcut;
@@ -494,7 +494,18 @@ impl Render for TextField {
             Some(_) => MULTI_LINE_KEY_CONTEXTS,
             None => KEY_CONTEXT,
         };
+        let role = match self.line_limits {
+            Some(_) if self.is_read_only => Role::Label,
+            Some(_) => Role::MultilineTextInput,
+            None => Role::TextInput,
+        };
         div()
+            .id("text-field")
+            .role(role)
+            .when(!self.placeholder.is_empty(), |field| {
+                field.aria_label(self.placeholder.clone())
+            })
+            .aria_value(self.text().to_owned())
             .key_context(key_context)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)

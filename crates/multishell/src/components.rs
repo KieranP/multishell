@@ -17,6 +17,7 @@ pub(crate) mod placeholder;
 pub(crate) mod pop_up_button;
 pub(crate) mod popover;
 pub(crate) mod row_insertion;
+pub(crate) mod screen_reader;
 pub(crate) mod scroll_bar;
 pub(crate) mod segmented_control;
 pub(crate) mod sheet;

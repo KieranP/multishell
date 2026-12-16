@@ -1,6 +1,7 @@
 mod closing_and_quitting;
 mod no_selection;
 mod presentations;
+mod screen_reader;
 mod trust_question;
 mod unsafe_paste;
 mod worktree_menu;

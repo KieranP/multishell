@@ -27,8 +27,7 @@ use super::sidebar::SIDEBAR_WIDTH;
 use super::{action_keys, agent_hooks, app_pages, fonts, host_tools, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
-    scrolling_context_menu,
+    ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
@@ -495,7 +494,7 @@ impl SettingsView {
                         cx.notify();
                     }),
                 )
-                .with_mark(check_mark(is_chosen, MARK_SIZE, colors.text))
+                .with_check(is_chosen, MARK_SIZE, colors.text)
             })
             .collect()
     }

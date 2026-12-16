@@ -7,8 +7,8 @@ bottom.
 The Rust app has the Actions page, its Keys column and drag reordering
 included, and the file's actions listed under the user's own, but no play menu or
 runs yet.
-GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
-Move Down on a row until it does.
+A screen reader gets no Move Up and Move Down on a row yet;
+appearance/screen-reader.md says how a row offers one.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.

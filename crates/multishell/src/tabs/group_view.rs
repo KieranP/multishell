@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels, Point, div,
+    AnyElement, Context, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels, Point, Role, div,
     prelude::*, px, svg,
 };
 use multishell_core::model::tabs::{GroupId, PaneNode, TabId};
@@ -26,7 +26,9 @@ use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::split_divider::{SplitDividerLook, split_divider};
 use crate::icons::Icon;
+use crate::spoken::{new_tab_group_band, tab_group};
 use crate::theme::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
+use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
 /// How a pane tree marks the pane the keyboard is in.
@@ -78,6 +80,7 @@ impl TabArea {
                 );
             }
             let width = widths[index] as f32;
+            let spoken_position = tab_group(index + 1, groups.len(), group.is_focused);
             row = row.child(
                 div()
                     .flex()
@@ -85,7 +88,7 @@ impl TabArea {
                     .flex_none()
                     .w(px(width))
                     .h_full()
-                    .child(self.strip(group, width, cx))
+                    .child(self.strip(group, spoken_position, width, cx))
                     .child(self.group_body(group, width, look, cx)),
             );
         }
@@ -196,6 +199,10 @@ impl TabArea {
             .bg(look.background)
             .children(content)
             .debug_selector(move || format!("group-body {id}"))
+            .when(self.tab_drag.is_some(), |body| {
+                body.role(Role::Group)
+                    .aria_label(t!("tab-move-to-this-group"))
+            })
             // A pane takes the focus itself; in the capture phase, as a file's
             // text keeps the click that selects in it.
             .when(!holds_panes, |body| {
@@ -362,6 +369,12 @@ fn band(
         TabPlacement::After => edge.left_0(),
     };
     let strip = div()
+        .id(match placement {
+            TabPlacement::Before => "band-before",
+            TabPlacement::After => "band-after",
+        })
+        .role(Role::Group)
+        .aria_label(new_tab_group_band(placement))
         .absolute()
         .top_0()
         .bottom_0()
