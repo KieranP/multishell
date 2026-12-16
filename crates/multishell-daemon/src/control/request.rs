@@ -306,6 +306,12 @@ pub enum ControlRequest {
     SetDebugTools {
         enabled: bool,
     },
+    /// The newest `last` the debug tools took, oldest first.
+    DebugSamples {
+        last: usize,
+    },
+    /// What the app's memory is held by, as of the last sample.
+    DebugMemory {},
     /// The banners posted this run and the Dock badge.
     DebugNotifications {},
     /// A state for the pane its session names, as a hook reporting it would.
@@ -875,6 +881,14 @@ mod tests {
             (
                 ControlRequest::SetDebugTools { enabled: true },
                 r#"{"request":{"setDebugTools":{"enabled":true}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugSamples { last: 3 },
+                r#"{"request":{"debugSamples":{"last":3}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugMemory {},
+                r#"{"request":{"debugMemory":{}},"v":1}"#,
             ),
             (
                 ControlRequest::DebugNotifications {},

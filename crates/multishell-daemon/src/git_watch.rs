@@ -20,6 +20,7 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 
+use crate::debug_counts::DebugCounters;
 use crate::git::{
     BranchScan, MergeState, UntrackedLineMemo, WorktreeStatus, git_executable, merge_read_slots,
     read_merges, read_status, scan_branches,
@@ -65,11 +66,14 @@ enum Command {
 }
 
 impl GitWatchHandle {
-    pub(crate) fn start(frames: mpsc::Sender<Frame>) -> GitWatchHandle {
+    pub(crate) fn start(
+        frames: mpsc::Sender<Frame>,
+        counters: Arc<DebugCounters>,
+    ) -> GitWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             let git = git_executable().await;
-            GitWatch::new(frames, git).run(received).await;
+            GitWatch::new(frames, git, counters).run(received).await;
         });
         GitWatchHandle(commands)
     }
@@ -218,10 +222,15 @@ struct GitWatch {
     scan_slots: Arc<Semaphore>,
     merge_log: MergeReadLog,
     ticks: u64,
+    counters: Arc<DebugCounters>,
 }
 
 impl GitWatch {
-    fn new(frames: mpsc::Sender<Frame>, git: Option<PathBuf>) -> GitWatch {
+    fn new(
+        frames: mpsc::Sender<Frame>,
+        git: Option<PathBuf>,
+        counters: Arc<DebugCounters>,
+    ) -> GitWatch {
         let (finished, finished_reads) = mpsc::unbounded_channel();
         GitWatch {
             git,
@@ -241,6 +250,7 @@ impl GitWatch {
             scan_slots: Arc::new(Semaphore::new(SCAN_WIDTH)),
             merge_log: MergeReadLog::new(MERGE_READ_BUDGET),
             ticks: 0,
+            counters,
         }
     }
 
@@ -947,6 +957,8 @@ impl GitWatch {
             WatcherBatch::Changed(paths) => reported_paths(&paths, &worktrees, &git_directories),
             WatcherBatch::Everything => worktrees.into_iter().chain(git_directories).collect(),
         };
+        self.counters
+            .note_file_events(changed.iter().collect::<HashSet<_>>().len());
         self.check_presence().await;
         self.read_moved_shared_settings().await;
         if changed.is_empty() {

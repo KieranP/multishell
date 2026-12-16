@@ -717,7 +717,7 @@ capture.sh does.
 
 - [x] 18a. Turning them on and off for the launch, from the View menu and
       `debug tools`; `info` reporting it.
-- [ ] 18b. The sampler, once a second, kept 15 minutes, off dropping every
+- [x] 18b. The sampler, once a second, kept 15 minutes, off dropping every
       sample: CPU by thread, memory, memory pressure, disk, wakeups, threads,
       open files, peak memory, file events and frame rate; processes matched to
       panes; the app's own memory by part, file tabs included.

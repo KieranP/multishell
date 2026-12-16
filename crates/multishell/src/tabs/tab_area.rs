@@ -838,6 +838,16 @@ impl TabArea {
         self.all_changes_tabs.get(&id)
     }
 
+    /// What its file and All changes tabs keep of the files they show.
+    pub(crate) fn file_content_memory(&self, cx: &App) -> u64 {
+        let files = self.file_tabs.values();
+        let all_changes = self.all_changes_tabs.values();
+        files
+            .map(|tab| tab.read(cx).content_memory())
+            .chain(all_changes.map(|tab| tab.read(cx).content_memory()))
+            .sum()
+    }
+
     fn tab_focus_handle(&self, id: TabId, cx: &App) -> Option<FocusHandle> {
         match (self.file_tabs.get(&id), self.all_changes_tabs.get(&id)) {
             (Some(view), _) => Some(view.focus_handle(cx)),

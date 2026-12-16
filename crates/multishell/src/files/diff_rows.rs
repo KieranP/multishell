@@ -134,6 +134,16 @@ pub(crate) struct FileRows {
     pub(crate) marks_staging: bool,
 }
 
+impl FileRows {
+    /// The text's bytes, which the split's rows share.
+    pub(crate) fn text_memory(&self) -> u64 {
+        self.unified
+            .iter()
+            .map(|row| row.text.len() + row.source.as_ref().map_or(0, String::len))
+            .sum::<usize>() as u64
+    }
+}
+
 /// A line cut to the limit, with where its tabs were, so a range found in
 /// it can be moved onto the drawn text.
 pub(crate) struct CutLine {

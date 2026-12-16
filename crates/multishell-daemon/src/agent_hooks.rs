@@ -28,6 +28,7 @@ pub(crate) use host_hooks::{change_hooks, hook_files};
 pub use installation::InstallState;
 pub use integration::AgentHookIntegration;
 pub use payload::AgentHookPayload;
+pub(crate) use process_table::process_arguments;
 pub use process_table::reporting_pid;
 pub use reports::HookContext;
 

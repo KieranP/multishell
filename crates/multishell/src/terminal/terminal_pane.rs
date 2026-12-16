@@ -22,6 +22,7 @@ use gpui::{
 };
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::id::SessionId as PaneId;
 use multishell_daemon::{
     Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
     StateNews, TerminalSize,
@@ -40,6 +41,7 @@ use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::text_field;
+use crate::debug_tools::LivePane;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
 use crate::theme::Theme;
@@ -344,6 +346,15 @@ impl TerminalPane {
 
     pub(crate) fn has_shell(&self) -> bool {
         self.session.is_some()
+    }
+
+    pub(crate) fn live_pane(&self, pane: PaneId) -> Option<LivePane> {
+        Some(LivePane {
+            pane,
+            session: self.session?,
+            is_local: self.home.host.is_none(),
+            terminal_memory: self.screen.as_ref().and_then(Screen::memory),
+        })
     }
 
     /// The user's own clear of the pane's state, for a dot they have dealt with.

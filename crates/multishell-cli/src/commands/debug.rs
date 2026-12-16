@@ -1,4 +1,5 @@
-//! `debug tools`, the View menu's item; `debug screenshot`, drawn by the app and written
+//! `debug tools`, the View menu's item; `debug samples` and `debug memory`, what they
+//! measured; `debug screenshot`, drawn by the app and written
 //! here, so the app never writes a path a request names; `debug notifications`; and
 //! `debug report`, a state as a hook sends it.
 
@@ -26,9 +27,9 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
 /// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 7] = [
-    "git", "info", "log", "mark", "memory", "samples", "services",
-];
+const LATER_SUBCOMMANDS: [&str; 5] = ["git", "info", "log", "mark", "services"];
+/// And the options of its `debug samples`.
+const LATER_SAMPLES_OPTIONS: [&str; 3] = ["--follow", "--count", "--summary"];
 
 pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outcome {
     match arguments.split_first() {
@@ -42,6 +43,12 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
             &ControlRequest::SetDebugTools { enabled: false },
             environment,
         ),
+        Some((subcommand, rest)) if subcommand == "samples" => {
+            ask(&samples_request(rest)?, environment)
+        }
+        Some((subcommand, [])) if subcommand == "memory" => {
+            ask(&ControlRequest::DebugMemory {}, environment)
+        }
         Some((subcommand, [])) if subcommand == "notifications" => {
             ask(&ControlRequest::DebugNotifications {}, environment)
         }
@@ -55,6 +62,19 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         )
         .into()),
     }
+}
+
+fn samples_request(arguments: &[String]) -> Result<ControlRequest, UsageError> {
+    let later = arguments
+        .iter()
+        .find(|word| LATER_SAMPLES_OPTIONS.contains(&word.as_str()));
+    if let Some(later) = later {
+        return Err(not_in_this_build(&format!("{DEBUG} samples {later}")));
+    }
+    let options = CommandOptions::parse(arguments, &["last"], &[], DEBUG)?;
+    Ok(ControlRequest::DebugSamples {
+        last: options.count("last")?.unwrap_or(1),
+    })
 }
 
 /// Through the app's own handling of a hook's report, so the dot, banner

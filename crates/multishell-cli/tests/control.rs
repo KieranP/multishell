@@ -46,7 +46,7 @@ fn each_command_asks_for_what_its_words_say() {
         restart,
         force,
     };
-    let lines: [(&[&str], ControlRequest); 53] = [
+    let lines: [(&[&str], ControlRequest); 56] = [
         (
             &["actions", "list", "w-89abcdef"],
             ControlRequest::ListActions {
@@ -81,6 +81,15 @@ fn each_command_asks_for_what_its_words_say() {
             &["debug", "tools", "off"],
             ControlRequest::SetDebugTools { enabled: false },
         ),
+        (
+            &["debug", "samples"],
+            ControlRequest::DebugSamples { last: 1 },
+        ),
+        (
+            &["debug", "samples", "--last", "30"],
+            ControlRequest::DebugSamples { last: 30 },
+        ),
+        (&["debug", "memory"], ControlRequest::DebugMemory {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
             &["projects", "add", "/repo"],
@@ -576,7 +585,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 75] = [
+    let lines: [&[&str]; 78] = [
         &["actions"],
         &["actions", "list"],
         &["actions", "list", "w-89abcdef", "--all"],
@@ -652,6 +661,9 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["debug", "screenshot", "--pane", "not-an-id"],
         &["debug", "screenshot", "--settings", "--pane", &tab],
         &["debug", "tools", "maybe"],
+        &["debug", "samples", "--last", "0"],
+        &["debug", "samples", "--follow"],
+        &["debug", "memory", "now"],
     ];
     for line in lines {
         let (output, requests) = asked(line, ControlReply::done());

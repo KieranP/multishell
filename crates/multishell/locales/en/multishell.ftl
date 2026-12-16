@@ -733,6 +733,7 @@ appearance-ui-font = UI font
 appearance-ui-font-info = The sidebar's, the tabs', the headers' and the panels'. Code, paths and the settings window keep their own.
 appearance-ui-size = UI size
 appearance-ui-size-info = Sidebar, tabs and header. Row heights follow it.
+debug-location = { $project } / { $worktree }
 diff-algorithm-histogram = Histogram
 diff-algorithm-minimal = Minimal
 diff-algorithm-myers = Myers (git's default)

@@ -64,7 +64,10 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   SIGCHLD on macOS and through a pidfd on Linux. A child let go of unawaited
   is reaped by tokio when it ends.
 - **The macOS process table comes from `sysinfo`**: Darwin's sysctl and
-  libproc reads have no safe binding in libc or rustix.
+  libproc reads have no safe binding in libc or rustix. The debug tools' own
+  readings come from `libproc` and `sysctl`, as sysinfo has no footprint,
+  wakeups, threads or memory regions. `libproc` runs bindgen, so a macOS build
+  needs the libclang that comes with Xcode or its command line tools.
 - **Fluent for user-visible words**, in the app's `words` module, looked up by
   key at the call site. The helper speaks English, as design/translation.md
   says. Counted forms are Fluent plurals. design/translation.md's rules hold

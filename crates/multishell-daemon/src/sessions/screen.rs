@@ -61,6 +61,19 @@ pub(super) struct ClipboardQuestion {
     pub(super) refusal: Vec<u8>,
 }
 
+/// What a terminal's pages and images hold, its other screen included. It
+/// looks at every page, so it is for a reading a second and no more.
+pub fn held_memory(terminal: &Terminal<'_>) -> Option<u64> {
+    let usage = terminal.memory_usage().ok()?;
+    let screens = [usage.primary, usage.alternate];
+    Some(
+        screens
+            .iter()
+            .map(|screen| screen.resident_bytes + screen.image_bytes)
+            .sum(),
+    )
+}
+
 impl effect::OnPtyWrite for Answers {
     fn on_pty_write(&mut self, _terminal: &Terminal<'_>, data: &[u8]) {
         if self.is_refusing.get() {
@@ -234,6 +247,11 @@ impl Screen {
 
     pub(super) fn size(&self) -> TerminalSize {
         self.size
+    }
+
+    /// Both screens, their scrollback and images.
+    pub(super) fn memory(&self) -> Option<u64> {
+        held_memory(&self.terminal)
     }
 
     /// Parses the program's output; returns what it asked to be answered.

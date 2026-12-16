@@ -42,6 +42,7 @@ use crate::worktrees::{
 
 mod action_requests;
 mod board_requests;
+mod debug_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
@@ -235,6 +236,8 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             set_debug_tools_on(enabled, cx);
             ControlReply::done()
         }
+        ControlRequest::DebugSamples { last } => debug_requests::samples(last, cx),
+        ControlRequest::DebugMemory {} => debug_requests::memory(cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),
         ControlRequest::ReportPaneState { report } => {
             return board_requests::report_pane_state(*report, ask, client, cx);

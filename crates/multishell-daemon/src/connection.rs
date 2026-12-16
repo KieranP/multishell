@@ -251,7 +251,9 @@ async fn answer(
                 .watch_worktrees(connection, outgoing.clone(), &order)
                 .await;
             git_watch
-                .get_or_insert_with(|| GitWatchHandle::start(outgoing.clone()))
+                .get_or_insert_with(|| {
+                    GitWatchHandle::start(outgoing.clone(), daemon.debug_counters.clone())
+                })
                 .order(order);
             Ok(ReplyBody::Done)
         }
@@ -287,6 +289,14 @@ async fn answer(
             }
             None => Ok(ReplyBody::Done),
         },
+        RequestBody::ReadDebugCounts => {
+            let sessions = sessions.clone();
+            let counters = daemon.debug_counters.clone();
+            let answering =
+                async move { Ok(ReplyBody::DebugCounts(counters.read(&sessions).await)) };
+            reply_once_answered(request.id, answering, outgoing);
+            return;
+        }
         RequestBody::WriteNote { name, text } => {
             let drops = daemon.drops_directory.clone();
             let answering = answer_write_note(drops, name, text);
