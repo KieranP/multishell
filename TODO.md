@@ -48,8 +48,8 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670; since then lint and the tests near each change have, 1,070 at
-  12609936 and 497 at 164111e2. On macOS the whole suite last ran after 17f;
+  at abe53670; since then lint and the tests near each change have, 1,855
+  at c048d76b. On macOS the whole suite last ran after 17f;
   each merge since has run only the tests near it.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
@@ -65,8 +65,6 @@ To run once:
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
   would take from them have landed, but for 3m and 18c.
-- The agents' worktrees, caches and `port-*` branches removed, with
-  `settings-16j` and `settings-16k`.
 
 </details>
 

@@ -49,21 +49,10 @@ done. What is open:
 - **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
   run on this machine for remote projects, and the crates to split out.
 
-Work in progress is in worktrees under `.claude/worktrees/` of the main
-checkout, each on a `port-*` branch, with its uncommitted changes there. Before
-starting an item, check that none of them holds it:
-
-| Worktree         | Holds                                                        |
-| ---------------- | ------------------------------------------------------------ |
-| `step-3`         | merged, nothing uncommitted; next, 3m's images               |
-| `rendered-pages` | merged, nothing uncommitted                                  |
-| `step-12`        | merged, nothing uncommitted                                  |
-| `parity`         | nothing uncommitted, free                                    |
-| `parity-2`       | merged, nothing uncommitted; next, 22e's wording             |
-| `files-parity`   | merged, nothing uncommitted; next, 22f's idle shell          |
-| `step-2`         | nothing uncommitted, free                                    |
-| `step-16`        | nothing uncommitted; next, 22e's search and missing tests    |
-| `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
+No work is in progress. New work goes in a worktree made from `rust` under
+`.claude/worktrees/` of the main checkout, on a `port-*` branch, and is listed
+here while it is open. `linux-check` there is a checkout of `rust` for Linux
+runs, never edited.
 
 ## What binds and what does not
 
