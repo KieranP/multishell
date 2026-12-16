@@ -37,11 +37,7 @@ impl TerminalPane {
 
     /// Never asked about: no request waits on a dialog.
     pub(crate) fn paste_from_helper(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        if self.screen.is_none() {
-            return false;
-        }
-        self.paste_unasked(text, cx);
-        true
+        self.paste_unasked(text, cx)
     }
 
     /// Each key in turn, a keybind taking its own as under a person's hands.

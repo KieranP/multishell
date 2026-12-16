@@ -229,14 +229,16 @@ impl TerminalPane {
         true
     }
 
-    pub(crate) fn paste_unasked(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// `false` where no session took it: none has started, or its host is away.
+    pub(crate) fn paste_unasked(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let Some(screen) = &mut self.screen else {
-            return;
+            return false;
         };
         let bytes = screen.encode_paste(text);
         screen.scroll(ScrollViewport::Bottom);
-        self.send(bytes);
+        let is_taken = self.send(bytes);
         cx.notify();
+        is_taken
     }
 
     /// The cursor's cell in the window, where an input method puts its

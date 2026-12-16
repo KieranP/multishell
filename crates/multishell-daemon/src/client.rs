@@ -690,6 +690,14 @@ impl Client {
         }
     }
 
+    /// A file called `name` in the host's drops directory, where it was put.
+    pub async fn write_note(&self, name: String, text: String) -> Result<PathBuf, ClientError> {
+        match self.request(RequestBody::WriteNote { name, text }).await? {
+            ReplyBody::NoteWritten { file } => Ok(file),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     /// Asked once of the login shell a daemon runs, the answer kept after.
     pub fn find_agents(&self) -> impl Future<Output = Result<HostAgents, ClientError>> + use<> {
         let reply = self.request(RequestBody::FindAgents);

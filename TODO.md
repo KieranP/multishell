@@ -460,7 +460,7 @@ capture.sh does.
         (Modified); a click opening the tab at the card, outlined.
   - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
 - [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
-  - [ ] A Markdown file in the drops folder and a mention pasted into the chosen
+  - [x] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.
   - [ ] One agent picker for the three pages, each agent with its tab and state,
         starting on the agent last focused.

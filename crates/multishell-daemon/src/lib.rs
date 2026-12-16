@@ -11,6 +11,7 @@ mod client;
 mod connection;
 pub mod control;
 mod daemon;
+pub mod drops_directory;
 mod editor_detection;
 mod editor_launch;
 mod executable;

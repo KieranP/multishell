@@ -481,6 +481,7 @@ fn daemon_setup() -> DaemonSetup {
         socket,
         helper: own_helper(),
         integration_folder: None,
+        drops_directory: None,
         finds_git_through_login_shell: true,
     }
 }

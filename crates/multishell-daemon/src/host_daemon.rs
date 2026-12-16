@@ -92,11 +92,12 @@ pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaem
         .enable_all()
         .build()?;
     // The helper's usual socket, so a hook or a shell outside a session finds it.
-    let helper_socket = StatePaths::for_this_build().map(|paths| paths.socket_file());
+    let paths = StatePaths::for_this_build();
     let setup = DaemonSetup {
-        socket: helper_socket,
+        socket: paths.as_ref().map(StatePaths::socket_file),
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
+        drops_directory: paths.as_ref().map(StatePaths::drops_directory),
         finds_git_through_login_shell: true,
     };
     runtime.block_on(serve_until_idle(&folder, &setup, idle_exit))
