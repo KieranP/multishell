@@ -12,6 +12,7 @@ use crate::debug_counts::DebugCounters;
 use crate::helper_socket::{
     SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
 };
+use crate::services::ServiceWatchSetup;
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
 use crate::worktree_requests::RunningOperations;
@@ -30,9 +31,9 @@ pub struct DaemonSetup {
     /// Where notes for this host's agents go; `None` where the app writes
     /// them itself, on its own machine.
     pub drops_directory: Option<PathBuf>,
-    /// git as a terminal on the host finds it, through the login shell's
-    /// PATH; off, the daemon's own PATH, as a test wants.
-    pub finds_git_through_login_shell: bool,
+    /// git and the services' tools as a terminal on the host finds them; off,
+    /// git is the daemon's own and no service is asked, as a test wants.
+    pub finds_tools_through_login_shell: bool,
 }
 
 #[derive(Clone)]
@@ -42,6 +43,7 @@ pub(crate) struct Daemon {
     pub(crate) operations: RunningOperations,
     pub(crate) debug_counters: Arc<DebugCounters>,
     pub(crate) drops_directory: Option<PathBuf>,
+    finds_tools_through_login_shell: bool,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
     has_shut_down: Arc<AtomicBool>,
 }
@@ -50,7 +52,7 @@ impl Daemon {
     /// From inside a tokio runtime, which serves the socket. A socket that
     /// will not start is returned and left out: the terminals work without it.
     pub(crate) fn start(setup: &DaemonSetup) -> io::Result<(Daemon, Option<SocketFailure>)> {
-        if setup.finds_git_through_login_shell {
+        if setup.finds_tools_through_login_shell {
             crate::git::find_git_through_login_shell();
         }
         let helper_folder = setup.helper.as_deref().and_then(|helper| {
@@ -91,10 +93,19 @@ impl Daemon {
             operations: RunningOperations::default(),
             debug_counters: Arc::default(),
             drops_directory: setup.drops_directory.clone(),
+            finds_tools_through_login_shell: setup.finds_tools_through_login_shell,
             helper_socket: Arc::new(Mutex::new(helper_socket)),
             has_shut_down: Arc::default(),
         };
         Ok((daemon, socket_failure))
+    }
+
+    pub(crate) fn service_watch_setup(&self) -> ServiceWatchSetup {
+        if self.finds_tools_through_login_shell {
+            ServiceWatchSetup::default()
+        } else {
+            ServiceWatchSetup::finding_no_tool()
+        }
     }
 
     /// Where the sessions' hooks report, while it is served.

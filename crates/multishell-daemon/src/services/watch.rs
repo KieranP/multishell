@@ -2,6 +2,8 @@
 //! and the app in front, and again as a branch is pushed. A task of its own, as
 //! a hung tool would hold git's rounds. See Docs/design/services/reads.md.
 
+mod page_reads;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,9 +22,10 @@ use super::own_upstreams::{ReflogAnswers, own_upstreams};
 use super::project_read::ProjectRead;
 use super::readings::ProjectServices;
 use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes_past_head};
-use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedProject};
+use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{Event, Frame};
+use page_reads::{PagePart, PageRead};
 
 /// Projects the pace reads at once.
 const READ_WIDTH: usize = 4;
@@ -67,6 +70,20 @@ impl Default for ServiceWatchSetup {
     }
 }
 
+impl ServiceWatchSetup {
+    pub(crate) fn finding_no_tool() -> ServiceWatchSetup {
+        let environment = LoginEnvironment {
+            shell: PathBuf::from("/bin/sh"),
+            variables: HashMap::new(),
+            fallback_reason: None,
+        };
+        ServiceWatchSetup {
+            environment: Some(Arc::new(environment)),
+            ..ServiceWatchSetup::default()
+        }
+    }
+}
+
 /// The branches worktrees have out, as a scan of the project's refs found them.
 pub(crate) struct ScannedBranches {
     pub(crate) trunk: String,
@@ -102,6 +119,9 @@ impl ServiceWatchHandle {
             outbox: Vec::new(),
             is_frontmost: false,
             projects: HashMap::new(),
+            panel: None,
+            panel_settles_at: None,
+            page_reads: HashMap::new(),
             tools: InstalledTools::default(),
             is_finding_tools: false,
             finished,
@@ -223,6 +243,12 @@ enum Finished {
         /// `None` where the project's folder is not there.
         answers: Option<Box<ServiceAnswers>>,
     },
+    Page {
+        project: PathBuf,
+        worktree: PathBuf,
+        generation: u64,
+        part: PagePart,
+    },
 }
 
 struct ServiceWatch {
@@ -233,6 +259,10 @@ struct ServiceWatch {
     outbox: Vec<GitStateEvent>,
     is_frontmost: bool,
     projects: HashMap<PathBuf, ProjectWatch>,
+    panel: Option<WatchedPanel>,
+    panel_settles_at: Option<Instant>,
+    /// By worktree.
+    page_reads: HashMap<PathBuf, PageRead>,
     tools: InstalledTools,
     is_finding_tools: bool,
     finished: mpsc::UnboundedSender<Finished>,
@@ -249,7 +279,8 @@ impl ServiceWatch {
         let mut ticks = tokio::time::interval_at(Instant::now() + self.pace.tick, self.pace.tick);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            let wake = self.projects.values().filter_map(|it| it.settles_at).min();
+            let settling = self.projects.values().filter_map(|it| it.settles_at);
+            let wake = settling.chain(self.panel_settles_at).min();
             tokio::select! {
                 command = commands.recv() => match command {
                     None => break,
@@ -287,8 +318,10 @@ impl ServiceWatch {
         self.projects
             .retain(|folder, _| ordered.contains(folder.as_path()));
         let mut turned_on = Vec::new();
+        let mut is_any_new = false;
         for project in order.projects {
             let folder = project.folder.clone();
+            is_any_new |= !self.projects.contains_key(&folder);
             let watch = self.projects.entry(folder.clone()).or_default();
             watch.came_to_front |= came_to_front;
             let was_enabled = std::mem::replace(&mut watch.order, project).integrations;
@@ -302,12 +335,18 @@ impl ServiceWatch {
             }
             self.drop_answers_without_a_tool(&folder);
         }
-        if came_to_front || !turned_on.is_empty() {
+        // A host's tool is told of for a project with every integration off too.
+        if came_to_front || is_any_new || !turned_on.is_empty() {
             self.find_tools();
         }
         for folder in turned_on {
             self.read(&folder, true, ReadPlace::AtOnce);
         }
+        let watched = self.projects.values().flat_map(|it| &it.order.worktrees);
+        let watched: HashSet<&Path> = watched.map(|it| it.folder.as_path()).collect();
+        self.page_reads
+            .retain(|worktree, _| watched.contains(worktree.as_path()));
+        self.take_panel(order.panel);
     }
 
     /// What a tool gone, or an integration turned off, had read goes at once.
@@ -316,13 +355,19 @@ impl ServiceWatch {
             return;
         };
         let tools = self.tools.for_project(&watch.order.integrations);
+        let mut without_a_page = Vec::new();
         if tools.gh.is_none() {
             watch.answers.pull_requests = None;
+            let worktrees = watch.order.worktrees.iter();
+            without_a_page.extend(worktrees.map(|it| it.folder.clone()));
         }
         if tools.circleci.is_none() {
             watch.answers.ci_runs = None;
         }
         self.report(folder);
+        for worktree in without_a_page {
+            self.forget_page(&worktree);
+        }
     }
 
     fn take_scan(&mut self, folder: &Path, scanned: Option<ScannedBranches>) {
@@ -395,6 +440,12 @@ impl ServiceWatch {
                 generation,
                 answers,
             } => self.take_answers(&project, generation, answers),
+            Finished::Page {
+                project,
+                worktree,
+                generation,
+                part,
+            } => self.take_page_part(&project, &worktree, generation, part),
         }
     }
 
@@ -465,6 +516,7 @@ impl ServiceWatch {
             }
             self.read(&folder, true, ReadPlace::AtOnce);
         }
+        self.read_settled_panel(now);
     }
 
     fn tick(&mut self) {
@@ -487,6 +539,7 @@ impl ServiceWatch {
         for folder in waiting {
             self.reads_where_due(&folder, self.pace.poll);
         }
+        self.read_page_if_due();
     }
 
     /// Whether it was due, and is now being read.
@@ -578,6 +631,7 @@ impl ServiceWatch {
                 watch.answers = *answers;
                 self.report(folder);
                 self.ask_of_merged_heads(folder, true);
+                self.read_page_if_due();
             }
         }
         if let Some(reads_pull_requests) = reads_again {
@@ -618,11 +672,7 @@ impl ServiceWatch {
     }
 
     fn find_tools(&mut self) {
-        let is_any_on = self
-            .projects
-            .values()
-            .any(|it| !it.order.integrations.is_empty());
-        if self.is_finding_tools || !is_any_on {
+        if self.is_finding_tools || self.projects.is_empty() {
             return;
         }
         self.is_finding_tools = true;

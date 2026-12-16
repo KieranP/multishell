@@ -67,7 +67,7 @@ pub use git::{
 };
 pub use git_watch::{
     DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,
-    WatchedProject, WatchedWorktree, WatcherBatch,
+    WatchedPanel, WatchedProject, WatchedWorktree, WatcherBatch,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
@@ -85,9 +85,11 @@ pub use remote_host::{
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
-    BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
-    PullRequestReview, PullRequestState, RemoteRepository, ServiceReadFailure, ServiceReadProblem,
-    ServiceReadSource, ServiceReading, ServiceStanding, ServiceWebPage,
+    BranchServices, CiRun, CiRunStatus, MergeBlocker, ProjectServices, PullRequest,
+    PullRequestBlocker, PullRequestCheck, PullRequestChecks, PullRequestPageReading,
+    PullRequestReview, PullRequestState, RemoteRepository, ReviewThread, ReviewThreads,
+    ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
+    ServiceWebPage, merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

@@ -40,8 +40,8 @@ done. What is open:
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
 - **14. Services**: reads, row marks, Create Pull Request and the pull request
-  page are in. That page's checks, review threads and merging, the CI page,
-  sending feedback to an agent and their helper commands are not.
+  page with its checks and review threads are in. Merging from that page, the CI
+  page, sending feedback to an agent and their helper commands are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.

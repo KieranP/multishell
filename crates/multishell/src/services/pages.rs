@@ -163,10 +163,14 @@ fn open_found_page(found: FoundPage, integration: ServiceIntegration, cx: &mut A
     }
 }
 
+/// What a check's poster wrote can be any link at all.
+pub(crate) fn is_web_address(page: &str) -> bool {
+    page.starts_with("https://") || page.starts_with("http://")
+}
+
 /// `page` came from a service or its tool, so only a web address is followed.
-fn open_page(page: &str, integration: ServiceIntegration, cx: &mut App) {
-    let is_web_address = page.starts_with("https://") || page.starts_with("http://");
-    if !is_web_address || !open_url(page, cx) {
+pub(crate) fn open_page(page: &str, integration: ServiceIntegration, cx: &mut App) {
+    if !is_web_address(page) || !open_url(page, cx) {
         let message = t!("error-link-not-opened-message", link = page);
         say_not_opened(&message, integration, cx);
     }

@@ -43,7 +43,7 @@ fn setup_for(folder: &BuildFolder, executable: &Path) -> DaemonSetup {
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
         drops_directory: Some(folder.0.join("drops")),
-        finds_git_through_login_shell: false,
+        finds_tools_through_login_shell: false,
     }
 }
 

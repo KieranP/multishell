@@ -102,6 +102,16 @@ impl Metrics {
         self.badge() + 2.0
     }
 
+    /// The status glyph leading a row of a services page, such as a check.
+    pub(crate) fn service_page_row_glyph_size(self) -> f32 {
+        self.badge() + 1.0
+    }
+
+    /// A services page's chevrons, and a check's Required tag.
+    pub(crate) fn service_page_mark_size(self) -> f32 {
+        self.small() - 1.0
+    }
+
     /// A sidebar row with one line of text.
     pub(crate) fn row_height(self) -> f32 {
         (self.body_size * 2.15).round()

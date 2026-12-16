@@ -7,8 +7,9 @@ use gpui::{AnyElement, Div, Svg, TimedTransformation, Transformation, div, prelu
 use multishell_daemon::{CiRunStatus, PullRequestState};
 
 use super::marks::{PullRequestMark, ci_run_color};
+use super::merge_path::{MergeStep, MergeStepKind};
 use crate::icons::Icon;
-use crate::theme::Theme;
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 const RUNNING_TURN: Duration = Duration::from_secs(1);
 
@@ -62,6 +63,28 @@ pub(crate) fn ci_run_glyph(status: CiRunStatus, theme: &Theme, side: f32) -> Any
         return glyph.with_timed_transformation(turn).into_any_element();
     }
     glyph.into_any_element()
+}
+
+/// A merge path step's, in the files panel.
+pub(crate) fn merge_step_glyph(step: MergeStep, theme: &Theme, side: f32) -> AnyElement {
+    let drawn = |icon, key, section| {
+        drawing(icon, side)
+            .text_color(theme.interface_color(key, section))
+            .into_any_element()
+    };
+    if step.warns_of_conflicts() {
+        let section = InterfaceSection::PullRequests;
+        drawn(Icon::Warning, InterfaceColorKey::Conflicts, section)
+    } else if step.kind == MergeStepKind::Comments {
+        let section = InterfaceSection::FilesPanel;
+        drawn(
+            Icon::SpeechBubble,
+            InterfaceColorKey::TextSecondary,
+            section,
+        )
+    } else {
+        ci_run_glyph(step.status, theme, side)
+    }
 }
 
 fn drawing(icon: Icon, side: f32) -> Svg {

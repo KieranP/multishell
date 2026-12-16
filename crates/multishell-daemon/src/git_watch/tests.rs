@@ -89,6 +89,7 @@ fn order_of(project: &Path, worktrees: Vec<WatchedWorktree>, is_frontmost: bool)
         }],
         counting: StatusCounting::default(),
         is_frontmost,
+        panel: None,
     }
 }
 

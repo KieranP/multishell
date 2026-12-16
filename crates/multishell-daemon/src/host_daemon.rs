@@ -100,7 +100,7 @@ pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaem
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
         drops_directory: paths.as_ref().map(StatePaths::drops_directory),
-        finds_git_through_login_shell: true,
+        finds_tools_through_login_shell: true,
     };
     runtime.block_on(serve_until_idle(&folder, &setup, idle_exit))
 }

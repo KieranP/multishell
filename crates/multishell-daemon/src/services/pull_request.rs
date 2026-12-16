@@ -14,7 +14,7 @@ pub enum PullRequestState {
 
 impl PullRequestState {
     /// Merged and closed ones stop moving by themselves.
-    pub(super) fn is_settled(self) -> bool {
+    pub fn is_settled(self) -> bool {
         matches!(self, PullRequestState::Merged | PullRequestState::Closed)
     }
 }

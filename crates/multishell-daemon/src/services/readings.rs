@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use super::ci_run::CiRun;
 use super::pull_request::PullRequest;
+use super::pull_request_checks::PullRequestChecks;
+use super::review_threads::ReviewThreads;
 use crate::git::BranchUpstream;
 
 /// Why a read gave no answer, worded by the app.
@@ -24,6 +26,8 @@ pub enum ServiceReadFailure {
     /// It failed and said nothing.
     Exited(i32),
     UnreadableAnswer,
+    /// The address of a pull request's page, which says no repository to ask.
+    PageNamesNoRepository(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,4 +89,13 @@ pub struct ProjectServices {
     pub pushed_owners: HashMap<String, String>,
     /// By the local name of each branch a worktree has out.
     pub branches: HashMap<String, BranchServices>,
+}
+
+/// What the panel's pull request page read past the list, each part `None`
+/// until asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestPageReading {
+    pub checks: Option<PullRequestChecks>,
+    /// Of the panel's own worktree alone, and an open pull request.
+    pub threads: Option<ReviewThreads>,
 }

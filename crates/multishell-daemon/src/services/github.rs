@@ -1,6 +1,9 @@
 //! Pull requests on GitHub, read through `gh`, which keeps the login and knows
 //! an Enterprise host from the repository's remotes.
 
+pub(super) mod checks;
+pub(super) mod review_threads;
+
 use std::path::Path;
 
 use multishell_core::shared::decoding::lossy_elements;

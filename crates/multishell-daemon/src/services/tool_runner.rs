@@ -89,6 +89,18 @@ impl InstalledTool {
         arguments: &[&str],
         directory: &Path,
     ) -> Result<Vec<u8>, ServiceReadFailure> {
+        let printed = |it: &ProgramOutput| it.succeeded().then(|| it.standard_output.clone());
+        self.read_where(arguments, directory, printed).await
+    }
+
+    /// What `answer_in` finds in what it printed, for a tool whose exit is part
+    /// of its answer.
+    pub(super) async fn read_where(
+        &self,
+        arguments: &[&str],
+        directory: &Path,
+        answer_in: impl Fn(&ProgramOutput) -> Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, ServiceReadFailure> {
         let end = run_tool(
             &self.executable,
             arguments,
@@ -98,8 +110,9 @@ impl InstalledTool {
         )
         .await;
         match end {
-            Ok(BoundedEnd::Exited(output)) if output.succeeded() => Ok(output.standard_output),
-            Ok(BoundedEnd::Exited(output)) => Err(self.failure_of(&output)),
+            Ok(BoundedEnd::Exited(output)) => {
+                answer_in(&output).ok_or_else(|| self.failure_of(&output))
+            }
             Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) => Err(ServiceReadFailure::TimedOut),
             Err(_) => Err(ServiceReadFailure::NotRun),
         }

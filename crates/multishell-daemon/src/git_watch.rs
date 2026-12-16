@@ -32,7 +32,9 @@ use folder_watcher::reported_paths;
 pub use folder_watcher::{FolderWatcher, WatcherBatch};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
-pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};
+pub use order::{
+    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject, WatchedWorktree,
+};
 pub use shared_settings::SharedSettingsReading;
 use shared_settings::{MovedSharedSettings, SharedSettingsStamp, read_if_moved};
 use status_read_log::{ReadTicket, StatusReadLog, StatusReadPace};
@@ -71,13 +73,6 @@ enum Command {
 
 impl GitWatchHandle {
     pub(crate) fn start(
-        frames: mpsc::Sender<Frame>,
-        counters: Arc<DebugCounters>,
-    ) -> GitWatchHandle {
-        GitWatchHandle::start_with(frames, ServiceWatchSetup::default(), counters)
-    }
-
-    pub(crate) fn start_with(
         frames: mpsc::Sender<Frame>,
         services: ServiceWatchSetup,
         counters: Arc<DebugCounters>,

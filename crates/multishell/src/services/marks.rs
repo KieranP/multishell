@@ -6,6 +6,7 @@ use multishell_daemon::{
     PullRequestState,
 };
 
+use super::merge_path::{MergeAction, MergePathEnd};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 
 type ThemeColor = (InterfaceColorKey, InterfaceSection);
@@ -61,6 +62,32 @@ impl PullRequestMark {
             state: pull_request.state,
             color,
             corner,
+        }
+    }
+
+    /// Where the merge path ends: green only where it merges now, with no corner.
+    pub(crate) fn at_end(end: MergePathEnd, area: InterfaceSection) -> PullRequestMark {
+        use InterfaceColorKey::{Merged, ReadyToMerge, TextSecondary, TextTertiary};
+        let (state, color) = match end {
+            MergePathEnd::Closed => (PullRequestState::Closed, (TextSecondary, area)),
+            MergePathEnd::Merged { .. } => {
+                (PullRequestState::Merged, (Merged, InterfaceSection::Git))
+            }
+            MergePathEnd::Offers(MergeAction::Merge) => {
+                let green = (ReadyToMerge, InterfaceSection::PullRequests);
+                (PullRequestState::Open, green)
+            }
+            MergePathEnd::Offers(MergeAction::CancelAutoMerge | MergeAction::MergeWhenReady) => {
+                (PullRequestState::Open, (TextSecondary, area))
+            }
+            MergePathEnd::WaitsOnChecksRead | MergePathEnd::WaitsOnSteps(_) => {
+                (PullRequestState::Open, (TextTertiary, area))
+            }
+        };
+        PullRequestMark {
+            state,
+            color,
+            corner: None,
         }
     }
 }
@@ -128,6 +155,26 @@ mod tests {
         assert_eq!(reviewed(Approved, false), Text);
         assert_eq!(reviewed(NotRequired, false), Text);
         assert_eq!(reviewed(Required, false), TextSecondary);
+    }
+
+    #[test]
+    fn the_paths_end_is_green_only_where_it_merges_now() {
+        let color = |end| {
+            PullRequestMark::at_end(end, InterfaceSection::FilesPanel)
+                .color
+                .0
+        };
+        use InterfaceColorKey::{ReadyToMerge, TextSecondary, TextTertiary};
+
+        assert_eq!(
+            color(MergePathEnd::Offers(MergeAction::Merge)),
+            ReadyToMerge
+        );
+        assert_eq!(
+            color(MergePathEnd::Offers(MergeAction::MergeWhenReady)),
+            TextSecondary
+        );
+        assert_eq!(color(MergePathEnd::WaitsOnSteps(1)), TextTertiary);
     }
 
     #[test]
