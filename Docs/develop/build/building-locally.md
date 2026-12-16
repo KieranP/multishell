@@ -2,119 +2,62 @@
 
 ## Requirements
 
-- **Xcode, at the floor COMPAT.md names**, with Swift 6.2, the manifest's tools
-  version. The app build runs `xcodebuild`, which the command line tools alone
-  do not have.
-- **git on PATH**, and **prettier** for the Markdown half of `make format`. CI
-  does not run prettier; a Claude Code hook runs it on every `.md` an agent
-  writes, and skips it quietly where prettier is missing.
-- **Zig, at the version `ThirdParty/ghostty/build.zig.zon` names**, and Xcode's
-  Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), for
-  libghostty. Ghostty's own renderer shaders need the Metal compiler, which
-  custom shaders being off does not remove. A plain clone needs nothing more.
-- **The script takes `$ZIG` when set, refusing it at another version, else the
-  first matching Zig of `zig` on PATH and Homebrew's `zig@X.Y`.** Homebrew's
-  plain `zig` moves to a new release before Ghostty does, and its versioned
-  formula is keg-only, so never on PATH.
+- **Rust**, at the `rust-version` `Cargo.toml` names or newer.
+- **Zig 0.17**, which `libghostty-vt`'s build script compiles Ghostty's VT
+  library with.
+- **On a Mac, Xcode at the floor COMPAT.md names and its Metal toolchain**
+  (`xcodebuild -downloadComponent MetalToolchain`): GPUI compiles its shaders as
+  it builds.
+- **git on PATH**, and **prettier** for Markdown.
 
-## Build, test, run
+## Build and run
 
-- **The Makefile is the entry point**, each target described above it. Run
-  `make signing-identity` once per machine first.
-- **macOS needs a bundle** for a Dock icon, activation and the menu bar, and
-  SwiftPM emits a bare executable, so `make-app.sh` builds the app and the CLI
-  with `xcodebuild` and wraps them in one.
-- **libghostty finds its terminfo through `GHOSTTY_RESOURCES_DIR`**, which the
-  app sets at launch: a release libghostty reads the variable before its own
-  walk up from the executable, so one inherited from a Ghostty tab would win.
-  Without terminfo every shell starts with a TERM it has no entry for, so the
-  bundling script refuses to finish without it.
+- **The Makefile is the entry point.** `make run` starts the bare executable,
+  which has no icon and no bundle id.
+- **`make app` and `make release` build the bundle** into
+  `target/bundle/debug/Multishell.app` and `target/bundle/release/`, always
+  under this tree's own `target`, whatever `CARGO_TARGET_DIR` says.
+- **`make install` builds the release bundle and puts it in `INSTALL_DIR`**,
+  `/Applications` unless told otherwise. It copies beside the installed app and
+  then swaps the two, so a copy that fails leaves what was there.
+- **Bundle builds of one tree run one at a time**, under a lock file in
+  `target/bundle/`. Two at once would empty each other's bundle. The install
+  copy runs under the same lock.
+- **`make clean` is `cargo clean` on this tree's `target`**, bundles included.
+  Cargo refuses a folder with no manifest, so a wrong path removes nothing.
+- **`make signing-identity` is for once per Mac** (design/signing.md). The
+  bundles are signed ad hoc for now, so macOS asks for each permission again
+  after a rebuild.
+
+## What a bundle says about itself
+
 - **The short version is three integers**, the only form Apple's key takes: a
   `vX.Y.Z` tag on HEAD, else the commit's date. An rc tag on the same commit is
-  passed over, where `git describe` picked it when annotated. The build number
-  is the commit count, and `MultishellCommit` names the commit, with a suffix
-  for a modified tree, so a bug report still says what was installed.
-- **Every target that compiles builds libghostty first**: about 80 s cold here,
-  nothing while the submodule, the patches, the script, Zig and Xcode are
-  unchanged, and 2 s after a `make clean` or `swift package reset`, since Zig
-  keeps its cache and packages in the submodule's `.zig-cache/` and `zig-pkg/`.
-  A bare `swift build` needs `make libghostty` first.
-- **And fetches the tree-sitter grammars**: about 2 s cold, nothing while the
-  pins and their patches are unchanged. A bare `swift build` needs
-  `make grammars` first (dependencies.md).
+  passed over, where `git describe` picks it when annotated.
+- **The build number is the commit count**, and `MultishellCommit` names the
+  commit, with `-dirty` for a modified tree, so a bug report says what was
+  installed.
+- **The build sees the same values** as `MULTISHELL_VERSION` and
+  `MULTISHELL_COMMIT`, Linux having no Info.plist to read them from.
+- **A debug bundle has its worktree's name**, in `MULTISHELL_VARIANT` as it
+  compiles and in its bundle id: `io.multishell.app.debug.NAME`, or
+  `io.multishell.app.debug` from the main checkout. Its state file and socket
+  are its own too (state-on-disk.md).
+- **The language list comes from `crates/multishell/locales/`**, which is what
+  makes a language pickable in System Settings.
 - **The Info.plist template's substitution is bash's own**, so a value may hold
   a newline or an ampersand unescaped. The replacement is quoted because bash
   5.2 and later read an unquoted `&` as the placeholder, and the assignment is
   not, because 3.2 then keeps the quotes.
-- **A worktree's name is spelled down to safe characters** before it reaches the
-  Info.plist: an unescaped ampersand in a branch name makes the file
-  unparseable, and a bundle whose Info.plist will not parse does not launch.
-- **The language list is built from the app half's folders alone**, which is
-  what makes a language pickable in System Settings. The libraries' half has to
-  keep pace, or the app draws its windows translated and says the model's words
-  in English.
-- **`make signing-identity` creates the self-signed certificate** that keeps
-  permission grants across rebuilds; it is not for distribution
-  (design/signing.md). `MULTISHELL_SIGN_IDENTITY` picks another certificate, for
-  the build and for `make signing-identity` alike, and `-` forces ad hoc.
-- **Every target works the same from a git worktree**, and two can build at
-  once. Each worktree has its own clone of the submodule, so a new one's first
-  libghostty build starts with no `.zig-cache/` or `zig-pkg/`.
-- **A worktree the app creates gets libghostty and the grammars copied in**,
-  through `.multishell.json`'s `copiedPaths`, so its first build skips Zig: 10 s
-  for the submodule clone against about 80 s. The package build is not copied.
-  Swift Build recompiles everything when the checkout's path changes: a clone of
-  main's `.build` built in 78 s, 82 s with every mtime matched, against 90 s
-  from nothing, as measured here on 2026-10-29.
-- **Bundle builds of one tree run one at a time**, under a lock file in
-  `build/`. A debug build's opening `rm -rf` once emptied `Contents/MacOS` in a
-  release build that went on to sign and install the bundle with no binary. The
-  install copy runs under the same lock, so `make install` passes its
-  destination to `make-app.sh` rather than copying afterwards.
-- **`sign` refuses a bundle without its executable**: codesign seals one, and
-  `codesign --verify` passes it, but Finder says it is damaged.
-- **Running the tests is the exception**, several bounds being wall-clock.
-  `make test` compiles unguarded, then runs under a lock file: a second worktree
-  compiles alongside the first and waits silently for its turn to run.
-- **`lockf -k` keeps the lock file**, which is what gives the queue its order.
-  Where there is no `lockf`, the suites run unguarded.
-- **A bare `swift test` takes no lock**, and nothing caps the compiler's own
-  parallelism, so several full builds at once still oversubscribe the machine.
+- **The script refuses a binary that links a library macOS does not ship**: one
+  found in Homebrew at build time is missing on every other Mac, where the app
+  would not start.
+
+## Tests
+
 - **`make test` runs the suites in a write sandbox** through `sandbox-exec`. A
-  bare `swift test` has none, so run the tests through make. Without
+  bare `cargo test` has none, so run the tests through make. Without
   `sandbox-exec`, `make test` runs the suites unconfined.
-- **SwiftPM sandboxes its manifest compile**, and one sandbox cannot be applied
-  inside another, so the sandboxed run passes `--disable-sandbox`, which lifts
-  only SwiftPM's.
-
-## Why the app is built through xcodebuild
-
-- **`swift build` wrote the tree's own build path into the binary** as the place
-  the resource accessor looks after the app root, and codesign refuses anything
-  at the app root.
-- **So an installed app read its resources, terminfo among them, from the build
-  directory**, and the next build there took them away: every shell started with
-  a TERM it had no entry for, drew doubled letters and lost key combinations.
-- **Xcode's own build of the same package writes no path** and looks in the
-  bundle's resources first, so the script runs `xcodebuild` and refuses a binary
-  that carries a build path. The CLI links the same libraries, so it is built
-  and checked the same way.
-- **The checks pipe into a counting grep, not a quiet one**: under `pipefail` a
-  quiet grep quits at its first match, `strings` writes into a closed pipe, and
-  the pipeline's SIGPIPE status reads a match as a miss.
-- **The package scheme signs, ad hoc**, which the script does itself afterwards
-  with the certificate, hence code signing off in the xcodebuild call.
-- **And it compiles every configuration with profiling on**, so the binary ran
-  instrumented and tried to write a profile at exit. Coverage mapping off is the
-  setting that stops it, and the script checks the sections are gone rather than
-  trusting it.
-- **No destination names plain macOS alone**: SwiftPM offers every package for
-  Mac Catalyst too, so the platform matches both, the variant form is refused,
-  and a package build without a destination is refused. The script checks the
-  binary's build version says macOS rather than trusting the order.
-- **`-quiet` prints a failure for a compile that only warned**, so each run is
-  logged, shown whole on failure and reduced to its warning and error lines on
-  success.
-- **Cost**: xcodebuild keeps a derived directory of its own, shared by the app's
-  and the helper's schemes, so everything compiles twice for anyone running the
-  tests and the build.
+- **It compiles first, outside the sandbox**, and then runs offline.
+- **`crates/multishell-packaging/tests/bundling.rs` tests the bundling script's
+  functions** over scratch folders. No test builds a bundle or installs one.

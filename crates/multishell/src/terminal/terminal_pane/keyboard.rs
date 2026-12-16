@@ -17,6 +17,7 @@ use crate::terminal::config::KeybindAction;
 use crate::terminal::input::{
     KeyInput, committed_key, is_alt_meta, is_left_to_input_handler, key_input,
 };
+use crate::terminal::screen::PasteOrigin;
 use crate::terminal::terminal_font::stepped_font_size;
 
 /// Whose key or click it is: only the user's own paste is worded for an
@@ -126,9 +127,11 @@ impl TerminalPane {
         let performed = match action {
             KeybindAction::PasteFromClipboard => {
                 let text = self.clipboard_text(source, cx);
-                self.paste(text, cx)
+                self.paste_copied(text, PasteOrigin::Clipboard, cx)
             }
-            KeybindAction::PasteFromSelection => self.paste(selection_clipboard::read(cx), cx),
+            KeybindAction::PasteFromSelection => {
+                self.paste_copied(selection_clipboard::read(cx), PasteOrigin::Selection, cx)
+            }
             KeybindAction::ClearScreen => self.clear_screen(cx),
             KeybindAction::Reset => {
                 if let (Some(client), Some(session)) = (&self.client, self.session) {

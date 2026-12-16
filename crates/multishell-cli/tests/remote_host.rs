@@ -146,6 +146,7 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
             ("HISTFILE".to_owned(), String::new()),
         ],
         agent: None,
+        colors: None,
     }
 }
 

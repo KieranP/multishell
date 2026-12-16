@@ -6,8 +6,8 @@ Under `~/Library/Application Support/Multishell`.
   reviews directories, and its own helper link**; themes and the hooks' helper
   link are shared.
 - **A debug build made in a git worktree adds that worktree's name**, so two can
-  run at once. The bundling script writes the name into the Info.plist, `open`
-  passing no environment to what it launches.
+  run at once. The bundling script compiles the name into the app and its
+  helper, `open` passing no environment to what it launches.
 - **The name is cut short and spelled conservatively**, a socket path having
   only `sun_path` to fit in, some of it taken by the staging suffix. A name cut
   or respelled ends in a hash of the whole, so `feature-auth-login` and

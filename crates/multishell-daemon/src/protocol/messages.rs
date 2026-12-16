@@ -76,6 +76,28 @@ pub struct SessionLaunch {
     /// until another says otherwise, and whose conversation it resumes by.
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default)]
+    pub colors: Option<SessionColors>,
+}
+
+/// What a program that asks for the terminal's colours is told: those the
+/// app draws its pane in, the daemon drawing nothing itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionColors {
+    pub is_dark: bool,
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+    pub cursor: [u8; 3],
+    /// By slot from 0; a slot past its end keeps the standard colour.
+    pub palette: Vec<[u8; 3]>,
+}
+
+/// What the output sent next asks of the clipboard, which only the app has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardRequest {
+    pub reads_contents: bool,
+    /// A read of only the types on offer, which shows none of the contents.
+    pub lists_types: bool,
 }
 
 /// What a session's dot says. No state is the absence of one.
@@ -213,6 +235,11 @@ pub(crate) enum RequestBody {
     SetSeen {
         session: SessionId,
         is_seen: bool,
+    },
+    /// The colours its pane is now drawn in.
+    SetColors {
+        session: SessionId,
+        colors: SessionColors,
     },
     /// The user's own clear of the session's state.
     ClearState {
@@ -566,6 +593,15 @@ pub enum Event {
         #[serde(with = "crate::protocol::wire_path::option")]
         directory: Option<PathBuf>,
     },
+    /// Sent to one client, just ahead of the output it is about, for that
+    /// client's own terminal to answer as it reads the output.
+    ClipboardRequested {
+        session: SessionId,
+        request: ClipboardRequest,
+    },
+    /// Whether the session's program reads a line it does not echo, as a
+    /// password prompt does.
+    PasswordPrompt { session: SessionId, is_up: bool },
     /// The state a report naming only a directory left on the deepest
     /// watched worktree holding it; `None` once nothing stands there.
     WorktreeChanged {

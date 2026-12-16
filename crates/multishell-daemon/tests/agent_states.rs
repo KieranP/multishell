@@ -40,6 +40,7 @@ fn launch(home: &Path, pane: Uuid, script: &str, agent: Option<&str>) -> Session
             ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
         ],
         agent: agent.map(str::to_owned),
+        colors: None,
     }
 }
 

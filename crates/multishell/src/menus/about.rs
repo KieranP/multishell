@@ -7,8 +7,12 @@ use crate::alerts::tell;
 use crate::app::APP_NAME;
 use crate::words::t;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// From build.rs; `None` in a build made without git.
+/// A bundle's own, the one in its Info.plist, else the crate's.
+const VERSION: &str = match option_env!("MULTISHELL_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+/// From the bundle's build or build.rs; `None` in a build made without git.
 const COMMIT: Option<&str> = option_env!("MULTISHELL_COMMIT");
 
 pub(super) fn show(window: &mut Window, cx: &mut App) {

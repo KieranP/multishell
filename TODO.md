@@ -185,8 +185,11 @@ capture.sh does.
   - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
-  - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
-        and light and dark reports.
+  - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
+        and the lock cursor at a password prompt.
+  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
+        `DisableSecureEventInput`, so it waits for the owner to allow one
+        `unsafe` file, or for a crate with a safe API.
   - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [ ] Pointer shapes, hiding while typing, right-click actions, and
@@ -549,8 +552,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 15. Quick switcher. Merged from 2a974a8b</summary>
+<details>
+<summary>[x] 15. Quick switcher. Merged from 2a974a8b</summary>
 
 - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
 - [x] 15b. Matching and ranking, with waiting agents lifted.
@@ -741,13 +744,13 @@ capture.sh does.
 <details open>
 <summary>[ ] 19. Packaging</summary>
 
-- [ ] 19a. The macOS .app from the Makefile:
-  - [ ] Icon, Info.plist with the privacy strings and automatic graphics
+- [x] 19a. The macOS .app from the Makefile:
+  - [x] Icon, Info.plist with the privacy strings and automatic graphics
         switching, licences, and the helper in `Contents/Helpers`.
-  - [ ] The version from a `vX.Y.Z` tag, else the commit's date; the build
+  - [x] The version from a `vX.Y.Z` tag, else the commit's date; the build
         number, the commit with `-dirty`, and the copyright line.
-  - [ ] The debug variant from the worktree's name, with its own bundle id.
-  - [ ] `make release`, `make install`, `make clean` and
+  - [x] The debug variant from the worktree's name, with its own bundle id.
+  - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
 - [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
       runtime and entitlements.
@@ -796,7 +799,8 @@ capture.sh does.
         today.
         With both, the row's tooltip takes Swift's words for a stop on conflicts:
         "The worktree's menu sends them to an agent or aborts."
-- [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
+        `worktrees update` then prints the `pane` it opened, and its usage says so.
+- [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
 </details>

@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundleName</key><string>Multishell</string>
     <key>CFBundleDisplayName</key><string>Multishell</string>
-    <key>CFBundleIdentifier</key><string>io.multishell.app</string>
+    <key>CFBundleIdentifier</key><string>@IDENTIFIER@</string>
     <key>CFBundleExecutable</key><string>Multishell</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -13,7 +13,6 @@
     <key>CFBundleVersion</key><string>@BUILD@</string>
     <key>MultishellCommit</key><string>@COMMIT@</string>
     <key>CFBundleIconFile</key><string>Multishell</string>
-    <key>MultishellVariant</key><string>@VARIANT@</string>
     <key>NSHumanReadableCopyright</key><string>@COPYRIGHT@</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -76,20 +75,5 @@
     <string>Multishell (or a terminal) is wanting to know where this Mac is.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Multishell is wanting to link its multishell command line tool into /usr/local/bin, which needs an administrator.</string>
-    <!-- The pasteboard type a dragged tab carries. Declared so macOS knows
-         it is ours; see TabTransfer. -->
-    <key>UTExportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeIdentifier</key><string>io.multishell.tab</string>
-            <key>UTTypeDescription</key><string>Multishell Terminal Tab</string>
-            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
-        </dict>
-        <dict>
-            <key>UTTypeIdentifier</key><string>io.multishell.action-row</string>
-            <key>UTTypeDescription</key><string>Multishell Action Row</string>
-            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
-        </dict>
-    </array>
 </dict>
 </plist>

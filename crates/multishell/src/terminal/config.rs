@@ -24,6 +24,7 @@ mod terminal_settings;
 mod value;
 
 pub(crate) use bold_color::BoldColor;
+pub(crate) use clipboard_access::ClipboardAccess;
 pub(crate) use keybind_action::KeybindAction;
 pub(crate) use middle_click_action::MiddleClickAction;
 pub(crate) use mouse_shift_capture::MouseShiftCapture;

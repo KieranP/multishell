@@ -267,8 +267,9 @@ mod tests {
     use crate::control::{ControlRefusal, ControlReply, ControlRequest};
     use crate::editor_launch::{EditorRun, EditorRunFailure};
     use crate::protocol::messages::{
-        LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
-        SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
+        ClipboardRequest, LaunchCommand, ReplyBody, RequestBody, RequestId, SessionColors,
+        SessionExit, SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews,
+        TerminalSize, WindowAsk, WorkerSummary,
     };
     use multishell_core::shared::editors::FilePlace;
     use std::time::Duration;
@@ -284,6 +285,16 @@ mod tests {
             rows: 24,
             cell_width: 8,
             cell_height: 17,
+        }
+    }
+
+    fn colors() -> SessionColors {
+        SessionColors {
+            is_dark: true,
+            foreground: [255, 255, 255],
+            background: [1, 2, 3],
+            cursor: [4, 5, 6],
+            palette: vec![[7, 8, 9]],
         }
     }
 
@@ -305,6 +316,7 @@ mod tests {
                     size: size(),
                     environment: vec![("HISTFILE".into(), String::new())],
                     agent: Some("claude".to_owned()),
+                    colors: Some(colors()),
                 }),
             }),
             Frame::Reply(ReplyMessage {
@@ -349,6 +361,24 @@ mod tests {
             Frame::Event(Event::AgentDirectoryMoved {
                 session: SessionId(3),
                 directory: None,
+            }),
+            Frame::Event(Event::ClipboardRequested {
+                session: SessionId(3),
+                request: ClipboardRequest {
+                    reads_contents: true,
+                    lists_types: false,
+                },
+            }),
+            Frame::Event(Event::PasswordPrompt {
+                session: SessionId(3),
+                is_up: true,
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(9),
+                body: RequestBody::SetColors {
+                    session: SessionId(3),
+                    colors: colors(),
+                },
             }),
             Frame::Event(Event::SessionNews {
                 session: SessionId(3),

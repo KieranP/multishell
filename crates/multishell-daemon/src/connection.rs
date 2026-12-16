@@ -198,6 +198,9 @@ async fn answer(
                 },
             )
             .map(|()| ReplyBody::Done),
+        RequestBody::SetColors { session, colors } => sessions
+            .send(session, SessionCommand::SetColors(colors))
+            .map(|()| ReplyBody::Done),
         RequestBody::ClearState { session } => sessions
             .send(session, SessionCommand::ClearState)
             .map(|()| ReplyBody::Done),
@@ -476,6 +479,7 @@ mod tests {
             },
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
+            colors: None,
         };
         let session = stalled.open_session(launch).await.unwrap();
         let never_read = stalled.attach(session).await.unwrap();
@@ -522,6 +526,7 @@ mod tests {
             },
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
+            colors: None,
         };
         let session = closing.open_session(launch).await.unwrap();
         let _closers = closing.attach(session).await.unwrap();
@@ -540,6 +545,69 @@ mod tests {
         })
         .await;
         assert_eq!(exited, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn a_clipboard_read_is_put_ahead_of_its_output_to_the_one_app_looking() {
+        use crate::client::{Attachment, SessionUpdate};
+
+        async fn heard_until_asked(attachment: &mut Attachment) -> Vec<bool> {
+            let mut requests = Vec::new();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    match attachment.updates.recv().await.unwrap() {
+                        SessionUpdate::ClipboardRequested(request) => {
+                            requests.push(request.reads_contents);
+                        }
+                        SessionUpdate::Output(bytes) | SessionUpdate::Snapshot(bytes)
+                            if String::from_utf8_lossy(&bytes).contains("asked") =>
+                        {
+                            return requests;
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .unwrap()
+        }
+
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
+        let looking = served(&daemon, Duration::from_secs(60)).await;
+        let other = served(&daemon, Duration::from_secs(60)).await;
+        let home = tempfile::tempdir().unwrap();
+        let launch = crate::protocol::SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec![
+                    "-c".to_owned(),
+                    r"stty -echo; read go; printf '\033]52;c;?\007asked'; read line".to_owned(),
+                ],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+            colors: None,
+        };
+        let session = looking.open_session(launch).await.unwrap();
+        let mut lookers = looking.attach(session).await.unwrap();
+        let mut others = other.attach(session).await.unwrap();
+        looking.set_seen(session, true).await.unwrap();
+
+        looking.send_input(session, b"go\n".to_vec()).unwrap();
+
+        assert_eq!(heard_until_asked(&mut lookers).await, [true]);
+        assert!(heard_until_asked(&mut others).await.is_empty());
+        looking.close_session(session).await.unwrap();
     }
 
     #[tokio::test]

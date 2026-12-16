@@ -4,19 +4,24 @@
 
 mod clearing;
 
+use std::cell::Cell;
 use std::mem;
+use std::rc::Rc;
 
 use libghostty_vt::Terminal;
+use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::effect::{
-    self, ProgramStatusKind, ProgramStatusState, SemanticPrompt, SemanticPromptKind,
+    self, ClipboardReadError, ClipboardWriteError, ProgramStatusKind, ProgramStatusState,
+    SemanticPrompt, SemanticPromptKind,
 };
 use libghostty_vt::error::Error;
 use libghostty_vt::fmt::{Extras, Format, Formatter};
-use libghostty_vt::report::SizeReportSize;
+use libghostty_vt::mode::Mode;
+use libghostty_vt::report::{ColorScheme, SizeReportSize};
 
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
-use crate::protocol::TerminalSize;
+use crate::protocol::{ClipboardRequest, SessionColors, TerminalSize};
 
 pub(super) use clearing::{FORM_FEED, RESET};
 
@@ -40,12 +45,71 @@ struct Answers {
     /// Replies to the program's queries, bound for the pty.
     replies: Vec<u8>,
     size: SizeReportSize,
+    /// `None` until the app says, and then no program is told any.
+    color_scheme: Option<ColorScheme>,
     events: Vec<ScreenEvent>,
+    clipboard: Option<ClipboardQuestion>,
+    /// Shared, as libghostty writes a refusal from inside the call that makes it.
+    is_refusing: Rc<Cell<bool>>,
+}
+
+/// What the program asked of the clipboard, and the refusal it is sent where
+/// no app is there to answer.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct ClipboardQuestion {
+    pub(super) request: ClipboardRequest,
+    pub(super) refusal: Vec<u8>,
 }
 
 impl effect::OnPtyWrite for Answers {
     fn on_pty_write(&mut self, _terminal: &Terminal<'_>, data: &[u8]) {
-        self.replies.extend_from_slice(data);
+        if self.is_refusing.get() {
+            let question = self.clipboard.get_or_insert_default();
+            question.refusal.extend_from_slice(data);
+        } else {
+            self.replies.extend_from_slice(data);
+        }
+    }
+}
+
+impl effect::OnClipboardRead for Answers {
+    fn on_clipboard_read<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        read: effect::ClipboardRead<'t>,
+    ) -> effect::Replied {
+        let request = &mut self.clipboard.get_or_insert_default().request;
+        if read.mimes().len() == 0 {
+            request.lists_types = true;
+        } else {
+            request.reads_contents = true;
+        }
+        let is_refusing = Rc::clone(&self.is_refusing);
+        is_refusing.set(true);
+        let replied = read.reply(Err(ClipboardReadError::Denied)).finish();
+        is_refusing.set(false);
+        replied
+    }
+}
+
+impl effect::OnClipboardWrite for Answers {
+    fn on_clipboard_write<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        write: effect::ClipboardWrite<'t>,
+    ) -> effect::Replied {
+        self.clipboard.get_or_insert_default();
+        let is_refusing = Rc::clone(&self.is_refusing);
+        is_refusing.set(true);
+        let replied = write.reply(Err(ClipboardWriteError::Denied)).finish();
+        is_refusing.set(false);
+        replied
+    }
+}
+
+impl effect::OnColorScheme for Answers {
+    fn on_color_scheme(&mut self, _terminal: &Terminal<'_>) -> Option<ColorScheme> {
+        self.color_scheme
     }
 }
 
@@ -148,7 +212,10 @@ impl Screen {
             .register_effects(Answers {
                 replies: Vec::new(),
                 size: report_size(size),
+                color_scheme: None,
                 events: Vec::new(),
+                clipboard: None,
+                is_refusing: Rc::default(),
             })?
             .with_on_pty_write()?
             .with_on_size()?
@@ -156,7 +223,10 @@ impl Screen {
             .with_on_title_changed()?
             .with_on_pwd_changed()?
             .with_on_semantic_prompt()?
-            .with_on_program_status()?;
+            .with_on_program_status()?
+            .with_on_clipboard_read()?
+            .with_on_clipboard_write()?
+            .with_on_color_scheme()?;
         let mut screen = Screen { terminal, size };
         screen.resize(size)?;
         Ok(screen)
@@ -179,6 +249,41 @@ impl Screen {
         self.answers()
             .map(|answers| mem::take(&mut answers.events))
             .unwrap_or_default()
+    }
+
+    /// What the output written since the last call asked of the clipboard.
+    pub(super) fn take_clipboard_question(&mut self) -> Option<ClipboardQuestion> {
+        self.answers()?.clipboard.take()
+    }
+
+    /// Returns what the program asked to be told as light turns to dark or
+    /// back, if it did.
+    pub(super) fn set_colors(&mut self, colors: &SessionColors) -> Result<Vec<u8>, Error> {
+        let mut palette = Palette::default();
+        for (slot, color) in palette.0.iter_mut().zip(&colors.palette) {
+            *slot = rgb(*color);
+        }
+        self.terminal
+            .set_default_fg_color(Some(rgb(colors.foreground)))?
+            .set_default_bg_color(Some(rgb(colors.background)))?
+            .set_default_cursor_color(Some(rgb(colors.cursor)))?
+            .set_default_color_palette(Some(palette))?;
+        let scheme = if colors.is_dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        };
+        let before = self
+            .answers()
+            .and_then(|answers| answers.color_scheme.replace(scheme));
+        let has_turned = before.is_some_and(|before| before != scheme);
+        if !has_turned || !self.terminal.mode(Mode::COLOR_SCHEME_REPORT)? {
+            return Ok(Vec::new());
+        }
+        let mut report = vec![0; COLOR_SCHEME_REPORT_LIMIT];
+        let length = scheme.encode(&mut report)?;
+        report.truncate(length);
+        Ok(report)
     }
 
     pub(super) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
@@ -207,6 +312,13 @@ impl Screen {
     fn answers(&mut self) -> Option<&mut Answers> {
         self.terminal.effect_handler_mut::<Answers>().ok()
     }
+}
+
+/// Longer than `ESC [ ? 997 ; 1 n`, the only report there is.
+const COLOR_SCHEME_REPORT_LIMIT: usize = 32;
+
+fn rgb([r, g, b]: [u8; 3]) -> Rgb {
+    Rgb { r, g, b }
 }
 
 fn report_size(size: TerminalSize) -> SizeReportSize {
@@ -339,5 +451,95 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         screen.resize(size(30, 10)).unwrap();
         assert_eq!(screen.write(b"\x1b[18t"), b"\x1b[8;10;30t");
+    }
+
+    #[test]
+    fn a_clipboard_request_is_kept_for_the_app_with_the_refusal_to_send_without_one() {
+        let question = |output: &[u8]| {
+            let mut screen = Screen::new(size(20, 4)).unwrap();
+            let replies = screen.write(output);
+            assert!(replies.is_empty(), "{replies:?}");
+            let question = screen.take_clipboard_question().unwrap();
+            assert_eq!(screen.take_clipboard_question(), None);
+            (
+                question.request.reads_contents,
+                question.request.lists_types,
+                String::from_utf8(question.refusal).unwrap(),
+            )
+        };
+        let refused = |status: &str| status.to_owned();
+        assert_eq!(
+            question(b"\x1b]52;c;?\x07"),
+            (true, false, refused("\x1b]52;c;\x07"))
+        );
+        assert_eq!(
+            question(b"\x1b]5522;type=read:id=1;Lg==\x1b\\"),
+            (
+                false,
+                true,
+                refused("\x1b]5522;type=read:status=EPERM:id=1\x1b\\")
+            )
+        );
+        assert_eq!(
+            question(b"\x1b]52;c;aGk=\x07"),
+            (false, false, String::new())
+        );
+    }
+
+    #[test]
+    fn replies_around_a_clipboard_request_still_go_to_the_program() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        let replies = screen.write(b"\x1b[6n\x1b]52;c;?\x07\x1b[5n");
+        assert_eq!(replies, b"\x1b[1;1R\x1b[0n");
+    }
+
+    fn colors(is_dark: bool) -> SessionColors {
+        SessionColors {
+            is_dark,
+            foreground: [1, 2, 3],
+            background: [0x10, 0x20, 0x30],
+            cursor: [7, 8, 9],
+            palette: vec![[0xAA, 0xBB, 0xCC]],
+        }
+    }
+
+    #[test]
+    fn a_program_asking_for_colours_is_told_the_apps_and_nothing_before_it_says() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        assert!(screen.write(b"\x1b]11;?\x07\x1b[?996n").is_empty());
+
+        screen.set_colors(&colors(false)).unwrap();
+
+        assert_eq!(
+            screen.write(b"\x1b]11;?\x07"),
+            b"\x1b]11;rgb:1010/2020/3030\x07"
+        );
+        assert_eq!(
+            screen.write(b"\x1b]4;0;?\x07"),
+            b"\x1b]4;0;rgb:aaaa/bbbb/cccc\x07"
+        );
+        assert_eq!(screen.write(b"\x1b[?996n"), b"\x1b[?997;2n");
+    }
+
+    #[test]
+    fn a_turn_to_dark_is_reported_only_to_a_program_that_asked_to_hear() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        assert!(screen.set_colors(&colors(false)).unwrap().is_empty());
+        assert!(screen.set_colors(&colors(true)).unwrap().is_empty());
+
+        screen.write(b"\x1b[?2031h");
+
+        assert_eq!(screen.set_colors(&colors(false)).unwrap(), b"\x1b[?997;2n");
+        assert!(screen.set_colors(&colors(false)).unwrap().is_empty());
+        assert_eq!(screen.set_colors(&colors(true)).unwrap(), b"\x1b[?997;1n");
+    }
+
+    #[test]
+    fn a_snapshot_leaves_the_apps_colours_to_the_app() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.write(b"text");
+        let before = screen.snapshot().unwrap();
+        screen.set_colors(&colors(true)).unwrap();
+        assert_eq!(screen.snapshot().unwrap(), before);
     }
 }

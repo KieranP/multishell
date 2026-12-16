@@ -289,6 +289,7 @@ fn launch(home: &Path, pane: Uuid, script: &str) -> SessionLaunch {
             ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
         ],
         agent: None,
+        colors: None,
     }
 }
 
