@@ -8,7 +8,7 @@ use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::worktrees::{HookFailure, HookRun};
-use multishell_daemon::{Client, ClientError, RequestFailure};
+use multishell_daemon::{Client, ClientError, RequestFailure, SessionExit};
 use uuid::Uuid;
 
 use super::stages::{self, Stage};
@@ -161,6 +161,29 @@ pub(crate) fn hook_outcome(failure: &HookFailure) -> String {
     }
 }
 
+/// What a failed hook printed, then how it ended, for its pane and its alerts.
+pub(crate) fn hook_report(failure: &HookFailure) -> String {
+    let (said, ending) = match failure {
+        HookFailure::Failed { message, exit } => {
+            let (SessionExit::Code(status) | SessionExit::Signal(status)) = *exit;
+            (message, t!("hook-exited-with-status", status = status))
+        }
+        HookFailure::TimedOut { message, after } => {
+            (message, t!("hook-stopped-after", seconds = after.as_secs()))
+        }
+        HookFailure::Stopped | HookFailure::Unstarted(_) => return failure.to_string(),
+    };
+    if said.is_empty() {
+        t!("hook-printed-nothing", ending = ending)
+    } else {
+        t!(
+            "hook-said-then-ending",
+            said = said.as_str(),
+            ending = ending
+        )
+    }
+}
+
 /// The worktree once it exists and until it is gone, else the project. A
 /// pre-delete hook's worktree may be gone already, which only its host can tell.
 fn working_directory(
@@ -177,6 +200,8 @@ fn working_directory(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn project_with(set: impl FnOnce(&mut Project)) -> Project {
@@ -210,6 +235,36 @@ mod tests {
             }
         );
         assert_eq!(first_removal_stage(&hooked, false), Stage::PreDeleteHook);
+    }
+
+    #[test]
+    fn a_failed_hook_says_what_it_printed_then_how_it_ended() {
+        let failed = |message: &str, status| {
+            hook_report(&HookFailure::Failed {
+                message: message.to_owned(),
+                exit: SessionExit::Code(status),
+            })
+        };
+        let timed_out = |message: &str, seconds| {
+            hook_report(&HookFailure::TimedOut {
+                message: message.to_owned(),
+                after: Duration::from_secs(seconds),
+            })
+        };
+
+        assert_eq!(
+            failed("missing .env", 3),
+            "missing .env\n\nExited with status 3."
+        );
+        assert_eq!(failed("", 1), "Exited with status 1 and printed nothing.");
+        assert_eq!(
+            timed_out("installing", 120),
+            "installing\n\nStopped after 120 seconds, the hook timeout."
+        );
+        assert_eq!(
+            timed_out("", 1),
+            "Stopped after 1 second, the hook timeout and printed nothing."
+        );
     }
 
     #[test]

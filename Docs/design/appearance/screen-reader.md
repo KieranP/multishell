@@ -34,7 +34,8 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
 - **Set keys are their button's value.** The button's name is what a press does,
   which alone, as in Swift, leaves the keys unsaid.
 - **The icon field's value is the icon drawn**, and that icon's cell in the grid
-  says it is selected.
+  says it is selected. The cell the arrows reach is announced, the keyboard
+  staying on the grid.
 - **An update from the base is the row's value, not part of its label**, so a
   label being read does not change under the reader.
 - **A step to a change says the change's first line**, in place of Swift's

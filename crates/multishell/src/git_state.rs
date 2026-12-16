@@ -480,6 +480,21 @@ pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx
 }
 
 #[cfg(test)]
+pub(crate) fn hear_merge_for_test(worktree: &Worktree, state: MergeState, cx: &mut App) {
+    cx.default_global::<GitState>();
+    let event = GitStateEvent::Merges {
+        project: worktree.project_id.clone(),
+        states: worktree
+            .branch
+            .clone()
+            .map(|it| (it, state))
+            .into_iter()
+            .collect(),
+    };
+    take_event(event, cx);
+}
+
+#[cfg(test)]
 pub(crate) fn hear_default_branch_for_test(
     project: PathBuf,
     default_branch: Option<DefaultBranchName>,

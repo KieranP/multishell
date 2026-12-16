@@ -33,6 +33,7 @@ pub(crate) enum MenuCommand {
     /// One Settings > Shortcuts lists, so its words are that page's.
     Shortcut(ShortcutCommand),
     ChooseTheme(ListedTheme),
+    DebugTools,
     FullScreen,
     HiddenFiles,
     HideApp,
@@ -53,6 +54,7 @@ impl MenuCommand {
             About => t!("menu-about"),
             Shortcut(command) => command_title(*command),
             ChooseTheme(theme) => theme.name.to_owned(),
+            DebugTools => t!("menu-enable-debug-tools"),
             FullScreen => t!("menu-full-screen"),
             HiddenFiles => t!("menu-show-hidden-files"),
             HideApp => t!("menu-hide"),
@@ -79,7 +81,7 @@ impl MenuCommand {
             Minimize => ReservedShortcut::Minimize,
             Quit => ReservedShortcut::Quit,
             Settings => ReservedShortcut::Settings,
-            About | ChooseTheme(_) | HiddenFiles | ShowAllApps | Zoom => return None,
+            About | ChooseTheme(_) | DebugTools | HiddenFiles | ShowAllApps | Zoom => return None,
         };
         reserved.combination(shortcuts.platform())
     }

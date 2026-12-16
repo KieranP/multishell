@@ -6,7 +6,8 @@ the bottom.
 - **A removal reads its worktree first, slow checkout or not, on screen or
   not.** A row's status could be as old as the pace allowed, ten times a slow
   read, and a dialog built on it warned of nothing while Remove deleted the
-  edits.
+  edits. With the confirmation off and the branch's fate set there is nothing to
+  ask, so it starts at once, unless the default branch is not yet known.
 - **A read landing after another removal was asked for, or under a dialog
   already up, opens nothing**: it replaced that dialog, so the click meant for
   one confirmed the other. A click repeated while its read runs starts none.
@@ -242,6 +243,10 @@ the bottom.
   buttons**, which stay put. A sheet is drawn inside the window, whose smallest
   size would cut Create off. The field with the keyboard is scrolled into view,
   and a scroll closes an open pop-up list, which would leave its button.
+- **The sheet holds the keyboard itself where no field can**, or Return and
+  Escape went unheard with an existing branch picked, or no projects to pick.
+- **The sheet closes with the project it was opened for**, though another is
+  picked by then. One only picked goes back to no project.
 - **With no agent to offer the sheet gives no answer**, and the create settings
   decide as they did before it asked. Answering "shell" there turned auto-start
   off for every worktree created before the PATH scan had answered.

@@ -23,7 +23,7 @@ use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
 use libghostty_vt::screen::Screen as ActiveScreen;
 use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
-use multishell_daemon::TerminalSize;
+use multishell_daemon::{TerminalSize, held_memory};
 
 pub(crate) use clipboard::{ClipboardOffer, PasteOrigin, SelectionOffer};
 pub(crate) use find::show_highlights;
@@ -154,6 +154,11 @@ impl Screen {
         self.size
     }
 
+    /// Both screens, their scrollback and images.
+    pub(crate) fn memory(&self) -> Option<u64> {
+        held_memory(&self.terminal)
+    }
+
     pub(crate) fn set_surface(&mut self, surface: SurfaceSize) {
         self.surface = surface;
     }
@@ -269,12 +274,16 @@ impl Screen {
 const PASTE_BRACKETS_LENGTH: usize = 12;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::terminal::input::{committed_key, key_input};
     use crate::theme::default_theme;
 
-    pub(super) fn screen_of(columns: u16, rows: u16, settings: &TerminalSettings) -> Screen {
+    pub(in crate::terminal) fn screen_of(
+        columns: u16,
+        rows: u16,
+        settings: &TerminalSettings,
+    ) -> Screen {
         let colors = TerminalColors::new(default_theme(), settings);
         let size = TerminalSize {
             columns,

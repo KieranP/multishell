@@ -1,18 +1,24 @@
 //! A menu a right click or a menu button opens, as GPUI draws none: a column
 //! of items over everything, gone on a click outside it or on an item.
 
+mod menu_keyboard;
+mod menu_state;
 mod submenu;
 
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla,
-    MouseButton, Pixels, Point, Role, SharedString, Stateful, Toggled, Window, anchored, deferred,
-    div, prelude::*, px, svg,
+    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight,
+    HoverListenerMode, Hsla, MouseButton, Pixels, Point, Role, ScrollHandle, SharedString,
+    Stateful, Toggled, Window, anchored, deferred, div, prelude::*, px, svg,
 };
 
-use self::submenu::{PanelBounds, SubmenuRow};
-use super::screen_reader::{DisabledControl, ScreenReaderText};
+pub(crate) use self::menu_keyboard::has_open_menu;
+#[cfg(test)]
+pub(crate) use self::menu_keyboard::open_menu_for_test;
+use self::menu_state::{Choose, Dismiss, MenuRow, MenuState, RowAct};
+use self::submenu::SubmenuRow;
+use super::screen_reader::{DisabledControl, ScreenReaderText, announcement};
 use crate::icons::Icon;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
@@ -35,8 +41,6 @@ const HEADING_SIZE_BELOW_ITEMS: f32 = 2.0;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
 
-use super::ClickHandler;
-
 /// What a menu item does to the view that opened the menu.
 pub(crate) type ViewAction<V> = Box<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
@@ -56,12 +60,12 @@ pub(crate) enum ContextMenuItem {
         /// At the row's end, as a menu bar draws an item's keys.
         keys: Option<SharedString>,
         /// `None` draws the item dimmed and leaves it inert.
-        on_click: Option<ClickHandler>,
+        on_click: Option<Choose>,
     },
     Separator,
     /// Names the items under it and takes no click.
     Heading(SharedString),
-    /// Opens `items` beside its row while the pointer is on either.
+    /// Opens `items` beside its row, for the pointer on either or by key.
     Submenu {
         label: SharedString,
         items: Vec<ContextMenuItem>,
@@ -81,7 +85,7 @@ impl ContextMenuItem {
             icon: None,
             detail: None,
             keys: None,
-            on_click: Some(Box::new(on_click)),
+            on_click: Some(Rc::new(on_click)),
         }
     }
 
@@ -114,7 +118,7 @@ impl ContextMenuItem {
         match &mut self {
             ContextMenuItem::Action { on_click, .. } => {
                 if let Some(act) = on_click.take() {
-                    *on_click = Some(Box::new(move |event, window, cx| {
+                    *on_click = Some(Rc::new(move |event, window, cx| {
                         close(window, cx);
                         act(event, window, cx);
                     }));
@@ -170,6 +174,35 @@ impl ContextMenuItem {
         }
         self
     }
+
+    fn state_row(&self) -> MenuRow {
+        match self {
+            ContextMenuItem::Action {
+                label,
+                is_checked,
+                detail,
+                keys,
+                on_click,
+                ..
+            } => MenuRow {
+                label: label.clone(),
+                spoken: spoken_item(label, detail.as_ref(), keys.as_ref()).into(),
+                is_checked: *is_checked == Some(true),
+                act: on_click.clone().map_or(RowAct::Inert, RowAct::Choose),
+            },
+            ContextMenuItem::Submenu {
+                label,
+                items,
+                is_disabled: false,
+            } => MenuRow {
+                label: label.clone(),
+                spoken: label.clone(),
+                is_checked: false,
+                act: RowAct::OpenSubmenu(items.iter().map(ContextMenuItem::state_row).collect()),
+            },
+            _ => MenuRow::default(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -215,7 +248,7 @@ pub(crate) struct ContextMenuColors {
     pub(crate) background: Hsla,
     pub(crate) border: Hsla,
     pub(crate) text: Hsla,
-    /// Under the item the pointer is on.
+    /// Under the item the pointer or the arrow keys are on.
     pub(crate) highlight: Hsla,
 }
 
@@ -234,10 +267,12 @@ impl ContextMenuColors {
 
 /// Where the menu opens: at a point in window coordinates, as a right click
 /// asks, or where the element holding it is laid out, under a menu button.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum MenuPlacement {
     At(Point<Pixels>),
     InPlace,
+    /// As `InPlace`, opened on its chosen item as a pop-up's list is.
+    PopUp,
     /// As `InPlace`, its foot there: over a menu button at a window's foot.
     Above,
 }
@@ -296,11 +331,18 @@ pub(crate) fn context_menu(
     font_size: f32,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    menu_of_height(placement, items, colors, font_size, dismiss, None)
+    Menu {
+        placement,
+        items,
+        look: MenuLook { colors, font_size },
+        dismiss: Rc::new(dismiss),
+        max_height: None,
+    }
+    .into_any_element()
 }
 
-/// A menu of more items than a window holds, such as every font, scrolling
-/// past `max_height`.
+/// A pop-up's list of more items than a window holds, such as every font,
+/// scrolling past `max_height`.
 pub(crate) fn scrolling_context_menu(
     items: Vec<ContextMenuItem>,
     colors: ContextMenuColors,
@@ -308,59 +350,97 @@ pub(crate) fn scrolling_context_menu(
     max_height: f32,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let placement = MenuPlacement::InPlace;
-    menu_of_height(
-        placement,
+    Menu {
+        placement: MenuPlacement::PopUp,
         items,
-        colors,
-        font_size,
-        dismiss,
-        Some(max_height),
-    )
-}
-
-fn menu_of_height(
-    placement: MenuPlacement,
-    items: Vec<ContextMenuItem>,
-    colors: ContextMenuColors,
-    font_size: f32,
-    dismiss: impl Fn(&mut Window, &mut App) + 'static,
-    max_height: Option<f32>,
-) -> AnyElement {
-    let dismiss = Rc::new(dismiss);
-    let open_panel = PanelBounds::default();
-    let panel_pressed = open_panel.clone();
-    let rows = menu_rows("context-menu-item", items, colors, font_size, &open_panel);
-    let menu = menu_card("context-menu", rows, colors)
-        .when_some(max_height, |menu, height| {
-            menu.max_h(px(height)).overflow_y_scroll()
-        })
-        .on_mouse_down_out(move |event, window, cx| {
-            // A submenu's panel is the menu's own, though it is drawn outside it.
-            if panel_pressed.holds(event.position) {
-                return;
-            }
-            let dismiss = dismiss.clone();
-            window.defer(cx, move |window, cx| dismiss(window, cx));
-        });
-    let anchored = match placement {
-        MenuPlacement::At(position) => anchored().position(position),
-        MenuPlacement::InPlace => anchored(),
-        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
-    };
-    deferred(
-        anchored
-            .snap_to_window_with_margin(px(WINDOW_MARGIN))
-            .child(menu),
-    )
-    .with_priority(1)
+        look: MenuLook { colors, font_size },
+        dismiss: Rc::new(dismiss),
+        max_height: Some(max_height),
+    }
     .into_any_element()
 }
 
-fn menu_card(id: &'static str, rows: Vec<AnyElement>, colors: ContextMenuColors) -> Stateful<Div> {
+#[derive(Clone, Copy)]
+struct MenuLook {
+    colors: ContextMenuColors,
+    font_size: f32,
+}
+
+#[derive(IntoElement)]
+struct Menu {
+    placement: MenuPlacement,
+    items: Vec<ContextMenuItem>,
+    look: MenuLook,
+    dismiss: Dismiss,
+    max_height: Option<f32>,
+}
+
+impl RenderOnce for Menu {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state("context-menu-state", cx, MenuState::new);
+        let state_rows = self.items.iter().map(ContextMenuItem::state_row).collect();
+        let (highlighted, drawn, said) = state.update(cx, |state, _| {
+            state.redraw(self.placement, state_rows, self.dismiss.clone());
+            let said = state.said.clone();
+            (state.highlighted, state.drawn.clone(), said)
+        });
+        let rows = menu_rows(
+            "context-menu-item",
+            self.items,
+            highlighted,
+            self.look,
+            &state,
+        );
+        let dismiss = self.dismiss;
+        let menu = menu_card("context-menu", rows, &drawn, self.look.colors, &state)
+            .when_some(self.max_height, |menu, height| {
+                menu.max_h(px(height)).overflow_y_scroll()
+            })
+            .children(said.map(|(count, spoken)| {
+                announcement(("context-menu-key-press", count), spoken.to_string())
+            }))
+            .on_mouse_down_out(move |event, window, cx| {
+                // A submenu's panel is the menu's own, though it is drawn outside it.
+                if state.read(cx).is_over_submenu(event.position) {
+                    return;
+                }
+                let dismiss = dismiss.clone();
+                window.defer(cx, move |window, cx| dismiss(window, cx));
+            });
+        let anchored = match self.placement {
+            MenuPlacement::At(position) => anchored().position(position),
+            MenuPlacement::InPlace | MenuPlacement::PopUp => anchored(),
+            MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
+        };
+        deferred(
+            anchored
+                .snap_to_window_with_margin(px(WINDOW_MARGIN))
+                .child(menu),
+        )
+        .with_priority(1)
+    }
+}
+
+/// `drawn` learns where the card and each of its rows are.
+fn menu_card(
+    id: &'static str,
+    rows: Vec<AnyElement>,
+    drawn: &ScrollHandle,
+    colors: ContextMenuColors,
+    state: &Entity<MenuState>,
+) -> Stateful<Div> {
+    let follow = {
+        let state = state.clone();
+        move |window: &Window, cx: &mut App| {
+            let position = window.mouse_position();
+            state.update(cx, |state, cx| state.follow_pointer(position, cx));
+        }
+    };
+    let (moved, left, scrolled) = (follow.clone(), follow.clone(), follow);
     div()
         .id(id)
         .role(Role::Menu)
+        .track_scroll(drawn)
         .occlude()
         .min_w(px(MENU_MIN_WIDTH))
         .p(px(MENU_PADDING))
@@ -372,6 +452,17 @@ fn menu_card(id: &'static str, rows: Vec<AnyElement>, colors: ContextMenuColors)
         .bg(colors.background)
         .shadow_md()
         .children(rows)
+        .on_mouse_move(move |_, window, cx| moved(window, cx))
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover(move |is_over, window, cx| {
+            if !is_over {
+                left(window, cx);
+            }
+        })
+        .on_scroll(move |_, window, _| {
+            let scrolled = scrolled.clone();
+            window.on_next_frame(move |window, cx| scrolled(window, cx));
+        })
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
 }
 
@@ -379,13 +470,18 @@ fn menu_card(id: &'static str, rows: Vec<AnyElement>, colors: ContextMenuColors)
 fn menu_rows(
     name: &'static str,
     items: Vec<ContextMenuItem>,
-    colors: ContextMenuColors,
-    font_size: f32,
-    open_panel: &PanelBounds,
+    highlighted: Option<usize>,
+    look: MenuLook,
+    state: &Entity<MenuState>,
 ) -> Vec<AnyElement> {
+    let MenuLook { colors, font_size } = look;
     let has_marks = items
         .iter()
         .any(|item| matches!(item, ContextMenuItem::Action { mark: Some(_), .. }));
+    let item_row = |index: usize| {
+        item_row(name, index, colors, font_size)
+            .when(highlighted == Some(index), |row| row.bg(colors.highlight))
+    };
     items
         .into_iter()
         .enumerate()
@@ -421,19 +517,15 @@ fn menu_rows(
                 keys,
                 on_click,
             } => {
-                let spoken: Vec<&str> = [Some(&label), detail.as_ref(), keys.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .map(SharedString::as_ref)
-                    .collect();
-                let row = item_row(name, index, colors, font_size)
+                let spoken = spoken_item(&label, detail.as_ref(), keys.as_ref());
+                let row = item_row(index)
                     .map(|row| match is_checked {
                         Some(is_checked) => row
                             .role(Role::MenuItemCheckBox)
                             .aria_toggled(Toggled::from(is_checked)),
                         None => row.role(Role::MenuItem),
                     })
-                    .aria_label(spoken.join(", "))
+                    .aria_label(spoken)
                     .when(has_marks, |row| row.child(mark_square(mark)))
                     .children(icon)
                     .child(label)
@@ -447,7 +539,6 @@ fn menu_rows(
                     }));
                 match on_click {
                     Some(on_click) => row
-                        .hover(|row| row.bg(colors.highlight))
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element(),
                     None => row
@@ -461,18 +552,29 @@ fn menu_rows(
                 items,
                 is_disabled,
             } => SubmenuRow {
-                row: item_row(name, index, colors, font_size)
-                    .when(has_marks, |row| row.child(mark_square(None))),
+                row: item_row(index).when(has_marks, |row| row.child(mark_square(None))),
+                index,
                 label,
                 items,
                 is_disabled,
-                colors,
-                font_size,
-                open_panel: open_panel.clone(),
+                look,
+                menu: state.clone(),
             }
             .into_any_element(),
         })
         .collect()
+}
+
+fn spoken_item(
+    label: &SharedString,
+    detail: Option<&SharedString>,
+    keys: Option<&SharedString>,
+) -> String {
+    let parts = [Some(label), detail, keys].into_iter().flatten();
+    parts
+        .map(SharedString::as_ref)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn item_row(
@@ -503,6 +605,11 @@ fn mark_square(mark: Option<AnyElement>) -> Div {
         .size(px(MARK_SIDE))
         .children(mark)
 }
+
+#[cfg(test)]
+mod in_use;
+#[cfg(test)]
+mod submenu_in_use;
 
 #[cfg(test)]
 mod tests {

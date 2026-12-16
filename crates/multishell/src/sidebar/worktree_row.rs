@@ -1,14 +1,16 @@
 //! A worktree's row under its project: its state dot, its name in the
-//! monospaced face with the part up to the last slash dimmed, its git badges
-//! and its tab count; and under the selected one, a row per tab. See
+//! monospaced face with the part up to the last slash dimmed, its git badges,
+//! its services' glyphs and its tab count; and under the selected one, a row per tab. See
 //! worktrees/sidebar.md.
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful,
     Window, div, prelude::*, px, svg,
 };
+use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{SessionState, WorktreeStatus};
 
+use super::service_glyphs::{service_glyphs, service_glyphs_width};
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
@@ -17,6 +19,7 @@ use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
+use crate::services::{ServiceMarks, ServiceWords};
 use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
@@ -214,6 +217,8 @@ pub(crate) struct WorktreeRowLook {
     pub(crate) tab_count: usize,
     pub(crate) is_selected: bool,
     pub(crate) git: RowGitState,
+    pub(crate) services: ServiceMarks,
+    pub(crate) service_words: Option<ServiceWords>,
     pub(crate) fit: RowBadgeFit,
 }
 
@@ -222,6 +227,7 @@ pub(crate) struct WorktreeRowLook {
 /// stop's warning, which depends on the fit.
 pub(crate) fn badges_width(
     git: &RowGitState,
+    services: ServiceMarks,
     tab_count: usize,
     activity_count: usize,
     fit: RowBadgeFit,
@@ -247,6 +253,9 @@ pub(crate) fn badges_width(
         {
             widths.push(git_counts_width(&badge, metrics, width_of));
         }
+    }
+    if fit.shows_services && services.count() > 0 {
+        widths.push(service_glyphs_width(services, metrics));
     }
     if fit.shows_count && tab_count > 0 {
         let digits = width_of(
@@ -347,13 +356,14 @@ pub(super) fn row_branch_form(
     })
 }
 
-/// `clear_auto_rename_failure` runs on a click on that warning, and
-/// `show_modified_files` on one on the git counts.
+/// `clear_auto_rename_failure` runs on a click on that warning,
+/// `show_modified_files` on one on the git counts, `show_page` on a service's glyph.
 pub(crate) fn worktree_row(
     id: impl Into<gpui::ElementId>,
     look: WorktreeRowLook,
     clear_auto_rename_failure: impl Fn(&mut gpui::App) + 'static,
     show_modified_files: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    show_page: impl Fn(FilesPanelMode, &mut Window, &mut App) + Clone + 'static,
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
@@ -425,6 +435,10 @@ pub(crate) fn worktree_row(
             metrics,
         )
     });
+    let services = look
+        .service_words
+        .filter(|_| look.fit.shows_services)
+        .and_then(|words| service_glyphs(&id, look.services, words, show_page, theme, metrics));
     let count = (look.fit.shows_count && look.tab_count > 0).then(|| {
         div()
             .flex_none()
@@ -484,6 +498,7 @@ pub(crate) fn worktree_row(
         .child(name)
         .children(activities)
         .children(git_badges.into_iter().flatten())
+        .children(services)
         .children(count)
 }
 
@@ -637,7 +652,6 @@ fn stop_label(stop: UpdateStop, theme: &Theme, metrics: Metrics) -> AnyElement {
         .into_any_element()
 }
 
-/// The line counts in git's colours, the arrows in `arrows`.
 /// What `git_counts` draws `badge` across.
 pub(crate) fn git_counts_width(badge: &GitBadge, metrics: Metrics, width_of: TextWidth) -> f32 {
     let parts: Vec<f32> = badge
@@ -655,6 +669,7 @@ pub(crate) fn git_counts_width(badge: &GitBadge, metrics: Metrics, width_of: Tex
     parts.iter().sum::<f32>() + gaps
 }
 
+/// The line counts in git's colours, the arrows in `arrows`.
 pub(crate) fn git_counts(
     badge: GitBadge,
     arrows: Hsla,
@@ -767,6 +782,7 @@ mod tests {
 
     const CROWDED: RowBadgeFit = RowBadgeFit {
         shows_count: false,
+        shows_services: false,
         git: None,
     };
 
@@ -813,7 +829,10 @@ mod tests {
     #[test]
     fn a_crowded_stops_warning_is_counted_in_the_width_its_badges_take() {
         let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
-        let width = |git: &RowGitState| badges_width(git, 0, 0, CROWDED, metrics, &|_, _, _| 99.0);
+        let width = |git: &RowGitState| {
+            let no_services = ServiceMarks::default();
+            badges_width(git, no_services, 0, 0, CROWDED, metrics, &|_, _, _| 99.0)
+        };
 
         assert_eq!(width(&stopped()), metrics.badge());
         assert_eq!(width(&RowGitState::default()), 0.0);

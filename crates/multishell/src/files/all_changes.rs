@@ -508,6 +508,16 @@ impl AllChangesTab {
         self.pump_reads(cx);
     }
 
+    pub(crate) fn content_memory(&self) -> u64 {
+        self.files
+            .iter()
+            .map(|file| match &file.content {
+                Content::Rows(rows) => rows.text_memory(),
+                Content::Unread | Content::Notice(_) => 0,
+            })
+            .sum()
+    }
+
     /// The files the list laid out in its last frame, bar collapsed ones: the
     /// only files read, as `near`.
     pub(super) fn note_laid_out(&mut self, files: &[usize], cx: &mut Context<AllChangesTab>) {
@@ -1695,7 +1705,7 @@ mod tests {
         cx.simulate_mouse_up(on_row, right, gpui::Modifiers::none());
 
         assert!(view.read_with(cx, |view, _| view.text_menu.is_some()));
-        cx.simulate_keystrokes("cmd-c");
+        cx.simulate_keystrokes("c o p enter");
         assert_eq!(clipboard_text(cx).as_deref(), Some("alpha"));
     }
 

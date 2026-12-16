@@ -29,6 +29,7 @@ use gpui::{
 use multishell_core::model::review_comment::ReviewCommentId;
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{
     ChangeKind, ChangesSince, Client, ClientError, FileListing, FileListingOrder, FolderEntry,
     FolderKind, RequestFailure, SessionExit, StatusCounting, TextSearchFailure, TextSearchQuery,
@@ -981,6 +982,13 @@ pub(crate) fn show_modified_files(worktree: &WorktreeId, cx: &mut App) {
                 panel.clear_filter_of(&worktree, cx);
             });
         });
+    });
+}
+
+pub(crate) fn show_panel_page(page: FilesPanelMode, cx: &mut App) {
+    change(cx, |store| {
+        store.set_files_panel_mode(page);
+        store.set_shows_files_panel(true);
     });
 }
 

@@ -53,9 +53,14 @@ pub(crate) fn children_whose_arguments_contain(pid: i32, marker: &str) -> Vec<i3
     sys::children(pid)
         .into_iter()
         .filter(|&child| {
-            sys::arguments(child).is_some_and(|words| words.join(" ").contains(marker))
+            process_arguments(child).is_some_and(|words| words.join(" ").contains(marker))
         })
         .collect()
+}
+
+/// The words a process was started with, `None` where they are not ours to read.
+pub(crate) fn process_arguments(pid: i32) -> Option<Vec<String>> {
+    sys::arguments(pid)
 }
 
 fn record(pid: i32) -> Option<ProcessRecord> {

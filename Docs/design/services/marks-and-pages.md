@@ -3,9 +3,10 @@
 A worktree's pull request and its newest CI run, drawn on its row and on the
 panel's pages.
 
-- **Opening a page is the tool's**, `gh pr view --web`, `circleci run open` and
-  `circleci job open`, so an Enterprise host or CircleCI server opens its own. A
-  check's own link opens only where it is http or https.
+- **A page opens on this desktop, whichever host the project is on.** A pull
+  request's address is the one `gh` read it with, and a CI run's is asked of the
+  host's `circleci run open`, so an Enterprise host or CircleCI server opens its
+  own. Only an http or https address is opened.
 - **The pull request glyph is green only where the host would merge it now**
   (GitHub's `CLEAN` or `HAS_HOOKS`): the user asked that green mean ready, so an
   approval still waiting on checks is not. Changes requested is red whatever
@@ -18,14 +19,17 @@ panel's pages.
   Symbol**, and so is the Files tab's file tree since 2026-11-05 (REVERSAL of
   keeping its symbol): `doc.on.doc` is the system's Copy and the app's Copy
   button.
-- **The running ring turns by Core Animation in the render server**, so it costs
-  the app no frame; a SwiftUI rotation redrew the whole sidebar each frame,
-  which kept it still on rows before. Reduce Motion keeps it still.
+- **The running ring turns by GPUI's timed motion**, as the orbit does, so no
+  frame redraws the sidebar. Reduce Motion keeps it still.
 - **The window's header shows no services**: the user cut a header pill that
   repeated the row and the panel. A click on the row's glyph opens the panel on
   its page; the user cut a popover that repeated the pages on 2026-10-29. The
   glyphs sit just after the git changes, left of the terminal count, where the
   user put them.
+- **A crowded row drops its terminal count, then these glyphs, then its git
+  state**, which says what removing the worktree would lose.
+- **A shown pull request replaces the merged badge**, a closed one too, as its
+  own glyph says how it ended.
 - **A page whose tool has gone shows Files**, rather than a page nothing can
   fill.
 - **A services page drops the Files listing**: it lists no files, and Linux

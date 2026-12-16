@@ -37,8 +37,10 @@ pub(crate) fn segmented_control(
             false => (colors.background, colors.text),
         };
         let on_click = segment.on_click;
+        let selector = format!("segment {}", segment.label);
         div()
             .id((id, index))
+            .debug_selector(move || selector)
             .role(Role::RadioButton)
             .aria_label(segment.label.clone())
             .aria_toggled(Toggled::from(segment.is_chosen))

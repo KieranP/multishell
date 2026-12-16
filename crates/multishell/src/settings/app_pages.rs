@@ -12,10 +12,10 @@ use multishell_core::model::settings::{
     Appearance as SavedAppearance, DiffAlgorithm, GitStatusIndicator, NotificationPreference,
 };
 use multishell_core::model::workspace::Workspace;
-use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
+use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent, effective_id};
 use multishell_core::shared::editors::{self, EDITORS};
 use multishell_core::shared::session_state::SessionState;
-use multishell_daemon::HostShells;
+use multishell_daemon::{HostAgents, HostShells};
 
 use super::colors::SettingsColors;
 use super::controls::{glyph_slot, number_field, path_text, symbol_button, text_button};
@@ -213,23 +213,41 @@ fn editor_options(
     detection: &EditorDetection,
 ) -> Vec<(String, Option<String>)> {
     let mut options = vec![(t!("option-none"), None)];
-    for editor in &EDITORS {
-        if detection.is_installed(editor.id) {
-            options.push((editor.name.to_owned(), Some(editor.id.to_owned())));
-        } else if chosen == Some(editor.id) {
-            let label = t!("option-not-installed", name = editor.name);
-            options.push((label, Some(editor.id.to_owned())));
-        }
-    }
-    if let Some(id) = chosen.filter(|id| *id != editors::CUSTOM_ID && editors::editor(id).is_none())
-    {
-        let label = t!("option-not-installed", name = id);
-        options.push((label, Some(id.to_owned())));
-    }
+    options.extend(installed_or_chosen_options(
+        EDITORS.iter().map(|it| (it.id, it.name)),
+        chosen.filter(|it| *it != editors::CUSTOM_ID),
+        |id| detection.is_installed(id),
+        |name| t!("option-not-installed", name = name),
+    ));
     options.push((
         t!("option-custom-command-item"),
         Some(editors::CUSTOM_ID.to_owned()),
     ));
+    options
+}
+
+/// What is installed of `catalogue`'s ids and names, in its order, and the
+/// chosen one where it is not, labelled by `missing_label`; one the catalogue
+/// does not know comes last.
+fn installed_or_chosen_options(
+    catalogue: impl Iterator<Item = (&'static str, &'static str)>,
+    chosen: Option<&str>,
+    is_installed: impl Fn(&str) -> bool,
+    missing_label: impl Fn(&str) -> String,
+) -> Vec<(String, Option<String>)> {
+    let mut options = Vec::new();
+    let mut unknown = chosen;
+    for (id, name) in catalogue {
+        let is_chosen = chosen == Some(id);
+        unknown = unknown.filter(|_| !is_chosen);
+        let label = match is_installed(id) {
+            true => name.to_owned(),
+            false if is_chosen => missing_label(name),
+            false => continue,
+        };
+        options.push((label, Some(id.to_owned())));
+    }
+    options.extend(unknown.map(|id| (missing_label(id), Some(id.to_owned()))));
     options
 }
 
@@ -531,12 +549,12 @@ fn existing_worktrees(
             colors,
         ),
     ];
-    let has_agent = workspace.preferred_agent_id.is_some();
+    let has_agent = effective_id(workspace.preferred_agent_id.as_deref(), None).is_some();
     let mut updating = vec![view.switch_row(
         "worktrees-send-conflicts",
         t!("worktrees-send-conflicts"),
         Some(t!("worktrees-send-conflicts-info")),
-        workspace.sends_conflicts_to_preferred_agent && has_agent,
+        workspace.sends_conflicts_to_preferred_agent,
         has_agent,
         |is_on, cx| {
             write_store(
@@ -727,30 +745,47 @@ fn terminal(
     ]
 }
 
-/// The Preferred agent pop-up: none, each agent of the catalogue, marked
-/// where this machine lacks it, then the custom command.
-pub(super) fn agent_options(is_installed: impl Fn(&str) -> bool) -> Vec<(String, Option<String>)> {
+/// The Preferred agent pop-up: none, the agents its host has and the chosen
+/// one, then the custom command.
+pub(super) fn agent_options(
+    chosen: Option<&str>,
+    agents: Option<&HostAgents>,
+) -> Vec<(String, Option<String>)> {
     let mut options = vec![(t!("option-none"), None)];
-    for agent in AGENTS.iter() {
-        let label = if is_installed(agent.id) {
-            agent.name.to_owned()
-        } else {
-            t!("option-not-installed", name = agent.name)
-        };
-        options.push((label, Some(agent.id.to_owned())));
-    }
+    options.extend(catalogue_agent_options(
+        chosen.filter(|it| *it != CUSTOM_ID),
+        agents,
+    ));
     options.push((t!("option-custom-command-item"), Some(CUSTOM_ID.to_owned())));
     options
 }
 
-/// Rename agent's: the project's agent, then each agent of the catalogue.
-pub(super) fn rename_agent_options(
-    is_installed: impl Fn(&str) -> bool,
+/// Rename agent's: the project's agent, then the agents this machine has and
+/// the chosen one. A custom command cannot be asked for a name.
+fn rename_agent_options(
+    chosen: Option<&str>,
+    agents: Option<&HostAgents>,
 ) -> Vec<(String, Option<String>)> {
-    let mut options = agent_options(is_installed);
-    options.retain(|(_, id)| id.as_deref() != Some(CUSTOM_ID));
-    options[0].0 = t!("option-project-agent");
+    let mut options = vec![(t!("option-project-agent"), None)];
+    options.extend(catalogue_agent_options(chosen, agents));
     options
+}
+
+/// `agents` is `None` until the host has answered, and no agent is called
+/// missing before then.
+fn catalogue_agent_options(
+    chosen: Option<&str>,
+    agents: Option<&HostAgents>,
+) -> Vec<(String, Option<String>)> {
+    installed_or_chosen_options(
+        AGENTS.iter().map(|it| (it.id, it.name)),
+        chosen,
+        |id| agents.is_some_and(|it| it.is_installed(id)),
+        |name| match agents {
+            Some(_) => t!("option-not-installed", name = name),
+            None => name.to_owned(),
+        },
+    )
 }
 
 /// Rename model's: the agent's default, its listed models, and a saved one
@@ -773,26 +808,31 @@ pub(super) fn rename_model_options(
     options
 }
 
-/// Rename effort's: the agent's default, then what the model takes.
-pub(super) fn rename_effort_options(
+/// Rename effort's: the agent's default, then what the model takes, and a
+/// saved one it no longer does, kept as written.
+fn rename_effort_options(
     agent_id: Option<&str>,
     model: Option<&str>,
+    chosen: Option<&str>,
 ) -> Vec<(String, Option<String>)> {
     let efforts = agent_id
         .and_then(agent)
         .filter(|it| it.one_shot.takes_effort())
         .map(|it| it.one_shot.efforts(model))
         .unwrap_or_default();
+    let unlisted = chosen.filter(|it| !efforts.contains(it));
     std::iter::once((t!("option-agent-default-effort"), None))
         .chain(
             efforts
-                .into_iter()
+                .iter()
+                .copied()
+                .chain(unlisted)
                 .map(|it| (it.to_owned(), Some(it.to_owned()))),
         )
         .collect()
 }
 
-fn title_of<T: PartialEq>(options: &[(String, T)], chosen: &T) -> String {
+pub(super) fn title_of<T: PartialEq>(options: &[(String, T)], chosen: &T) -> String {
     options
         .iter()
         .find(|(_, value)| value == chosen)
@@ -827,12 +867,8 @@ fn agent_settings(
     window: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> Vec<AnyElement> {
-    let installed: Vec<String> = known_agents(None, cx)
-        .map(|it| it.installed.clone())
-        .unwrap_or_default();
-    let is_installed = |id: &str| installed.iter().any(|it| it == id);
-    let preferred = workspace.preferred_agent_id.clone();
-    let options = agent_options(is_installed);
+    let preferred = effective_id(workspace.preferred_agent_id.as_deref(), None).map(str::to_owned);
+    let options = agent_options(preferred.as_deref(), known_agents(None, cx));
     let title = title_of(&options, &preferred);
     let items = view.choices(
         options,
@@ -934,7 +970,7 @@ fn agent_settings(
                 &workspace.shortcut_overrides
             )
         )),
-        workspace.auto_starts_agent && has_agent,
+        workspace.auto_starts_agent,
         has_agent,
         |is_on, cx| write_store(|store| store.set_auto_starts_agent(is_on), cx),
         colors,
@@ -943,7 +979,7 @@ fn agent_settings(
         "agents-auto-start-create",
         t!("agents-auto-start-create"),
         Some(t!("agents-auto-start-create-info")),
-        workspace.auto_starts_agent_on_create && has_agent,
+        workspace.auto_starts_agent_on_create,
         has_agent,
         |is_on, cx| write_store(|store| store.set_auto_starts_agent_on_create(is_on), cx),
         colors,
@@ -951,7 +987,7 @@ fn agent_settings(
     if !has_agent {
         rows.push(FormRow::Caption(t!("settings-agent-needed-above").into()));
     }
-    let rename = auto_rename_rows(view, workspace, &is_installed, colors, cx);
+    let rename = auto_rename_rows(view, workspace, colors, cx);
     vec![
         titled(t!("agents-section-preferred"), rows, colors),
         titled(t!("agents-auto-rename"), rename, colors),
@@ -981,12 +1017,11 @@ const FLAGS_FIELD_IDS: [&str; 8] = [
 fn auto_rename_rows(
     view: &mut SettingsView,
     workspace: &Workspace,
-    is_installed: &dyn Fn(&str) -> bool,
     colors: SettingsColors,
     cx: &mut Context<SettingsView>,
 ) -> Vec<FormRow> {
     let rename_agent = workspace.rename_agent_id.clone();
-    let agent_options = rename_agent_options(is_installed);
+    let agent_options = rename_agent_options(rename_agent.as_deref(), known_agents(None, cx));
     let agent_title = title_of(&agent_options, &rename_agent);
     let agent_items = view.choices(
         agent_options,
@@ -1010,8 +1045,8 @@ fn auto_rename_rows(
         cx,
     );
     let effort = workspace.rename_effort.clone();
-    let effort_options = rename_effort_options(rename_agent.as_deref(), model.as_deref());
-    let takes_effort = effort_options.len() > 1;
+    let effort_options =
+        rename_effort_options(rename_agent.as_deref(), model.as_deref(), effort.as_deref());
     let effort_title = title_of(&effort_options, &effort);
     let effort_items = view.choices(
         effort_options,
@@ -1022,7 +1057,10 @@ fn auto_rename_rows(
         colors,
         cx,
     );
-    let has_agent = rename_agent.is_some();
+    let one_shot = rename_agent
+        .as_deref()
+        .and_then(agent)
+        .map(|it| &it.one_shot);
     let refresh = symbol_button(
         "agents-rename-refresh",
         Icon::Refresh,
@@ -1059,7 +1097,7 @@ fn auto_rename_rows(
                     "agents-rename-model",
                     t!("agents-rename-model"),
                     model_title,
-                    has_agent,
+                    one_shot.is_some(),
                     model_items,
                     colors,
                     cx,
@@ -1077,7 +1115,7 @@ fn auto_rename_rows(
                     "agents-rename-effort",
                     t!("agents-rename-effort"),
                     effort_title,
-                    has_agent && takes_effort,
+                    one_shot.is_some_and(|it| it.takes_effort()),
                     effort_items,
                     colors,
                     cx,
@@ -1297,7 +1335,7 @@ fn appearance(
         .iter()
         .map(|it| (it.name().to_owned(), it.id().to_owned()))
         .collect();
-    let title = title_of(&options, &chosen);
+    let title = theme_or_default(&chosen, cx).name().to_owned();
     let items = view.choices(
         options,
         &chosen,
@@ -1447,25 +1485,35 @@ mod tests {
         assert_eq!(custom_shell_problem("/bin/zsh", |_| true), None);
     }
 
-    #[test]
-    fn the_preferred_agent_list_marks_agents_this_machine_lacks_and_ends_with_custom() {
-        let options = agent_options(|id| id == "claude");
-        assert_eq!(options.first().map(|it| it.1.clone()), Some(None));
-        assert_eq!(
-            options.last().map(|it| it.1.as_deref()),
-            Some(Some(CUSTOM_ID))
-        );
-        let codex = options.iter().find(|it| it.1.as_deref() == Some("codex"));
-        assert!(codex.is_some_and(|it| it.0 != "Codex" && it.0.contains("Codex")));
-        let claude = options.iter().find(|it| it.1.as_deref() == Some("claude"));
-        assert_eq!(claude.map(|it| it.0.as_str()), Some("Claude Code"));
+    fn labels(options: &[(String, Option<String>)]) -> Vec<&str> {
+        options.iter().map(|(label, _)| label.as_str()).collect()
     }
 
     #[test]
-    fn rename_agent_offers_the_projects_agent_and_no_custom_command() {
-        let options = rename_agent_options(|_| true);
-        assert_eq!(options[0], (t!("option-project-agent"), None));
-        assert!(options.iter().all(|it| it.1.as_deref() != Some(CUSTOM_ID)));
+    fn a_chosen_agent_is_not_called_missing_before_the_host_has_answered() {
+        let custom = t!("option-custom-command-item");
+        assert_eq!(
+            labels(&agent_options(Some("codex"), None)),
+            ["None", "Codex", &custom]
+        );
+        assert_eq!(
+            labels(&agent_options(Some("codex"), Some(&HostAgents::default()))),
+            ["None", "Codex (not installed)", &custom]
+        );
+    }
+
+    #[test]
+    fn the_agent_list_keeps_a_saved_agent_this_build_does_not_know() {
+        let none_installed = HostAgents::default();
+        let options = agent_options(Some("future-agent"), Some(&none_installed));
+        assert_eq!(options[1].0, "future-agent (not installed)");
+        assert_eq!(options[1].1.as_deref(), Some("future-agent"));
+    }
+
+    #[test]
+    fn a_chosen_custom_command_is_listed_once() {
+        let options = agent_options(Some(CUSTOM_ID), Some(&HostAgents::default()));
+        assert_eq!(options.len(), 2);
     }
 
     #[test]
@@ -1487,9 +1535,9 @@ mod tests {
 
     #[test]
     fn rename_effort_offers_only_the_default_for_an_agent_with_no_effort_flag() {
-        let claude = rename_effort_options(Some("claude"), Some("opus"));
+        let claude = rename_effort_options(Some("claude"), Some("opus"), None);
         assert!(claude.len() > 1);
-        let unknown = rename_effort_options(Some("no-such-agent"), None);
+        let unknown = rename_effort_options(Some("no-such-agent"), None, None);
         assert_eq!(unknown, [(t!("option-agent-default-effort"), None)]);
     }
 

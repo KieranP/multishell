@@ -15,18 +15,22 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::connection::ConnectionId;
 use crate::control::SessionStateReport;
+use crate::debug_counts::SessionUsage;
 use crate::git_watch::GitWatchOrder;
 use crate::protocol::{
     Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalSize,
 };
 use crate::shell_integration::IntegrationFiles;
+pub use screen::held_memory;
 use session::Session;
 use worktree_states::{WatchedFolder, WorktreeMessage, WorktreeStates};
 
@@ -55,12 +59,15 @@ pub(crate) enum SessionCommand {
     ResetScreen,
     /// What a hook or the shell's integration reported over the helper's socket.
     Report(Box<SessionStateReport>),
+    /// How much its screen and scrollback hold; no answer where it cannot say.
+    ReadMemory(oneshot::Sender<u64>),
     Close,
 }
 
 /// A running session's commands, and the pane its reports name.
 struct Registered {
     pane: Uuid,
+    pid: i32,
     commands: mpsc::UnboundedSender<SessionCommand>,
     /// Its program has ended; the session stays until closed, to be attached to.
     has_exited: bool,
@@ -75,6 +82,14 @@ struct OpenRequest {
     socket: Option<PathBuf>,
     reply: oneshot::Sender<Result<SessionId, RequestFailure>>,
 }
+
+/// One held up by a full client queue is not waited for past this, as the
+/// debug tools ask every second.
+const MEMORY_WAIT: Duration = Duration::from_millis(250);
+
+/// The thread every local terminal's output is parsed on, as the debug tools
+/// tell it from the rest.
+pub const SESSIONS_THREAD_NAME: &str = "multishell-sessions";
 
 /// What the sessions' thread is asked.
 enum ThreadMessage {
@@ -119,7 +134,7 @@ impl Sessions {
                 })
                 .ok();
         std::thread::Builder::new()
-            .name("multishell-sessions".to_owned())
+            .name(SESSIONS_THREAD_NAME.to_owned())
             .spawn(move || {
                 let local = LocalSet::new();
                 local.spawn_local(WorktreeStates::default().run(worktree_messages));
@@ -220,6 +235,34 @@ impl Sessions {
     pub(crate) fn has_running_program(&self) -> bool {
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         registry.values().any(|registered| !registered.has_exited)
+    }
+
+    /// Each session's program and what its terminal holds.
+    pub(crate) async fn usages(&self) -> Vec<SessionUsage> {
+        let asked: Vec<_> = {
+            let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            registry
+                .iter()
+                .map(|(&session, registered)| {
+                    let (answer, memory) = oneshot::channel();
+                    let _ended_meanwhile =
+                        registered.commands.send(SessionCommand::ReadMemory(answer));
+                    let pid = (!registered.has_exited).then_some(registered.pid);
+                    (session, pid, memory)
+                })
+                .collect()
+        };
+        let deadline = Instant::now() + MEMORY_WAIT;
+        let mut usages = Vec::with_capacity(asked.len());
+        for (session, pid, memory) in asked {
+            let answered = tokio::time::timeout_at(deadline, memory).await;
+            usages.push(SessionUsage {
+                session,
+                pid,
+                terminal_memory: answered.ok().and_then(Result::ok),
+            });
+        }
+        usages
     }
 
     pub(crate) fn set_seen_worktree(&self, connection: ConnectionId, worktree: Option<PathBuf>) {
@@ -332,6 +375,7 @@ async fn run_sessions(
         );
         let result = match started {
             Ok(session) => {
+                let pid = session.pid();
                 let (commands, received) = mpsc::unbounded_channel();
                 registry
                     .lock()
@@ -340,6 +384,7 @@ async fn run_sessions(
                         request.session,
                         Registered {
                             pane: request.launch.pane,
+                            pid,
                             commands,
                             has_exited: false,
                         },
@@ -381,6 +426,7 @@ mod tests {
         let (commands, _) = mpsc::unbounded_channel();
         Registered {
             pane,
+            pid: 1,
             commands,
             has_exited,
         }

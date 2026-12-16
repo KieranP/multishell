@@ -28,6 +28,7 @@ use super::split_drag::{SplitDrag, SplitOwner};
 use super::tab_drag::{Band, TabDragState, TabHome};
 use super::tab_menus::OpenTabMenu;
 use super::tab_title::pane_title;
+use crate::agent_launch::open_agent_tab;
 use crate::agent_launch::{open_default_tab, open_preferred_agent_tab};
 use crate::agents;
 use crate::app::Shortcut;
@@ -306,6 +307,19 @@ impl TabArea {
         }
     }
 
+    pub(super) fn open_agent_tab(
+        &mut self,
+        group: Option<GroupId>,
+        agent: &str,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
+        if require_folder(&self.worktree, cx) {
+            open_agent_tab(&self.worktree, group, agent, None, cx);
+            self.take_keyboard(window, cx);
+        }
+    }
+
     pub(super) fn forget_closed_tab(&mut self, id: TabId) {
         if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
             self.rename = None;
@@ -399,14 +413,15 @@ impl TabArea {
         self.take_keyboard(window, cx);
     }
 
-    /// From the sidebar, say. The next draw passes it on to the pane or tab,
-    /// which a command just run may not have made yet.
+    /// The pane or tab in front has the keyboard now, whatever had it. One just
+    /// opened has no view yet, so the next draw passes it on.
     pub(crate) fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
-        if !self.focus_handle.contains_focused(window, cx) {
-            self.keyboard_holder = None;
+        self.keyboard_holder = None;
+        self.focus_active_pane(window, cx);
+        if self.keyboard_holder.is_none() {
             window.focus(&self.focus_handle, cx);
-            cx.notify();
         }
+        cx.notify();
     }
 
     fn find(&self, command: ShortcutCommand, window: &mut Window, cx: &mut Context<TabArea>) {
@@ -578,10 +593,8 @@ impl TabArea {
         window: &mut Window,
         cx: &mut Context<TabArea>,
     ) {
-        if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
-            self.rename = None;
-            self.keyboard_holder = None;
-            self.focus_active_pane(window, cx);
+        if let Some(rename) = self.rename.take_if(|rename| rename.tab == id) {
+            self.take_keyboard_from_name_field(&rename, window, cx);
         }
         change(cx, |store| store.set_custom_title(id, title));
         cx.notify();
@@ -607,18 +620,40 @@ impl TabArea {
         window: &mut Window,
         cx: &mut Context<TabArea>,
     ) {
-        if matches!(event, TextFieldEvent::Changed(_))
-            || self.rename.as_ref().map(|rename| rename.tab) != Some(id)
-        {
+        if matches!(event, TextFieldEvent::Changed(_)) {
             return;
         }
-        self.rename = None;
+        let Some(rename) = self.rename.take_if(|rename| rename.tab == id) else {
+            return;
+        };
         if let TextFieldEvent::Commit(name) = event {
             change(cx, |store| store.set_custom_title(id, Some(name)));
         }
-        self.keyboard_holder = None;
-        self.focus_active_pane(window, cx);
+        self.take_keyboard_from_name_field(&rename, window, cx);
         cx.notify();
+    }
+
+    /// A field left for another field or pane leaves the keyboard there. One
+    /// whose window went behind another still holds it, for the pane to take.
+    fn take_keyboard_from_name_field(
+        &mut self,
+        rename: &Rename,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
+        if rename.field.focus_handle(cx).is_focused(window) || window.focused(cx).is_none() {
+            self.keyboard_holder = None;
+            self.focus_active_pane(window, cx);
+        }
+    }
+
+    /// Covered, its pane is neither seen nor typed in. Drawn again, it takes
+    /// the keyboard back where nothing else has it.
+    pub(crate) fn give_up_keyboard(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        if self.focus_handle.contains_focused(window, cx) {
+            window.blur(cx);
+        }
+        self.keyboard_holder = None;
     }
 
     /// The tab passing over `anchor` in its own strip moves there at once,
@@ -648,6 +683,10 @@ impl TabArea {
         });
     }
 
+    pub(crate) fn is_dragging_a_tab(&self, cx: &App) -> bool {
+        self.tab_drag.is_some() && cx.has_active_drag()
+    }
+
     /// A drag starting on one of this area's tabs.
     pub(super) fn begin_tab_drag(&mut self, id: TabId, strip: &[TabId]) {
         if self.tab_drag.as_ref().and_then(|drag| drag.tab) != Some(id) {
@@ -657,7 +696,12 @@ impl TabArea {
 
     /// A release the area takes. A move refused puts the tab back where its
     /// drag began; its own strip keeps it where the shuffle left it.
-    pub(super) fn drop_tab(&mut self, drop: TabDrop, cx: &mut Context<TabArea>) {
+    pub(super) fn drop_tab(
+        &mut self,
+        drop: TabDrop,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
         let Some(TabDragState {
             tab: Some(id),
             home,
@@ -667,7 +711,7 @@ impl TabArea {
             return;
         };
         cx.notify();
-        cx.defer(move |cx| {
+        cx.defer_in(window, move |area, window, cx| {
             let moved = change(cx, |store| match drop {
                 TabDrop::Tab(anchor, placement) => store.move_tab(id, placement, anchor),
                 TabDrop::Strip(group) => {
@@ -681,6 +725,8 @@ impl TabArea {
             });
             if moved == Some(false) {
                 put_back(id, &home, cx);
+            } else {
+                area.take_keyboard(window, cx);
             }
         });
     }
@@ -838,6 +884,16 @@ impl TabArea {
         self.all_changes_tabs.get(&id)
     }
 
+    /// What its file and All changes tabs keep of the files they show.
+    pub(crate) fn file_content_memory(&self, cx: &App) -> u64 {
+        let files = self.file_tabs.values();
+        let all_changes = self.all_changes_tabs.values();
+        files
+            .map(|tab| tab.read(cx).content_memory())
+            .chain(all_changes.map(|tab| tab.read(cx).content_memory()))
+            .sum()
+    }
+
     fn tab_focus_handle(&self, id: TabId, cx: &App) -> Option<FocusHandle> {
         match (self.file_tabs.get(&id), self.all_changes_tabs.get(&id)) {
             (Some(view), _) => Some(view.focus_handle(cx)),
@@ -911,6 +967,9 @@ impl Render for TabArea {
         let has_tabs = groups.iter().any(|group| !group.tabs.is_empty());
         div()
             .track_focus(&self.focus_handle)
+            // A focusable element takes the keyboard on any press, and one on a
+            // divider or an arrow is to leave it where it is.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .flex()
             .flex_row()
             .size_full()

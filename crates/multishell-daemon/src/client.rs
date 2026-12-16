@@ -15,6 +15,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
+use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
@@ -29,6 +30,7 @@ use crate::protocol::{
     read_frame, write_frame,
 };
 use crate::service_tools::ServiceToolStatus;
+use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
@@ -745,6 +747,19 @@ impl Client {
         }
     }
 
+    /// For the debug tools, once a second while they are on.
+    pub fn read_debug_counts(
+        &self,
+    ) -> impl Future<Output = Result<DebugCounts, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadDebugCounts);
+        async move {
+            match reply.await? {
+                ReplyBody::DebugCounts(counts) => Ok(counts),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
     /// Each tool asked of its service, so for a page opening and never a poll.
     pub fn read_service_tools(
         &self,
@@ -754,6 +769,22 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::ServiceTools(tools) => Ok(tools),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// The address of `page` for the checkout at `folder`, as the host's tool
+    /// finds it.
+    pub fn find_web_page(
+        &self,
+        folder: PathBuf,
+        page: ServiceWebPage,
+    ) -> impl Future<Output = Result<Result<String, ServiceReadFailure>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindWebPage { folder, page });
+        async move {
+            match reply.await? {
+                ReplyBody::WebPage(found) => Ok(found),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

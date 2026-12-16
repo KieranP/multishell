@@ -1,7 +1,7 @@
 //! Creates and removals against a daemon and a scratch repository, whose
 //! `.multishell.json` changes after the user answered about it.
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use gpui::App;
@@ -14,6 +14,7 @@ use super::stages::{Stage, stage_of};
 use multishell_daemon::SharedSettingsReading;
 
 use crate::agent_launch::FirstTab;
+use crate::alert_words::AlertWords;
 use crate::hosts::Hosts;
 use crate::scratch_project::{Scratch, scratch};
 use crate::shared_settings::{
@@ -26,9 +27,11 @@ impl Scratch {
         std::fs::write(self.repository.join(".multishell.json"), text).unwrap();
     }
 
+    /// A link to itself, as root reads a file whatever its mode.
     fn make_unreadable(&self) {
         let file = self.repository.join(".multishell.json");
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        symlink(&file, &file).unwrap();
     }
 
     /// The file written, read and answered, as its watch and the question do.
@@ -49,7 +52,7 @@ impl Scratch {
         });
     }
 
-    fn export(&mut self) -> Result<(), String> {
+    fn export(&mut self) -> Result<(), AlertWords> {
         let project = self.repository.clone();
         let client = self.cx.update(|cx| Hosts::client(None, cx)).unwrap();
         let exporting = self
@@ -83,7 +86,7 @@ impl Scratch {
         })
     }
 
-    fn order(&self, branch: &str) -> NewWorktree {
+    pub(super) fn order(&self, branch: &str) -> NewWorktree {
         NewWorktree {
             project: self.repository.clone(),
             branch: branch.to_owned(),
@@ -402,7 +405,7 @@ fn a_removal_keeps_the_worktree_where_a_watch_already_found_the_file_unreadable(
 fn a_create_is_refused_where_its_pre_create_hook_leaves_the_file_unreadable() {
     let mut scratch = scratch();
     let text = serde_json::json!({
-        "preCreateHook": "chmod 000 .multishell.json",
+        "preCreateHook": "ln -sf .multishell.json .multishell.json",
         "postCreateHook": scratch.marking("post"),
     });
     scratch.trust(&text.to_string());
@@ -471,11 +474,28 @@ fn an_export_over_a_file_that_will_not_parse_leaves_it_and_says_so() {
     scratch.set_own_hook("npm ci");
     scratch.write("<<<<<<< HEAD");
 
-    let problem = scratch.export().unwrap_err();
+    let words = scratch.export().unwrap_err();
 
-    assert!(problem.contains("so Export left it as it is"), "{problem}");
+    assert_eq!(words.title, "Settings not exported");
+    assert!(
+        words.message.contains("so Export left it as it is"),
+        "{words:?}"
+    );
     let file = scratch.repository.join(".multishell.json");
     assert_eq!(std::fs::read_to_string(file).unwrap(), "<<<<<<< HEAD");
+}
+
+#[test]
+fn an_export_whose_write_fails_is_told_as_any_failure_is_in_its_own_words() {
+    let mut scratch = scratch();
+    scratch.set_own_hook("npm ci");
+    let away = scratch.root.join("moved away");
+    std::fs::rename(&scratch.repository, away).unwrap();
+
+    let words = scratch.export().unwrap_err();
+
+    assert_eq!(words.title, "Something went wrong");
+    assert_eq!(words.message, "entity not found");
 }
 
 #[test]

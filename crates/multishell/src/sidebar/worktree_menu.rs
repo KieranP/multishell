@@ -2,6 +2,7 @@
 //! place of the row's names. See Docs/design/worktrees/sidebar.md.
 
 use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
+use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::worktrees::UpdateMethod;
 
@@ -15,6 +16,7 @@ use crate::file_actions::copy_path;
 use crate::handoff::recipients::{ListedRecipient, handoff_recipients};
 use crate::platform;
 use crate::projects;
+use crate::services;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{self, UpdateStop};
@@ -42,6 +44,10 @@ enum WorktreeMenuEntry {
     RevealInFileBrowser,
     CopyPath,
     CopyBranch,
+    OpenPullRequest {
+        number: u64,
+    },
+    OpenCiRun,
     UpdateFromBase {
         method: UpdateMethod,
         is_enabled: bool,
@@ -74,6 +80,8 @@ struct WorktreeMenuFacts {
     is_hideable: bool,
     is_hidden: bool,
     is_on_this_machine: bool,
+    openable_pull_request: Option<u64>,
+    has_ci_run: bool,
     stopped_update: Option<UpdateStop>,
     has_updatable_base: bool,
     can_update_now: bool,
@@ -106,6 +114,15 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
         entries.push(RevealInFileBrowser);
     }
     entries.extend([CopyPath, CopyBranch, Separator]);
+    if let Some(number) = facts.openable_pull_request {
+        entries.push(OpenPullRequest { number });
+    }
+    if facts.has_ci_run {
+        entries.push(OpenCiRun);
+    }
+    if !matches!(entries.last(), Some(Separator)) {
+        entries.push(Separator);
+    }
     let is_enabled = facts.can_update_now;
     if let Some(UpdateStop { method, conflicts }) = facts.stopped_update {
         if conflicts > 0 {
@@ -158,6 +175,9 @@ impl Sidebar {
             is_hideable: worktree.is_hideable(),
             is_hidden: workspace.hidden_worktree_ids.contains(id),
             is_on_this_machine: crate::hosts::host_of_project(&worktree.project_id, cx).is_none(),
+            openable_pull_request: services::openable_pull_request(worktree, cx)
+                .map(|it| it.number),
+            has_ci_run: services::marks_of(worktree, cx).ci_run.is_some(),
             stopped_update: worktrees::update_stop(id, cx),
             has_updatable_base: base.is_some(),
             can_update_now: worktrees::can_update(id, cx),
@@ -391,6 +411,17 @@ impl WorktreeMenu<'_> {
                     }),
                 )
             }
+            WorktreeMenuEntry::OpenPullRequest { number } => item(
+                t!("action-open-pull-request", number = number.to_string()),
+                Box::new(move |_, _, cx| services::open_pull_request(&id, cx)),
+            ),
+            WorktreeMenuEntry::OpenCiRun => item(
+                t!(
+                    "action-open-ci",
+                    service = services::service_name(ServiceIntegration::CircleCi)
+                ),
+                Box::new(move |_, _, cx| services::open_ci_run(&id, cx)),
+            ),
             WorktreeMenuEntry::UpdateFromBase { method, is_enabled } => item(
                 match method {
                     UpdateMethod::Merge => t!("action-merge-from-base", base = self.base),
@@ -534,6 +565,28 @@ mod tests {
             ];
             assert!(entries.ends_with(&expected), "{entries:?}");
         }
+    }
+
+    #[test]
+    fn a_pull_request_and_a_run_open_from_a_section_of_their_own_under_the_copies() {
+        let entries = |openable_pull_request, has_ci_run| {
+            worktree_menu_entries(WorktreeMenuFacts {
+                openable_pull_request,
+                has_ci_run,
+                ..WorktreeMenuFacts::default()
+            })
+        };
+        let new_shell = NewShellTab { is_enabled: true };
+        let opens = OpenPullRequest { number: 44 };
+
+        assert!(entries(Some(44), true).ends_with(&[
+            CopyBranch, Separator, opens, OpenCiRun, Separator, new_shell
+        ]));
+        assert!(
+            entries(None, true)
+                .ends_with(&[CopyBranch, Separator, OpenCiRun, Separator, new_shell])
+        );
+        assert!(entries(None, false).ends_with(&[CopyBranch, Separator, new_shell]));
     }
 
     #[test]

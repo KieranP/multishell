@@ -63,6 +63,7 @@ impl ListedMenuItem {
                     )
             }
             MenuCommand::About
+            | MenuCommand::DebugTools
             | MenuCommand::HiddenFiles
             | MenuCommand::Quit
             | MenuCommand::RunAction(_)
@@ -160,6 +161,7 @@ pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
         t!("menu-theme"),
         vec![themes],
     ))]);
+    view_groups.push(vec![item(MenuCommand::DebugTools)]);
 
     let mut terminal_groups = groups(SettingsSection::ShortcutsTerminal);
     if !facts.actions.is_empty() {

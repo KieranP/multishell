@@ -16,6 +16,7 @@ use multishell_daemon::{SessionState, SessionSummary};
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
 use crate::alert_words::AlertWords;
+use crate::debug_tools::LivePane;
 use crate::handoff::handoff_state::note_pane_focused;
 use crate::project_actions;
 use crate::terminal::{KeybindAction, RunFirst, ShellHome, TerminalPane, TerminalPaneEvent};
@@ -60,6 +61,13 @@ impl OpenPanes {
     /// Whether the pane's shell has started, which its first layout does.
     pub(crate) fn has_shell(&self, id: SessionId, cx: &App) -> bool {
         self.pane(id).is_some_and(|pane| pane.read(cx).has_shell())
+    }
+
+    /// Those whose shell has started, for the debug tools.
+    pub(crate) fn live_panes<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = LivePane> {
+        self.panes
+            .iter()
+            .filter_map(|(&id, open)| open.pane.read(cx).live_pane(id))
     }
 
     /// Whether an agent in any of `sessions` reported it is still working.

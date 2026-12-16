@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::agent_launch::{self, FirstTab};
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::presentations::{Presentation, dismiss_topmost, presented};
@@ -42,6 +43,7 @@ use crate::worktrees::{
 
 mod action_requests;
 mod board_requests;
+mod debug_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
@@ -231,6 +233,12 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             file_tab_find_requests::find_in_file_tab(id, &action, cx)
         }
         ControlRequest::ListBoard {} => board_requests::list_board(cx),
+        ControlRequest::SetDebugTools { enabled } => {
+            set_debug_tools_on(enabled, cx);
+            ControlReply::done()
+        }
+        ControlRequest::DebugSamples { last } => debug_requests::samples(last, cx),
+        ControlRequest::DebugMemory {} => debug_requests::memory(cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),
         ControlRequest::ReportPaneState { report } => {
             return board_requests::report_pane_state(*report, ask, client, cx);
@@ -301,6 +309,7 @@ fn info(cx: &mut App) -> ControlReply {
             .unwrap_or_default()
     };
     let facts = AppFacts {
+        are_debug_tools_on: are_debug_tools_on(cx),
         pid: std::process::id(),
         socket: path_text(paths.as_ref().map(StatePaths::socket_file)),
         state_file: path_text(paths.as_ref().map(StatePaths::state_file)),
@@ -318,6 +327,7 @@ fn dismiss_presentation(cx: &mut App) -> ControlReply {
 }
 
 struct AppFacts {
+    are_debug_tools_on: bool,
     pid: u32,
     socket: String,
     state_file: String,
@@ -352,7 +362,7 @@ fn app_info(facts: &AppFacts) -> Value {
         .collect();
     let presented: Vec<Value> = facts.presented.iter().map(Presentation::json).collect();
     json!({
-        "areDebugToolsEnabled": false,
+        "areDebugToolsEnabled": facts.are_debug_tools_on,
         "pid": facts.pid,
         "presented": presented,
         "socket": facts.socket,
@@ -979,6 +989,31 @@ mod tests {
     use crate::worktrees::ConflictTab;
 
     #[test]
+    fn info_and_the_menus_tick_both_say_whether_the_debug_tools_are_on() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, window) = crate::workspace::tests::window_over(store);
+        cx.update(crate::menus::init);
+        cx.run_until_parked();
+
+        for is_on in [true, false] {
+            cx.update(|cx| set_debug_tools_on(is_on, cx));
+            cx.run_until_parked();
+            let (told, ticked) = cx.update(|cx| {
+                let told: Value = serde_json::from_str(&info(cx).output.unwrap()).unwrap();
+                let items = crate::menus::listed_items(&crate::menus::MenuFacts::of(
+                    window.read(cx).unwrap(),
+                    cx,
+                ));
+                let path = ["View", "Enable Debug Tools"].map(str::to_owned);
+                let item = crate::menus::menu_item_at(&path, &items).unwrap();
+                (told["areDebugToolsEnabled"].clone(), item.is_checked)
+            });
+            assert_eq!(told, json!(is_on));
+            assert_eq!(ticked, is_on);
+        }
+    }
+
+    #[test]
     fn the_helper_is_refused_a_worktree_or_a_new_tab_there_where_its_folder_is_missing() {
         let (_folder, store) = crate::workspace::tests::store_with_one_project();
         let (cx, window) = crate::workspace::tests::window_over(store);
@@ -1131,6 +1166,7 @@ mod tests {
     #[test]
     fn info_prints_the_swift_apps_fields_and_one_main_window() {
         let facts = AppFacts {
+            are_debug_tools_on: true,
             pid: 42,
             socket: "/s.sock".to_owned(),
             state_file: "/state.json".to_owned(),
@@ -1148,7 +1184,7 @@ mod tests {
 
         assert_eq!(
             text,
-            "{\n  \"areDebugToolsEnabled\" : false,\n  \"pid\" : 42,\n  \"presented\" : [\n\n  ],\n  \
+            "{\n  \"areDebugToolsEnabled\" : true,\n  \"pid\" : 42,\n  \"presented\" : [\n\n  ],\n  \
              \"socket\" : \"/s.sock\",\n  \"stateFile\" : \"/state.json\",\n  \"windows\" : [\n    \
              {\n      \"height\" : 800,\n      \"identifier\" : \"main\",\n      \
              \"isFullScreen\" : false,\n      \"isKey\" : true,\n      \"isMinimized\" : false,\n      \

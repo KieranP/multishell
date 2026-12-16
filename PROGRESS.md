@@ -1630,3 +1630,78 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The licence notices list musl
 
 </details>
+
+<details>
+<summary>d314a07f Drawn characters and text lines (3m)</summary>
+
+- Box-drawing, block, braille, Powerline and legacy computing characters are drawn by the app in Ghostty's shapes, so they fill their cells and join.
+- Curly, double, dotted and dashed underlines, and overlines, drawn where the font's file puts them.
+- A bar cursor straddles the edge between two cells, and cursors are one device pixel thick, as in Ghostty.
+- `minimum-contrast` leaves the colours of characters that are pictures alone.
+- A full screen of plain text paints in 1.39 ms of processor time, from 3.31 ms, and one of underlined text in 1.44 ms, from 8.01 ms.
+
+</details>
+
+<details>
+<summary>79a66186 Settings pages as Swift's, first two parts (16n)</summary>
+
+- The question about keys another command holds ends with a recording and not with any click, and one question shows at a time.
+- Escape cancels a recording whatever is held, and a key typed in another window ends it.
+- An empty Settings search has its glyph and hint, and `multishell.json` finds a project's Actions page.
+- Agent pop-ups list what the host has and the chosen one, marked where it is missing.
+- A greyed switch shows its stored position, and the flags field takes no typing while no agent is chosen.
+- A Global value wraps to two lines and is spoken whole.
+- An export whose write fails reads as any other failure.
+
+</details>
+
+<details>
+<summary>b082e684 Menus, the New Worktree sheet and removals as Swift's (22e)</summary>
+
+- An open menu and its submenus take the keyboard: arrows, letters, Return, Space and Escape, and a screen reader hears each item a key lights.
+- The New Worktree sheet answers Return, Escape and Tab with no field focused, takes no input while it creates, and closes with its project.
+- A failed hook says what it printed, then its exit status or the timeout it ran past. The daemon's protocol is version 40.
+- A create where a removal is still running is refused in words of its own.
+- Adding a project or refreshing its list selects nothing.
+- A removal starts at once where the settings leave nothing to ask, and Force Deletion takes Return beside a Cancel.
+- Only a project's own row opens its menu or starts its drag.
+
+</details>
+
+<details>
+<summary>8dff63f0 Pull request and CI marks on worktree rows (14b)</summary>
+
+- A row shows its branch's pull request and CI run, green only where the pull request would merge now, with a corner dot for conflicts or a queued merge.
+- A click on a glyph opens the files panel on its page, which shows Files until those pages are built.
+- The tooltip and a screen reader say the title, state, CI outcome, a commit that is not the local tip, and why either may be old.
+- The worktree menu has Open Pull Request and Open in CircleCI, which open on this desktop whichever host the project is on.
+- A shown pull request replaces the merged badge, and a crowded row drops its terminal count, then these glyphs, then its git state.
+
+</details>
+
+<details>
+<summary>ab2186f1 The keyboard after a click, split or close (22e)</summary>
+
+- A click on a tab, a strip's empty end, a split or a close gives the pane it ends on the keyboard; a press on a divider or an arrow leaves it where it was
+- A program that fails as it starts keeps its pane, saying why, until a key closes it
+- The quick switcher keeps its text while another app is in front, and a file chosen over the Agents Dashboard takes it down once it opens
+- Escape puts a held tab back; a pane behind a worktree's stage is not seen; panes whose weights sum to under one fill their tab
+
+</details>
+
+<details>
+<summary>74622817 The debug tools' switch and sampler (18a, 18b)</summary>
+
+- View > Enable Debug Tools and `debug tools on|off` turn them on for the launch, and `info` says whether they are
+- While on, CPU by thread, memory, disk, wakeups, open files, file events and frame times are read once a second and kept fifteen minutes
+- `debug samples` and `debug memory` print them, each process under the tab that runs it
+
+</details>
+
+<details>
+<summary>b2861530 The helper's install over a real ssh server (19e)</summary>
+
+- Scripts/linux/ssh-install-check.sh starts sshd in the Linux container and installs the static helper over it: to a host with none, with another build's, with this one, and to a system no build is for
+- An ignored test measures what each helper build costs as a host's daemon; musl's allocator is left open until it runs on an idle machine
+
+</details>

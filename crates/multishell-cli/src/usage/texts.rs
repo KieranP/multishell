@@ -48,6 +48,17 @@ usage: multishell config project PROJECT_ID set KEY VALUE
 ";
 
 pub(crate) const DEBUG: &str = "\
+usage: multishell debug tools on|off
+    Turn View > Enable Debug Tools on or off. On samples once a second;
+    off drops every sample.
+usage: multishell debug samples [--last N]
+    Print the newest N samples, 1 by default, oldest first, as JSON:
+    durations in milliseconds, memory in bytes, and nothing for a figure
+    the system does not give. Needs the debug tools on.
+usage: multishell debug memory
+    Print what holds the app's memory as JSON, in bytes: the app in
+    parts, each tab with a live shell, and what else the app started.
+    Needs the debug tools on.
 usage: multishell debug notifications
     Print the Dock badge and the banners posted this run, oldest first,
     each with the pane it is about and whether it is still up.

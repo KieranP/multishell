@@ -206,8 +206,8 @@ capture.sh does.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
@@ -484,21 +484,22 @@ capture.sh does.
         project's marks and pages, on reads straight away.
   - [x] The Integrations page saying a repository is not on the service or has
         no configuration.
-- [ ] 14b. Marks on worktree rows:
-  - [ ] The pull request glyph: open, draft, merged or closed, green only where
+- [x] 14b. Marks on worktree rows:
+  - [x] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
         conflicts or auto-merge.
-  - [ ] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
+  - [x] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
         its ring still under Reduce Motion.
-  - [ ] A click opening the panel on that page; a tooltip with the title, state,
-        CI outcome and a commit that is not the local tip.
-  - [ ] "Not updated since", "Not read yet" and "is not logged in" in the
+  - [x] A click opening the panel on that page, which shows Files until 14d and
+        14f draw the pages; a tooltip with the title, state, CI outcome and a
+        commit that is not the local tip.
+  - [x] "Not updated since", "Not read yet" and "is not logged in" in the
         tooltip.
-  - [ ] The merged badge giving way to a shown pull request, and the order a
+  - [x] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
-  - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
+  - [x] Spoken labels, and the spoken actions Show Pull Request and Show CI
         Runs.
-  - [ ] The worktree menu's Open Pull Request and CI items.
+  - [x] The worktree menu's Open Pull Request and CI items.
 - [ ] 14c. Create Pull Request:
   - [ ] The question before a push, for a new branch, for commits the remote
         lacks and for a remote branch this one does not track.
@@ -631,18 +632,24 @@ capture.sh does.
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
+- [ ] 16n. The differences 22e's sweep found:
+  - [x] The Shortcuts page's questions and recorder keys, the empty search, the
+        scope card's name, and `multishell.json` finding a project's Actions.
+  - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
+        Global column and the export's alert.
+  - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 
 </details>
 
-<details open>
-<summary>[ ] 17. Dialogs, alerts and menus</summary>
+<details>
+<summary>[x] 17. Dialogs, alerts and menus</summary>
 
 - [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
       live, which `multishell quit` skips; the close prompt for a working agent;
       closing the window quits.
 - [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
-- [ ] 17c. Swift's full menu bar:
+- [x] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
   - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
@@ -651,7 +658,7 @@ capture.sh does.
   - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
   - [x] View: the Review pane and its key.
-  - [ ] View: Enable Debug Tools, with 18a.
+  - [x] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
   - [x] Terminal: Actions, with 21a.
@@ -716,12 +723,12 @@ capture.sh does.
 <details open>
 <summary>[ ] 18. Debug tools, drawn in the detail area</summary>
 
-- [ ] 18a. Turning them on and off for the launch, from the View menu and
-      `debug tools`; `info` reporting it. Off drops every sample.
-- [ ] 18b. The sampler, once a second, kept 15 minutes: CPU by thread, memory,
-      memory pressure, disk, wakeups, threads, open files, peak memory, file
-      events and frame rate; processes matched to panes; the app's own memory by
-      part, file tabs included.
+- [x] 18a. Turning them on and off for the launch, from the View menu and
+      `debug tools`; `info` reporting it.
+- [x] 18b. The sampler, once a second, kept 15 minutes, off dropping every
+      sample: CPU by thread, memory, memory pressure, disk, wakeups, threads,
+      open files, peak memory, file events and frame rate; processes matched to
+      panes; the app's own memory by part, file tabs included.
 - [ ] 18c. The log of git, `gh` and `circleci` runs on each host's daemon, the
       app's work tallies, marks, and the app log.
 - [ ] 18d. Debug Info, over the panes:
@@ -844,6 +851,16 @@ capture.sh does.
       only its shots: every view, menu item, setting, alert, key and helper
       command; each Docs/design rule; and each Swift test's behaviour. What is
       missing is built, or recorded with the reason it cannot be.
+  - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
+        ended, and what a project's row answers to.
+  - [ ] Creates and removals that can lose work or run a hook out of place.
+  - [ ] The sidebar's and dialogs' look and wording.
+  - [x] Where the keyboard goes after a click, split, close or rename, a program
+        failing at its start, and the switcher behind another app.
+  - [ ] Tabs, panes, the header, the board, the switcher and notifications.
+  - [ ] The Files panel and file tabs.
+  - [ ] The helper's help texts and refusals.
+  - [ ] The areas the first three reads did not reach.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.

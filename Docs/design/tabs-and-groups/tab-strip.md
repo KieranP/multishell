@@ -100,6 +100,12 @@ draws. Newest at the bottom.
 - **A rename from the command line leaves a name field open on another tab**, so
   a script naming one tab does not throw away what the user is typing into
   another's.
+- **A name field left for another field or pane is saved, and the keyboard stays
+  where it went.** Return, Escape and the window going behind another give it to
+  the tab's pane.
+- **A click on a tab gives its pane the keyboard, the tab already shown
+  included**, and so does one past the last tab. A press on a divider or an
+  arrow, or one that only opens a menu, leaves the keyboard where it is.
 - **A file tab sits in the strip beside terminal tabs**, as the All changes tab
   does, in one order per group. files/file-tabs.md has why it never leaves its
   worktree and why the splits disable on it; both hold for the All changes tab.

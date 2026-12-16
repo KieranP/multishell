@@ -585,3 +585,30 @@ async fn a_program_is_told_the_colours_it_was_launched_in_then_those_set_since()
     assert!(launched_in.contains("1111/1111/1111"), "{launched_in}");
     assert!(set_since.contains("eeee/eeee/eeee"), "{set_since}");
 }
+
+#[tokio::test]
+async fn the_debug_counts_name_a_sessions_program_until_it_ends_and_what_its_terminal_holds() {
+    let (client, session, _home) = opened("printf 'PID=%s:END' $$; read line").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, _) = output_until(&mut attachment, ":END").await;
+    let printed: i32 = text
+        .split_once("PID=")
+        .and_then(|(_, rest)| rest.split_once(":END"))
+        .and_then(|(pid, _)| pid.parse().ok())
+        .unwrap();
+
+    let counts = client.read_debug_counts().await.unwrap();
+
+    assert_eq!(counts.sessions.len(), 1);
+    assert_eq!(counts.sessions[0].session, session);
+    assert_eq!(counts.sessions[0].pid, Some(printed));
+    assert!(counts.sessions[0].terminal_memory.unwrap() > 0);
+
+    client.send_input(session, b"\n".to_vec()).unwrap();
+    while !matches!(
+        timeout(PATIENCE, attachment.updates.recv()).await.unwrap(),
+        Some(SessionUpdate::Exited(_)) | None
+    ) {}
+    let counts = client.read_debug_counts().await.unwrap();
+    assert_eq!(counts.sessions[0].pid, None);
+}

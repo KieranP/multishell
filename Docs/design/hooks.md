@@ -77,6 +77,9 @@
   a warning on stderr, would lead the message. A script that ends at its `cd`
   shows all of it. Cost: stdout comes first, the two streams being read apart,
   so their order against each other is lost.
+- **How a hook ended follows what it printed**, its exit status or the timeout
+  it ran past. The daemon sends the two apart, as the app words an ending in the
+  user's language.
 - **A stage that fails once its worktree is gone says nothing.** Removed outside
   the app before its hook started, the hook fails to enter the folder, and an
   alert would arrive about a worktree the user removed on purpose.

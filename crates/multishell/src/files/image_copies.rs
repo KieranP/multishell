@@ -27,6 +27,14 @@ pub(crate) struct ImageCopy {
 }
 
 impl ImageCopy {
+    /// The decoded picture's bytes, all of it that is kept.
+    pub(crate) fn memory(&self) -> u64 {
+        (0..self.image.frame_count())
+            .filter_map(|frame| self.image.as_bytes(frame))
+            .map(|bytes| bytes.len() as u64)
+            .sum()
+    }
+
     pub(crate) fn caption(&self) -> String {
         match self.side {
             Some(ImageSide::Before) => t!("file-image-before", size = self.size.as_str()),

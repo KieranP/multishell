@@ -64,8 +64,12 @@ The code is `crates/multishell/src/quick_switcher/`. Newest at the bottom, above
 - **A choice that cannot be made leaves the box down and says why to a
   request**: a row whose worktree, tab or pane has gone; a worktree being
   created or removed; a project with no worktree.
-- **A file chosen asks for the file to open as a tab, from the Files page.**
-  File tabs answer it; until they land, choosing a file only takes the box down.
+- **A file chosen opens as a tab by the Files page's rule**, and expands its
+  project in the sidebar once it has.
+- **It takes down the Agents Dashboard it was chosen over**, once it has opened
+  and without a select: that opens a first tab in a worktree with none and can
+  ask the trust question. A file that does not open leaves the dashboard up, as
+  does one opening after the dashboard was raised.
 
 ## Reviewed and left as is
 

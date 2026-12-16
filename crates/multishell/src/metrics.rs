@@ -97,6 +97,11 @@ impl Metrics {
         self.body_size - 3.0
     }
 
+    /// A pull request's or CI run's glyph on a worktree's row.
+    pub(crate) fn service_glyph_size(self) -> f32 {
+        self.badge() + 2.0
+    }
+
     /// A sidebar row with one line of text.
     pub(crate) fn row_height(self) -> f32 {
         (self.body_size * 2.15).round()

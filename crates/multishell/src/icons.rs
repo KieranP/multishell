@@ -71,8 +71,20 @@ icons! {
     Plus = "plus.svg",
     PlusCircle = "plus-circle.svg",
     PlusMinus = "plus-minus.svg",
+    PullRequestClosed = "services/pull-request-closed.svg",
+    PullRequestDraft = "services/pull-request-draft.svg",
+    PullRequestDraftNotched = "services/pull-request-draft-notched.svg",
+    PullRequestMerged = "services/pull-request-merged.svg",
+    PullRequestOpen = "services/pull-request-open.svg",
+    PullRequestOpenNotched = "services/pull-request-open-notched.svg",
     QuestionMark = "question-mark.svg",
     Refresh = "refresh.svg",
+    RunCancelled = "services/run-cancelled.svg",
+    RunFailed = "services/run-failed.svg",
+    RunOnHold = "services/run-on-hold.svg",
+    RunPassed = "services/run-passed.svg",
+    RunRunning = "services/run-running.svg",
+    RunUnknown = "services/run-unknown.svg",
     SettingsActions = "settings/actions.svg",
     SettingsAgents = "settings/agents.svg",
     SettingsAppearance = "settings/appearance.svg",
@@ -131,6 +143,10 @@ impl AssetSource for Icons {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use gpui::SvgRenderer;
+
     use super::*;
 
     #[test]
@@ -139,6 +155,33 @@ mod tests {
             let bytes = Icons.load(icon.path()).unwrap().unwrap();
             let text = std::str::from_utf8(&bytes).unwrap();
             assert!(text.starts_with("<svg"), "{icon:?}");
+        }
+    }
+
+    #[test]
+    fn a_notched_pull_request_icon_leaves_its_corner_clear_for_the_dot() {
+        let renderer = SvgRenderer::new(Arc::new(Icons));
+        let painted_near_corner = |icon: Icon| {
+            let bytes = Icons.load(icon.path()).unwrap().unwrap();
+            let image = renderer.render_single_frame(&bytes, 10.0).unwrap();
+            let side = image.size(0).width.0 as usize;
+            let unit = side as f32 / 16.0;
+            let alphas = image.as_bytes(0).unwrap().iter().skip(3).step_by(4);
+            alphas
+                .enumerate()
+                .filter(|(index, alpha)| {
+                    let (x, y) = ((index % side) as f32, (index / side) as f32);
+                    **alpha > 0 && (x / unit - 13.0).hypot(y / unit - 3.0) < 2.8
+                })
+                .count()
+        };
+
+        for (whole, notched) in [
+            (Icon::PullRequestOpen, Icon::PullRequestOpenNotched),
+            (Icon::PullRequestDraft, Icon::PullRequestDraftNotched),
+        ] {
+            assert!(painted_near_corner(whole) > 0, "{whole:?}");
+            assert_eq!(painted_near_corner(notched), 0, "{notched:?}");
         }
     }
 

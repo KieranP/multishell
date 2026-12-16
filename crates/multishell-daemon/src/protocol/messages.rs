@@ -9,6 +9,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
+use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
@@ -17,6 +18,7 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
+use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
@@ -413,8 +415,17 @@ pub(crate) enum RequestBody {
     RunEditor(EditorRun),
     /// The shells a tab there can start.
     FindShells,
+    /// For the app's debug tools, which ask once a second while they are on.
+    ReadDebugCounts,
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
+    /// The address of a page on a service's site, which the app opens: a
+    /// browser on this host may be nobody's desktop.
+    FindWebPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        page: ServiceWebPage,
+    },
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -513,7 +524,9 @@ pub(crate) enum ReplyBody {
     Editors(Vec<String>),
     EditorRan(Result<(), EditorRunFailure>),
     Shells(HostShells),
+    DebugCounts(DebugCounts),
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
+    WebPage(Result<String, ServiceReadFailure>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

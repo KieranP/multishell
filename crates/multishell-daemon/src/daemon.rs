@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::agent_hooks;
 use crate::control::{ControlRequest, SessionStateReport};
+use crate::debug_counts::DebugCounters;
 use crate::helper_socket::{
     SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
 };
@@ -39,6 +40,7 @@ pub(crate) struct Daemon {
     pub(crate) sessions: Sessions,
     pub(crate) window_requests: WindowRequests,
     pub(crate) operations: RunningOperations,
+    pub(crate) debug_counters: Arc<DebugCounters>,
     pub(crate) drops_directory: Option<PathBuf>,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
     has_shut_down: Arc<AtomicBool>,
@@ -87,6 +89,7 @@ impl Daemon {
             sessions,
             window_requests,
             operations: RunningOperations::default(),
+            debug_counters: Arc::default(),
             drops_directory: setup.drops_directory.clone(),
             helper_socket: Arc::new(Mutex::new(helper_socket)),
             has_shut_down: Arc::default(),

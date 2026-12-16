@@ -31,6 +31,10 @@ uuid.workspace = true
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSFileManager", "NSString", "NSURL", "NSValue"] }
 # The process table: Darwin's sysctl and libproc reads have no safe binding in libc or rustix.
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# What sysinfo leaves out for the debug tools: the footprint, wakeups, threads
+# and memory regions, and the system's memory pressure.
+libproc = "0.15"
+sysctl = "0.7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 jiff.workspace = true

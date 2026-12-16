@@ -63,7 +63,7 @@ impl TabArea {
         } else if matches!(closing, Closing::Tab(id) if self.holds_review_draft(id, cx)) {
             t!("close-review-draft-message")
         } else {
-            return self.close_unasked(closing, cx);
+            return self.close_unasked(closing, window, cx);
         };
         let answer = confirm(
             closing.confirmation(),
@@ -73,9 +73,11 @@ impl TabArea {
             window,
             cx,
         );
-        cx.spawn(async move |area, cx| {
+        cx.spawn_in(window, async move |area, cx| {
             if answer.await {
-                let _area_gone = area.update(cx, |area, cx| area.close_unasked(closing, cx));
+                let _area_gone = area.update_in(cx, |area, window, cx| {
+                    area.close_unasked(closing, window, cx);
+                });
             }
         })
         .detach();
@@ -88,7 +90,7 @@ impl TabArea {
             || all_changes_tab.is_some_and(|view| view.holds_unsaved_text(cx))
     }
 
-    fn close_unasked(&mut self, closing: Closing, cx: &mut Context<TabArea>) {
+    fn close_unasked(&mut self, closing: Closing, window: &mut Window, cx: &mut Context<TabArea>) {
         match closing {
             Closing::Pane(pane) => {
                 change(cx, |store| store.close_session(pane));
@@ -98,5 +100,6 @@ impl TabArea {
                 self.forget_closed_tab(id);
             }
         }
+        self.take_keyboard(window, cx);
     }
 }

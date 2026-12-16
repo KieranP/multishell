@@ -11,6 +11,7 @@ mod client;
 mod connection;
 pub mod control;
 mod daemon;
+mod debug_counts;
 pub mod drops_directory;
 mod editor_detection;
 mod editor_launch;
@@ -29,6 +30,7 @@ mod process;
 mod protocol;
 mod pty;
 mod remote_host;
+pub mod resource_usage;
 mod running_copy;
 mod service_tools;
 mod services;
@@ -48,6 +50,7 @@ pub use client::{
 };
 pub use connection::{InProcessDaemon, connect_in_process, start_in_process};
 pub use daemon::DaemonSetup;
+pub use debug_counts::{DebugCounts, SessionUsage};
 pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
     DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
@@ -81,7 +84,8 @@ pub use service_tools::ServiceToolStatus;
 pub use services::{
     BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
     PullRequestReview, PullRequestState, RemoteRepository, ServiceReadFailure, ServiceReadProblem,
-    ServiceReadSource, ServiceReading, ServiceStanding,
+    ServiceReadSource, ServiceReading, ServiceStanding, ServiceWebPage,
 };
+pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

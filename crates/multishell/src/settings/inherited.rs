@@ -8,11 +8,12 @@ use multishell_core::model::project::Project;
 use multishell_core::model::settings::{SharedProjectSettings, WorktreeSettings};
 
 use super::colors::SettingsColors;
-use super::form::{CONTROL_TEXT_SIZE, global_value};
+use super::form::GLOBAL_COLUMN_WIDTH;
 use super::labels::section_title;
 use super::location::{SettingsLocation, SettingsScope, SettingsSection};
+use super::two_line_text::TwoLineText;
 use super::window::SettingsView;
-use crate::components::screen_reader::read_text;
+use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::tooltip::WithTooltip;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
@@ -116,7 +117,12 @@ impl FollowedValue {
         let source = self.source();
         let value = match self.opens() {
             Some(section) => link_to_global(row, self.text, section, colors, cx),
-            None => global_value(self.text, colors),
+            None => div()
+                .id("global-value")
+                .reads_as(self.text.clone())
+                .text_color(colors.secondary_text)
+                .child(in_global_column(self.text))
+                .into_any_element(),
         };
         div()
             .flex()
@@ -129,6 +135,13 @@ impl FollowedValue {
                     .text_color(colors.faint_text)
             }))
             .into_any_element()
+    }
+}
+
+fn in_global_column(text: String) -> TwoLineText {
+    TwoLineText {
+        text: text.into(),
+        width: px(GLOBAL_COLUMN_WIDTH),
     }
 }
 
@@ -152,8 +165,6 @@ fn link_to_global(
                 .aria_label(text.clone())
                 .aria_description(help.clone())
                 .min_w_0()
-                .truncate()
-                .text_size(px(CONTROL_TEXT_SIZE))
                 .text_color(colors.secondary_text)
                 .cursor_pointer()
                 .hover(|link| link.text_color(colors.accent).underline())
@@ -165,7 +176,7 @@ fn link_to_global(
                     };
                     view.show_unfiltered(location, window, cx);
                 }))
-                .child(text),
+                .child(in_global_column(text)),
         )
         .into_any_element()
 }

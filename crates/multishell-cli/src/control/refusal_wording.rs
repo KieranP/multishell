@@ -64,6 +64,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::FilesPanelListsNoFiles {} => "the Files panel is shut, or open on a page \
              with no files: `multishell ui menu \"View > Files Pane\"` opens it on its list"
             .to_owned(),
+        ControlRefusal::DebugToolsOff {} => {
+            "debug tools are off; `multishell debug tools on` turns them on".to_owned()
+        }
         ControlRefusal::GitNotFound {} => {
             "git is not on the login shell's PATH, so nothing is read from it".to_owned()
         }
