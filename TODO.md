@@ -764,7 +764,7 @@ capture.sh does.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
-- [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
+- [x] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
       where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
       startup files that source Ghostty's integration.
 - [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.

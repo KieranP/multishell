@@ -147,9 +147,8 @@ overrides the path in a debug helper only.
 ## Shutting down
 
 The app's quit handler asks the daemon to shut down: it stops the socket server,
-removing the socket file, then closes every session and removes the shell
-integration's temporary folder. A quit through `multishell quit` is answered
-before the app quits, so the helper sees its reply, then polls until the socket
+removing the socket file, then closes every session. A quit through
+`multishell quit` is answered before the app quits, so the helper sees its reply, then polls until the socket
 is gone.
 
 ## Driving the app from a script

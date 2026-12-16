@@ -23,7 +23,8 @@ pub struct DaemonSetup {
     /// The `multishell` the shell integration runs where it cannot write to
     /// the socket itself.
     pub helper: Option<PathBuf>,
-    /// Where the shells' startup files go; `None` makes a temporary folder.
+    /// Where the files a session's shell and programs read go, kept after the
+    /// daemon; `None` makes a temporary folder.
     pub integration_folder: Option<PathBuf>,
     /// git as a terminal on the host finds it, through the login shell's
     /// PATH; off, the daemon's own PATH, as a test wants.

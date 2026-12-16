@@ -118,8 +118,8 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   (`{"case":{"_0":…}}`) stays the wire format.
 - **Shell scripts, themes and the OpenCode plugin are embedded** with
   `include_str!`, not found on disk. The daemon writes the shells' startup
-  files at each start into a temporary folder only the user can enter, removed
-  when it ends, so a new build's scripts take over with nothing to clean up.
+  files at each start into a folder only the user can enter, so a new build's
+  scripts take over.
 - **A session names its terminal `TERM_PROGRAM=ghostty`**, as Swift's did: the
   engine is Ghostty's, and the scripts write marks only where it says so.
 - **The daemon owns a session's title, directory and state**, read from the

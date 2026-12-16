@@ -792,3 +792,23 @@ fn a_hyperlink_to_a_file_is_asked_of_the_host_by_its_target() {
     let links: Vec<&str> = asked.iter().map(|it| it.link.as_str()).collect();
     assert_eq!(links, ["file:///srv/a.rs"]);
 }
+
+#[test]
+fn a_session_is_told_its_terminal_only_where_the_user_names_one() {
+    let home = [("PORT".to_owned(), "1".to_owned())];
+    let names = |settings: &TerminalSettings| -> Vec<String> {
+        session_environment(&home, settings)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    let unset = TerminalSettings::default();
+    let named = TerminalSettings {
+        term: Some("xterm-256color".to_owned()),
+        ..TerminalSettings::default()
+    };
+
+    assert_eq!(names(&unset), ["PORT", SHELL_FEATURES_VARIABLE]);
+    assert_eq!(names(&named), ["TERM", "PORT", SHELL_FEATURES_VARIABLE]);
+    assert_eq!(session_environment(&home, &named)[0].1, "xterm-256color");
+}

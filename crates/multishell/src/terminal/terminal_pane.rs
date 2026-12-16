@@ -339,10 +339,6 @@ impl TerminalPane {
         self.is_starting = true;
         let host = self.home.host.clone();
         let connecting = Hosts::when_connected(host.as_deref(), false, cx);
-        let features = self
-            .settings
-            .shell_integration_features
-            .environment_value(self.settings.cursor_blinks.unwrap_or(true));
         let launch = SessionLaunch {
             pane: self.id,
             command: None,
@@ -350,13 +346,7 @@ impl TerminalPane {
             shell: self.home.shell.clone(),
             directory: self.home.directory.clone(),
             size,
-            environment: self
-                .home
-                .environment
-                .iter()
-                .cloned()
-                .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
-                .collect(),
+            environment: session_environment(&self.home.environment, &self.settings),
             agent: self.agent.clone(),
             colors: Some(self.colors.told_to_programs()),
         };
@@ -569,6 +559,21 @@ impl TerminalPane {
         let y = f32::from(position.y - layout.bounds.origin.y);
         Some(cell_at(x, y, layout.insets, layout.cell, size))
     }
+}
+
+/// A `term` of the user's, then what the worktree sets, then what only we know.
+fn session_environment(
+    home: &[(String, String)],
+    settings: &TerminalSettings,
+) -> Vec<(String, String)> {
+    let term = settings.term.clone().map(|term| ("TERM".to_owned(), term));
+    let features = settings
+        .shell_integration_features
+        .environment_value(settings.cursor_blinks.unwrap_or(true));
+    term.into_iter()
+        .chain(home.iter().cloned())
+        .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
+        .collect()
 }
 
 /// `None` where the host is quitting or the connection failed, which is no

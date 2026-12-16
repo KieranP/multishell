@@ -269,8 +269,8 @@ Docs/design/remote-hosts.md says what a user sees.
 - **A connection that takes nothing for 30 s ends**, on a host's daemon: a
   half-open ssh link would otherwise hold each session it attached, and every
   other app's attach to them, once its queue filled.
-- **Shell startup files** sit in `shell-integration/` in the build's folder, not
-  `/tmp`, where a cleaner could empty it under a daemon that runs for days.
+- **Shell startup files and Ghostty's terminfo** sit in `shell-integration/` in
+  the build's folder, so a pane on a host needs no entry installed there.
 - **The helper on a host** reaches that host's daemon at its usual socket, so
   `multishell projects add` run there adds the project on that host, and hooks
   report as they do locally. A second app's daemon of the same build on that
