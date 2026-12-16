@@ -338,7 +338,6 @@ pub(crate) fn set_comments_for_test(directory: PathBuf, cx: &mut App) {
 mod tests {
     use std::collections::BTreeSet;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Duration;
 
@@ -396,10 +395,6 @@ mod tests {
                 .map(|it| it.comments.iter().map(|it| it.text().to_owned()).collect())
                 .unwrap_or_default()
         })
-    }
-
-    fn set_mode(directory: &TempDir, mode: u32) {
-        fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode)).unwrap();
     }
 
     #[test]
@@ -500,10 +495,20 @@ mod tests {
         let (_folder, cx) = app_reading(&reviews);
         let gone = [PathBuf::from(REPOSITORY), PathBuf::from(FEATURE)];
 
-        set_mode(&reviews, 0o500);
+        let names = names_in(&reviews);
+        let kept = tempfile::tempdir().unwrap();
+        for name in &names {
+            let file = reviews.path().join(name);
+            fs::rename(&file, kept.path().join(name)).unwrap();
+            fs::create_dir(file).unwrap();
+        }
         cx.update(|cx| delete_review_files(&gone, cx));
         cx.run_until_parked();
-        set_mode(&reviews, 0o700);
+        for name in &names {
+            let file = reviews.path().join(name);
+            fs::remove_dir(&file).unwrap();
+            fs::rename(kept.path().join(name), file).unwrap();
+        }
 
         let (title, message) = cx.pending_prompt().unwrap();
         assert_eq!(title, "Something went wrong");

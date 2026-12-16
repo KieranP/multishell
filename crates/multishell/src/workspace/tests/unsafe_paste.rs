@@ -1,4 +1,5 @@
 use gpui::{ClipboardItem, VisualTestContext};
+use multishell_core::model::settings::ShortcutPlatform;
 
 use super::*;
 use crate::terminal::unsafe_paste_sheet;
@@ -49,7 +50,11 @@ impl Pasting {
     fn paste(&mut self, text: &str) {
         self.cx
             .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-        self.cx.simulate_keystrokes("cmd-v");
+        self.cx
+            .simulate_keystrokes(match ShortcutPlatform::CURRENT {
+                ShortcutPlatform::Linux => "ctrl-shift-v",
+                ShortcutPlatform::Mac => "cmd-v",
+            });
         self.cx.run_until_parked();
     }
 

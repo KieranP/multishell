@@ -713,7 +713,7 @@ fn a_text_field_and_a_pane_keep_their_own_keys_once_a_command_changes() {
     let copied = |opened: &mut Opened| opened.cx.read_from_clipboard().unwrap().text();
     assert_eq!(copied(&mut opened).as_deref(), Some("demo"));
 
-    opened.press("cmd-1");
+    opened.press("secondary-1");
     opened
         .window
         .update(&mut opened.cx, |workspace, _, cx| {
