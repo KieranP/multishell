@@ -149,7 +149,7 @@ impl Metrics {
 
     /// What every tab draws besides its title: side insets, the mark, the close
     /// button's room and a gap either side of the title and its spacer.
-    fn tab_fixed_parts_width(self) -> f32 {
+    pub(crate) fn tab_fixed_parts_width(self) -> f32 {
         TAB_SIDE_INSET * 2.0
             + self.pane_glyph_size()
             + TAB_ITEM_GAP * 3.0

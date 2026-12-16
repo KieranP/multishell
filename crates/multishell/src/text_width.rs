@@ -15,6 +15,12 @@ pub(crate) enum TextFace {
 /// Measures one line of text: its text, face and size.
 pub(crate) type TextWidth<'a> = &'a dyn Fn(&str, TextFace, f32) -> f32;
 
+/// The least room a line of `size` text is cut down to; with less it says too
+/// little to be worth drawing.
+pub(crate) fn truncated_line_floor(size: f32) -> f32 {
+    size * 3.0
+}
+
 /// A measure in `window`'s text system, the interface face being `ui_font_family`.
 pub(crate) fn line_width_in(
     window: &Window,

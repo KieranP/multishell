@@ -6,8 +6,9 @@ use std::path::Path;
 use std::time::Instant;
 
 use gpui::{
-    Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
-    ScrollHandle, Subscription, Window, div, prelude::*,
+    Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, ScrollHandle, Subscription, Window, div, point,
+    prelude::*, px,
 };
 use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::tabs::{FileTabScroll, GroupId, TabId, TabRef, TerminalTab};
@@ -25,7 +26,8 @@ use super::navigation::{
 };
 use super::open_panes::OpenPanes;
 use super::split_drag::{SplitDrag, SplitOwner};
-use super::tab_drag::{Band, TabDragState, TabHome};
+use super::strip_motion::{Glide, TabSlides};
+use super::tab_drag::{Band, TabDragState, TabHome, shuffled_order};
 use super::tab_menus::OpenTabMenu;
 use super::tab_title::pane_title;
 use crate::agent_launch::open_agent_tab;
@@ -37,6 +39,7 @@ use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::{AllChangesTab, FileTab, LitFileMoved};
 use crate::menus::{FindState, TabInView};
 use crate::review_comments::ReviewComments;
+use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
@@ -73,9 +76,13 @@ pub(crate) struct TabArea {
     width: f32,
     pub(super) strips: HashMap<GroupId, StripScroll>,
     pub(super) hovered: Option<TabId>,
+    pub(super) hovered_split: Option<(GroupId, SplitAxis)>,
     pub(super) rename: Option<Rename>,
     pub(super) tab_drag: Option<TabDragState>,
+    pub(super) slides: TabSlides,
     pub(super) split_drag: Option<SplitDrag>,
+    /// Where the left button last went down, which a divider's drag is measured from.
+    pub(super) pressed_at: Point<Pixels>,
     pub(super) menu: Option<OpenTabMenu>,
     /// What was last handed the keyboard, so a change to the active pane or
     /// file tab moves it and nothing else does.
@@ -93,11 +100,34 @@ enum KeyboardHolder {
     Tab(TabId),
 }
 
-/// One strip's scroller, and the shown tab it last scrolled into view.
+/// One strip's scroller.
 #[derive(Default)]
 pub(super) struct StripScroll {
     pub(super) handle: ScrollHandle,
+    /// The shown tab it last scrolled into view; `None` while every tab fits.
     pub(super) revealed: Option<TabId>,
+    pub(super) glide: Option<Glide>,
+}
+
+impl StripScroll {
+    pub(super) fn offset(&self) -> f32 {
+        -f32::from(self.handle.offset().x)
+    }
+
+    pub(super) fn set_offset(&self, offset: f32) {
+        self.handle.set_offset(point(px(-offset), px(0.0)));
+    }
+
+    pub(super) fn glide_to(&mut self, offset: f32, now: Instant) {
+        self.glide = Some(Glide::scrolling(self.offset(), offset, now));
+    }
+
+    pub(super) fn follow_glide(&mut self, now: Instant) {
+        if let Some(glide) = self.glide {
+            self.set_offset(glide.at(now));
+            self.glide = Some(glide).filter(|glide| !glide.is_over(now));
+        }
+    }
 }
 
 /// One pane as the sidebar's rows under the selected worktree show it.
@@ -226,9 +256,12 @@ impl TabArea {
             width: 0.0,
             strips: HashMap::new(),
             hovered: None,
+            hovered_split: None,
             rename: None,
             tab_drag: None,
+            slides: TabSlides::default(),
             split_drag: None,
+            pressed_at: Point::default(),
             menu: None,
             keyboard_holder: None,
             file_tabs: HashMap::new(),
@@ -656,31 +689,19 @@ impl TabArea {
         self.keyboard_holder = None;
     }
 
-    /// The tab passing over `anchor` in its own strip moves there at once,
-    /// so the strip shows where it would land.
+    /// The tab passing over `anchor` in its own strip moves there at once, so the
+    /// strip shows where it would land; its order before and after, where it moved.
     pub(super) fn shuffle(
         &mut self,
         id: TabId,
         placement: TabPlacement,
         anchor: TabId,
         cx: &mut App,
-    ) {
-        change_if_changed(cx, |store| {
-            let strip_of = |store: &multishell_core::store::WorkspaceStore| -> Vec<TabId> {
-                let workspace = store.workspace();
-                workspace
-                    .tab_ref(id)
-                    .map(|tab| workspace.tabs_in_group(tab.group_id()))
-                    .unwrap_or_default()
-                    .iter()
-                    .map(TabRef::id)
-                    .collect()
-            };
-            let before = strip_of(store);
-            store.workspace().shared_group(id, anchor).is_some()
-                && store.move_tab(id, placement, anchor)
-                && strip_of(store) != before
-        });
+    ) -> Option<(Vec<TabId>, Vec<TabId>)> {
+        let before = strip_holding(saved_workspace(cx)?, id);
+        let after = shuffled_order(&before, id, placement, anchor)?;
+        change_if_changed(cx, |store| store.move_tab(id, placement, anchor))
+            .then_some((before, after))
     }
 
     pub(crate) fn is_dragging_a_tab(&self, cx: &App) -> bool {
@@ -712,21 +733,21 @@ impl TabArea {
         };
         cx.notify();
         cx.defer_in(window, move |area, window, cx| {
-            let moved = change(cx, |store| match drop {
+            let stays = matches!(drop, TabDrop::OwnStrip)
+                && saved_workspace(cx).is_some_and(|workspace| workspace.tab_ref(id).is_some());
+            let moved = change_if_changed(cx, |store| match drop {
+                TabDrop::OwnStrip => false,
                 TabDrop::Tab(anchor, placement) => store.move_tab(id, placement, anchor),
-                TabDrop::Strip(group) => {
-                    store.workspace().tab_ref(id).map(|tab| tab.group_id()) == Some(group)
-                        || store.move_tab_to_end_of(id, group)
-                }
-                TabDrop::Area(group) => store.move_tab_to_end_of(id, group),
+                TabDrop::Strip(group) | TabDrop::Area(group) => store.move_tab_to_end_of(id, group),
                 TabDrop::Band(band) => store
                     .move_tab_to_new_group(id, band.placement, band.group)
                     .is_some(),
             });
-            if moved == Some(false) {
-                put_back(id, &home, cx);
-            } else {
+            if stays || moved {
                 area.take_keyboard(window, cx);
+            } else {
+                area.slides.stop();
+                put_back(id, &home, cx);
             }
         });
     }
@@ -743,6 +764,7 @@ impl TabArea {
             ..
         }) = self.tab_drag.take()
         {
+            self.slides.stop();
             cx.defer(move |cx| put_back(id, &home, cx));
         }
         if let Some(drag) = self.split_drag.take() {
@@ -896,8 +918,10 @@ impl TabArea {
 /// Where a dragged tab is let go inside an area.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum TabDrop {
+    /// The shuffle has already put it where it was let go.
+    OwnStrip,
     Tab(TabId, TabPlacement),
-    /// A strip clear of its tabs.
+    /// Another group's strip clear of its tabs.
     Strip(GroupId),
     /// A group's body away from its bands.
     Area(GroupId),
@@ -907,20 +931,20 @@ pub(super) enum TabDrop {
 /// Back between the neighbours it had as its drag began.
 fn put_back(id: TabId, home: &TabHome, cx: &mut App) {
     change_if_changed(cx, |store| {
-        let workspace = store.workspace();
-        let Some(tab) = workspace.tab_ref(id) else {
-            return false;
-        };
-        let strip: Vec<TabId> = workspace
-            .tabs_in_group(tab.group_id())
-            .iter()
-            .map(TabRef::id)
-            .collect();
-        match home.way_back(&strip) {
-            Some((placement, anchor)) => store.move_tab(id, placement, anchor),
-            None => false,
-        }
+        let strip = strip_holding(store.workspace(), id);
+        let way_back = home.way_back(&strip).filter(|(placement, anchor)| {
+            shuffled_order(&strip, id, *placement, *anchor).is_some()
+        });
+        way_back.is_some_and(|(placement, anchor)| store.move_tab(id, placement, anchor))
     });
+}
+
+/// The tab's own group's, in order; empty once the tab has gone.
+fn strip_holding(workspace: &SavedWorkspace, id: TabId) -> Vec<TabId> {
+    let tabs = workspace
+        .tab_ref(id)
+        .map(|tab| workspace.tabs_in_group(tab.group_id()));
+    tabs.unwrap_or_default().iter().map(TabRef::id).collect()
 }
 
 /// The focused group's shown tab's focused pane: the one the keyboard is in.
@@ -955,26 +979,35 @@ impl Render for TabArea {
         self.strips
             .retain(|id, _| groups.iter().any(|group| group.id == *id));
         let has_tabs = groups.iter().any(|group| !group.tabs.is_empty());
+        let now = cx.background_executor().now();
+        self.slides.forget_finished(now);
+        let ui_font_family = cx.global::<Appearance>().ui_font_family.clone();
+        let width_of = line_width_in(window, ui_font_family);
+        let groups_row = has_tabs.then(|| self.groups_row(&groups, &width_of, now, cx));
+        if self.slides.is_moving() || self.strips.values().any(|strip| strip.glide.is_some()) {
+            window.request_animation_frame();
+        }
         div()
             .track_focus(&self.focus_handle)
             // A focusable element takes the keyboard on any press, and one on a
             // divider or an arrow is to leave it where it is.
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_any_mouse_down(cx.listener(|area, event: &MouseDownEvent, window, _| {
+                window.prevent_default();
+                if event.button == MouseButton::Left {
+                    area.pressed_at = event.position;
+                }
+            }))
             .flex()
             .flex_row()
             .size_full()
-            .map(|area| {
-                if has_tabs {
-                    area.child(self.groups_row(&groups, cx))
-                        .children(self.tab_menu(cx))
-                } else {
-                    area.child(super::no_tabs_placeholder::render(
-                        &self.worktree,
-                        self.width,
-                        window,
-                        cx,
-                    ))
-                }
+            .map(|area| match groups_row {
+                Some(row) => area.child(row).children(self.tab_menu(cx)),
+                None => area.child(super::no_tabs_placeholder::render(
+                    &self.worktree,
+                    self.width,
+                    window,
+                    cx,
+                )),
             })
     }
 }

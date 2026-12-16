@@ -153,6 +153,12 @@ draws. Newest at the bottom.
   the tail, so `…anges`, `…wift` and `Sh…` sat side by side, and a tab clipped
   at the floor showed only the ellipsis's end. The middle keeps a file's
   extension and the start that names it.
+- **Only a tab passed in a shuffle slides, and only a scroll to a tab glides.**
+  A tab put back jumps, and so does a strip that has just run out of room to its
+  shown tab, having had no place to glide from. Reduce Motion stops both. A
+  wheel turn ends a glide, or the strip would fight the hand on it.
+- **A strip that fits forgets which tab it last showed**, so one narrowed until
+  it scrolls brings that tab to the middle rather than starting at the first.
 
 ## Reviewed and left as is
 

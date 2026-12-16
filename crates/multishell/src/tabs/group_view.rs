@@ -3,10 +3,11 @@
 //! makes a group on. See tabs-and-groups/groups-and-dragging.md.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels, Point, Role, div,
-    prelude::*, px, svg,
+    AnyElement, Context, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels, Point, Role, Size,
+    div, prelude::*, px, svg,
 };
 use multishell_core::model::tabs::{GroupId, PaneNode, TabId};
 use multishell_core::shared::id::SessionId;
@@ -27,6 +28,7 @@ use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::split_divider::{SplitDividerLook, split_divider};
 use crate::icons::Icon;
 use crate::spoken::{new_tab_group_band, tab_group};
+use crate::text_width::TextWidth;
 use crate::theme::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -46,6 +48,8 @@ impl TabArea {
     pub(super) fn groups_row(
         &mut self,
         groups: &[GroupView],
+        width_of: TextWidth,
+        now: Instant,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
         let identity = SplitIdentity::of_groups(groups.iter().map(|group| group.id));
@@ -61,7 +65,7 @@ impl TabArea {
             .flex()
             .flex_row()
             .size_full()
-            .on_drag_move(self.divider_mover(identity.clone(), weights.clone(), cx));
+            .on_drag_move(self.divider_mover(identity.clone(), saved, cx));
         for (index, group) in groups.iter().enumerate() {
             if index > 0 {
                 row = row.child(
@@ -89,7 +93,7 @@ impl TabArea {
                     .flex_none()
                     .w(px(width))
                     .h_full()
-                    .child(self.strip(group, spoken_position, width, cx))
+                    .child(self.strip(group, spoken_position, width, width_of, now, cx))
                     .child(self.group_body(group, width, look, cx)),
             );
         }
@@ -126,7 +130,7 @@ impl TabArea {
     fn weights_shown(&self, identity: &SplitIdentity, saved: &[f64]) -> Vec<f64> {
         self.split_drag
             .as_ref()
-            .and_then(|drag| drag.shown_weights(identity))
+            .and_then(|drag| drag.shown_weights(identity, saved))
             .map_or_else(|| saved.to_vec(), <[f64]>::to_vec)
     }
 
@@ -134,7 +138,7 @@ impl TabArea {
     fn divider_mover(
         &self,
         identity: SplitIdentity,
-        weights: Vec<f64>,
+        saved: Vec<f64>,
         cx: &mut Context<TabArea>,
     ) -> impl Fn(&DragMoveEvent<DraggedDivider>, &mut gpui::Window, &mut gpui::App) + 'static {
         cx.listener(move |area, event: &DragMoveEvent<DraggedDivider>, _, cx| {
@@ -143,16 +147,18 @@ impl TabArea {
                 return;
             }
             let index = dragged.index;
-            let (pointer, length) = along(identity.axis, event.event.position, event.bounds);
+            let moved = event.event.position - area.pressed_at;
+            let (translation, length) = along(identity.axis, moved, event.bounds.size);
             let holds_this = area
                 .split_drag
                 .as_ref()
                 .is_some_and(|drag| *drag.identity() == identity);
             if !holds_this {
-                area.split_drag = Some(SplitDrag::begin(identity.clone(), &weights));
+                area.split_drag = Some(SplitDrag::begin(identity.clone(), &saved));
             }
             if let Some(drag) = area.split_drag.as_mut() {
-                drag.moved(index, pointer, length, f64::from(SPLIT_DIVIDER_THICKNESS));
+                let divider = f64::from(SPLIT_DIVIDER_THICKNESS);
+                drag.moved(index, translation, length, divider, &saved);
                 cx.notify();
             }
         })
@@ -281,7 +287,7 @@ impl TabArea {
             .size_full()
             .when(axis == SplitAxis::Horizontal, |split| split.flex_row())
             .when(axis == SplitAxis::Vertical, |split| split.flex_col())
-            .on_drag_move(self.divider_mover(identity.clone(), weights.clone(), cx));
+            .on_drag_move(self.divider_mover(identity.clone(), saved, cx));
         for (index, child) in children.iter().enumerate() {
             if index > 0 {
                 let name = format!("pane-divider-{tab}-{path:?}-{index}");
@@ -337,17 +343,11 @@ impl TabArea {
     }
 }
 
-/// The pointer's place along a split's axis from its start, and the split's length.
-fn along(axis: SplitAxis, position: Point<Pixels>, bounds: gpui::Bounds<Pixels>) -> (f64, f64) {
+/// How far the pointer moved along a split's axis, and the split's length.
+fn along(axis: SplitAxis, moved: Point<Pixels>, size: Size<Pixels>) -> (f64, f64) {
     match axis {
-        SplitAxis::Horizontal => (
-            f64::from(position.x - bounds.left()),
-            f64::from(bounds.size.width),
-        ),
-        SplitAxis::Vertical => (
-            f64::from(position.y - bounds.top()),
-            f64::from(bounds.size.height),
-        ),
+        SplitAxis::Horizontal => (f64::from(moved.x), f64::from(size.width)),
+        SplitAxis::Vertical => (f64::from(moved.y), f64::from(size.height)),
     }
 }
 

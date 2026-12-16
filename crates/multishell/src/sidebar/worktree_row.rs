@@ -5,7 +5,7 @@
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful,
-    Window, div, prelude::*, px, svg,
+    StyleRefinement, Window, div, prelude::*, px, svg,
 };
 use multishell_daemon::{SessionState, WorktreeStatus};
 
@@ -31,6 +31,7 @@ use crate::worktrees::{
 const ROW_DOT_SIZE: f32 = 7.0;
 const COUNT_SIDE_PADDING: f32 = 6.0;
 const COUNT_MIN_WIDTH: f32 = 20.0;
+const DROP_BORDER_WIDTH: f32 = 2.0;
 /// Between a git badge's counts, as Swift's HStack spaced them.
 const BADGE_PART_GAP: f32 = 4.0;
 /// What a crowded row keeps of its name, in the name's own face, before it
@@ -485,6 +486,29 @@ pub(crate) fn worktree_row(
         .children(activities)
         .children(git_badges.into_iter().flatten())
         .children(count)
+}
+
+/// Puts on the row a dragged tab would move to the selected row's wash and a dashed
+/// border, taken from its padding so its content stays where it is.
+pub(super) fn drop_target_mark(
+    theme: &Theme,
+    metrics: Metrics,
+) -> impl Fn(StyleRefinement) -> StyleRefinement + Copy + use<> {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    let (wash, border) = (
+        color(InterfaceColorKey::SelectionBackground),
+        color(InterfaceColorKey::Selection),
+    );
+    let width = px(DROP_BORDER_WIDTH);
+    let (start, end) = (px(metrics.worktree_indent()), px(SIDEBAR_ROW_SIDE_INSET));
+    move |row| {
+        row.bg(wash)
+            .border(width)
+            .border_dashed()
+            .border_color(border)
+            .pl(start - width)
+            .pr(end - width)
+    }
 }
 
 /// One look for anything under way, the orbit, and one for anything that

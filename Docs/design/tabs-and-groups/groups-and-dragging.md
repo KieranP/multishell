@@ -38,6 +38,11 @@ itself. Newest at the bottom.
   and a split collapsing onto the other axis takes the divider with it, so its
   drag never ends. The split now shown draws its own weights, and its next drag
   measures from them.
+- **Weights set from outside replace what a held divider shows** until it moves
+  again, which still measures from where the drag began. A release without a
+  move keeps the ones set.
+- **A divider moves by what the pointer does since the press**, not to the
+  pointer: taken by its edge, it would jump to centre itself under it.
 - **Only a band down each edge of a group's area is a target**, and a drop there
   makes a group on that side. The area between takes a drop but lights nothing:
   a release that reaches no target leaves a highlight with no drag behind it, so
@@ -97,6 +102,9 @@ itself. Newest at the bottom.
 - **That was the one move that crossed groups without reconciling**, and the
   same pass withdraws the banner of the tab newly shown in the group the tab
   left. Its Done dot stays until that pane is focused.
+- **A worktree row that would take the tab has the selected row's wash inside a
+  dashed border.** The wash alone reads as a selection. GPUI sets a dash's
+  length itself, so the dashes are not exactly the Swift build's.
 - **A tab's own worktree row neither lights nor offers a move**, the drop there
   being refused. Lit, it promised a move the release would not make. Nor does
   any row while a create or remove runs, or has failed, on either worktree, nor

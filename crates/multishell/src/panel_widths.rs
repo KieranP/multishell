@@ -4,6 +4,8 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+use gpui::App;
+
 /// A panel whose edge is dragged, by the key the Swift app saved it under.
 #[derive(Clone, Copy)]
 pub(crate) enum PanelEdge {
@@ -34,8 +36,26 @@ pub(crate) fn fitted_width(rows_width: f32, range: RangeInclusive<f32>) -> f32 {
     rows_width.ceil().clamp(least, most)
 }
 
-pub(crate) fn widths_file() -> Option<PathBuf> {
+#[cfg(not(test))]
+pub(crate) fn widths_file(_: &App) -> Option<PathBuf> {
     crate::app::state_paths().map(|paths| paths.widths_file())
+}
+
+/// Only the file a test names, so none touches the account's widths.
+#[cfg(test)]
+pub(crate) fn widths_file(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<WidthsFile>().map(|file| file.0.clone())
+}
+
+#[cfg(test)]
+struct WidthsFile(PathBuf);
+
+#[cfg(test)]
+impl gpui::Global for WidthsFile {}
+
+#[cfg(test)]
+pub(crate) fn set_widths_file_for_test(file: PathBuf, cx: &mut App) {
+    cx.set_global(WidthsFile(file));
 }
 
 /// `None` for a machine that never moved the edge, or a file it cannot read.

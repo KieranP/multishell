@@ -2,6 +2,7 @@ use gpui::{Modifiers, MouseButton};
 
 use super::window_keybinds::Keyed;
 use super::*;
+use crate::panel_widths::{saved_width, set_widths_file_for_test};
 use crate::terminal::daemon_session_for_test::DaemonSession;
 
 impl Keyed {
@@ -17,20 +18,20 @@ impl Keyed {
         drawn.unwrap()
     }
 
-    fn move_holding(&mut self, to: gpui::Point<gpui::Pixels>) {
+    pub(super) fn move_holding(&mut self, to: gpui::Point<gpui::Pixels>) {
         self.cx
             .simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
     }
 
-    fn pick_up(&mut self, tab: &str) {
+    pub(super) fn pick_up(&mut self, tab: &str) {
         let at = self.center(tab);
         self.cx
             .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
         self.move_holding(at + gpui::point(px(6.0), px(0.0)));
     }
 
-    fn release(&mut self, at: gpui::Point<gpui::Pixels>) {
+    pub(super) fn release(&mut self, at: gpui::Point<gpui::Pixels>) {
         self.cx
             .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
@@ -112,4 +113,122 @@ fn escape_with_no_tab_held_reaches_the_program() {
     keyed.cx.simulate_input("typed");
 
     assert!(session.echoed_through("typed").contains("^[typed"));
+}
+
+#[test]
+fn a_divider_held_by_its_edge_moves_by_what_the_pointer_does() {
+    let grouped = Keyed::over_two_groups();
+    grouped
+        .cx
+        .simulate_resize(gpui::size(px(1600.0), px(800.0)));
+    let split = Keyed::over_one_split(&[SplitAxis::Horizontal]);
+    for (mut keyed, divider) in [(grouped, "group-divider 1"), (split, "pane-divider 1")] {
+        keyed.cx.run_until_parked();
+        let before = keyed.bounds(divider);
+        let held = gpui::point(before.left() + px(0.5), before.center().y);
+        keyed
+            .cx
+            .simulate_mouse_down(held, MouseButton::Left, Modifiers::none());
+
+        for moved in [px(30.0), px(40.0)] {
+            keyed.move_holding(held + gpui::point(moved, px(0.0)));
+        }
+
+        let after = keyed.bounds(divider).left();
+        assert!(
+            (after - before.left() - px(40.0)).abs() < px(0.5),
+            "{divider}"
+        );
+    }
+}
+
+impl Keyed {
+    fn group_weights(&mut self) -> Vec<f64> {
+        self.saved(|workspace| {
+            let groups = workspace.groups_in(Path::new(REPOSITORY));
+            groups.map(|group| group.weight).collect()
+        })
+    }
+}
+
+#[test]
+fn weights_set_from_outside_show_under_a_held_divider_and_are_kept_unless_it_moves_again() {
+    for moves_again in [false, true] {
+        let mut keyed = Keyed::over_two_groups();
+        keyed.cx.simulate_resize(gpui::size(px(1600.0), px(800.0)));
+        keyed.cx.run_until_parked();
+        let began = keyed.center("group-divider 1");
+        keyed
+            .cx
+            .simulate_mouse_down(began, MouseButton::Left, Modifiers::none());
+        let held = began + gpui::point(px(50.0), px(0.0));
+        keyed.move_holding(began + gpui::point(px(6.0), px(0.0)));
+        keyed.move_holding(held);
+        assert!((keyed.center("group-divider 1").x - held.x).abs() < px(0.5));
+
+        keyed.cx.update(|_, cx| {
+            change(cx, |store| {
+                store.set_group_weights(&[1.0, 3.0], Path::new(REPOSITORY));
+            });
+        });
+        keyed.cx.run_until_parked();
+        assert!(keyed.center("group-divider 1").x < began.x - px(100.0));
+        if moves_again {
+            keyed.move_holding(held + gpui::point(px(10.0), px(0.0)));
+            let moved = keyed.center("group-divider 1").x - began.x;
+            assert!((moved - px(60.0)).abs() < px(0.5), "{moved:?}");
+        }
+        keyed.release(held);
+
+        assert_eq!(
+            keyed.group_weights() == [1.0, 3.0],
+            !moves_again,
+            "{moves_again}"
+        );
+    }
+}
+
+#[test]
+fn a_panels_edge_let_go_outside_the_window_keeps_its_width_and_a_click_on_it_saves_none() {
+    for edge in [PanelEdge::Sidebar, PanelEdge::FilesPanel] {
+        let mut keyed = Keyed::over(|store| {
+            store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+            store.set_shows_files_panel(true);
+        });
+        keyed.cx.simulate_resize(gpui::size(px(1600.0), px(800.0)));
+        keyed.cx.run_until_parked();
+        let file = keyed.folder.path().join("panel-widths.json");
+        keyed
+            .cx
+            .update(|_, cx| set_widths_file_for_test(file.clone(), cx));
+        let is_sidebar = matches!(edge, PanelEdge::Sidebar);
+        let width = |keyed: &Keyed| {
+            let width = keyed.window.read_with(&keyed.cx, |workspace, _| {
+                if is_sidebar {
+                    workspace.sidebar_width
+                } else {
+                    workspace.files_panel_width
+                }
+            });
+            width.unwrap()
+        };
+        let began = width(&keyed);
+        let x = if is_sidebar { began } else { 1600.0 - began };
+        let edge_at = gpui::point(px(x), px(400.0));
+        keyed.cx.simulate_click(edge_at, Modifiers::none());
+        keyed.cx.run_until_parked();
+        assert_eq!(saved_width(&file, edge), None);
+
+        let outside = gpui::point(px(if is_sidebar { -40.0 } else { 1640.0 }), px(400.0));
+        keyed
+            .cx
+            .simulate_mouse_down(edge_at, MouseButton::Left, Modifiers::none());
+        keyed.move_holding(edge_at + gpui::point(px(6.0), px(0.0)));
+        keyed.move_holding(outside);
+        keyed.release(outside);
+
+        let left_at = width(&keyed);
+        assert!(left_at < began);
+        assert_eq!(saved_width(&file, edge), Some(left_at));
+    }
 }

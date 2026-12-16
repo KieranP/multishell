@@ -11,7 +11,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::layout::{ROW_GAP, ROW_INSET, TRAILING_GAP, fitting_form, glyph_column, location_floor};
+use super::layout::{ROW_GAP, ROW_INSET, TRAILING_GAP, fitting_form, glyph_column};
 use super::rows::{SwitcherRow, SwitcherRowKind};
 use crate::agents::{
     PaneMark, pane_mark, position_badge, position_badge_width, short_elapsed_since,
@@ -24,7 +24,7 @@ use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, STATE_DOT_DIAMETER};
 use crate::sidebar::{git_counts, git_counts_width, project_icon};
 use crate::spoken::{self, SpokenSwitcherRow, state_name};
 use crate::tabs::{dot_color_key, dot_kind};
-use crate::text_width::{TextFace, TextWidth};
+use crate::text_width::{TextFace, TextWidth, truncated_line_floor};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// What a row is drawn with besides itself.
@@ -106,7 +106,7 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
         room,
         &widths,
         !row.location.is_empty(),
-        location_floor(metrics),
+        truncated_line_floor(metrics.caption()),
     );
     let title = forms.get(fit.form).cloned();
     // At its own width, capped: the measured one leaves out bold letters and
