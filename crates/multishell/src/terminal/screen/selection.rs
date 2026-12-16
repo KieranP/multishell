@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use libghostty_vt::fmt::{Format, Formatter};
+use libghostty_vt::fmt::Format;
 use libghostty_vt::point::{Coordinate, Point};
-use libghostty_vt::selection::Selection;
 use libghostty_vt::selection::gesture::{
     Autoscroll, AutoscrollTickEvent, Behavior, Behaviors, DragEvent, Geometry, PressEvent,
     ReleaseEvent,
 };
+use libghostty_vt::selection::{Adjustment, Selection};
+use libghostty_vt::terminal::ScrollViewport;
 
 use super::Screen;
 use crate::terminal::links::LinkCell;
@@ -235,18 +236,67 @@ impl Screen {
         }
     }
 
+    /// Moves the selection's end and scrolls to where it went. `false` with
+    /// nothing selected, or no more to select.
+    pub(crate) fn adjust_selection(&mut self, adjustment: Adjustment) -> bool {
+        let Ok(Some(mut selection)) = self.terminal.selection() else {
+            return false;
+        };
+        if selection.adjust(adjustment).is_err() {
+            return false;
+        }
+        let end = self.screen_place(selection.end());
+        let _unchanged_on_error = self.terminal.set_selection(Some(selection));
+        self.is_frame_stale = true;
+        if let (Some(end), Some(top)) = (end, self.top_row_in_view()) {
+            let rows = u32::from(self.size.rows);
+            if end.y < top {
+                self.scroll(ScrollViewport::Row(end.y as usize));
+            } else if end.y >= top + rows {
+                self.scroll(ScrollViewport::Row((end.y + 1 - rows) as usize));
+            }
+        }
+        true
+    }
+
+    /// Puts the selection's first row at the top; `false` with none.
+    pub(crate) fn scroll_to_selection(&mut self) -> bool {
+        let Ok(Some(selection)) = self.terminal.selection() else {
+            return false;
+        };
+        let ends = [selection.start(), selection.end()];
+        let first = ends
+            .into_iter()
+            .filter_map(|end| self.screen_place(end))
+            .map(|end| end.y)
+            .min();
+        if let Some(first) = first {
+            self.scroll(ScrollViewport::Row(first as usize));
+        }
+        first.is_some()
+    }
+
+    /// Counted from the top of the scrollback.
+    pub(crate) fn top_row_in_view(&self) -> Option<u32> {
+        let top_left = Point::Viewport(Coordinate { x: 0, y: 0 });
+        let place = self.screen_place(self.terminal.grid_ref(top_left).ok()?)?;
+        Some(place.y)
+    }
+
     /// The selection as the clipboard gets it: soft wraps joined, and
     /// trailing spaces trimmed unless `clipboard-trim-trailing-spaces` is off.
     pub(crate) fn selected_text(&self) -> Option<String> {
+        self.selected_text_as(Format::Plain)
+    }
+
+    pub(crate) fn selected_text_with_escapes(&self) -> Option<String> {
+        self.selected_text_as(Format::Vt)
+    }
+
+    fn selected_text_as(&self, format: Format) -> Option<String> {
         let selection = self.terminal.selection().ok()??;
-        let mut formatter = Formatter::new(&self.terminal).ok()?;
-        formatter
-            .set_format(Format::Plain)
-            .and_then(|formatter| formatter.set_unwrap(true))
-            .and_then(|formatter| formatter.set_trim(self.settings.clipboard_trim_trailing_spaces))
-            .and_then(|formatter| formatter.set_selection(Some(selection)))
-            .ok()?;
-        let bytes = formatter.format_alloc(None).ok()?;
+        let trims = self.settings.clipboard_trim_trailing_spaces;
+        let bytes = self.formatted(selection, format, trims).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned()).filter(|text| !text.is_empty())
     }
 }
@@ -333,5 +383,48 @@ mod tests {
         screen.selection_press(at(1, 1, 0.5), false);
         screen.selection_release(at(1, 1, 0.5));
         assert_eq!(screen.selected_text(), None);
+    }
+
+    fn scrolled_screen() -> Screen {
+        let mut screen = screen_of(20, 3, &TerminalSettings::default());
+        screen.write(b"1\r\n2\r\n3\r\n4\r\n5\r\n6");
+        screen
+    }
+
+    fn select_first_cell_in_view(screen: &mut Screen) {
+        screen.selection_press(at(0, 0, 0.1), false);
+        screen.selection_drag(at(0, 0, 0.9), false);
+        screen.selection_release(at(0, 0, 0.9));
+    }
+
+    #[test]
+    fn a_selection_grows_by_key_and_the_view_follows_its_end() {
+        let mut screen = scrolled_screen();
+        assert!(!screen.adjust_selection(Adjustment::Down));
+        screen.scroll(ScrollViewport::Top);
+        select_first_cell_in_view(&mut screen);
+
+        for _ in 0..4 {
+            assert!(screen.adjust_selection(Adjustment::Down));
+        }
+        assert_eq!(screen.selected_text().unwrap(), "1\n2\n3\n4\n5");
+        assert_eq!(screen.top_row_in_view(), Some(2));
+
+        for _ in 0..4 {
+            assert!(screen.adjust_selection(Adjustment::Up));
+        }
+        assert_eq!(screen.top_row_in_view(), Some(0));
+    }
+
+    #[test]
+    fn a_selection_out_of_view_is_scrolled_to() {
+        let mut screen = scrolled_screen();
+        assert!(!screen.scroll_to_selection());
+        screen.scroll(ScrollViewport::Row(1));
+        select_first_cell_in_view(&mut screen);
+        screen.scroll(ScrollViewport::Bottom);
+
+        assert!(screen.scroll_to_selection());
+        assert_eq!(screen.top_row_in_view(), Some(1));
     }
 }

@@ -22,6 +22,12 @@ pub(crate) struct PopUpButtonColors {
     pub(crate) chevron: Hsla,
 }
 
+/// What it takes to show its value whole, after an image `icon_width` wide.
+pub(crate) fn pop_up_button_width(value_width: f32, icon_width: f32) -> f32 {
+    let gaps_and_paddings = SIDE_PADDING * 4.0 + HAIRLINE_THICKNESS * 2.0;
+    value_width + icon_width + CHEVRON_SIZE + gaps_and_paddings
+}
+
 pub(crate) fn pop_up_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

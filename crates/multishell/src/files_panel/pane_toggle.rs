@@ -5,7 +5,7 @@ use multishell_core::shared::files_panel::FilesPanelMode;
 
 /// The page the panel draws for a saved mode. The services' pages are not
 /// drawn yet, so their mode shows the Files page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PanelPage {
     Files,
     Changes,

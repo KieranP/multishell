@@ -197,8 +197,10 @@ capture.sh does.
   - [x] Option-drag selecting a rectangle.
   - [x] A click at the prompt moving the cursor there, and Shift-click extending
         a selection.
-  - [ ] Keybind sequences, chains and key tables, and the actions not yet
-        mapped, such as `close_surface` and `adjust_selection`.
+  - [x] Keybind sequences, chains and key tables, and the actions that act in
+        a pane, such as `adjust_selection` and `write_screen_file`.
+  - [ ] Keybind actions for the app's tabs, splits and window, such as
+        `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
   - [x] The helper's folder first on `PATH`, kept there by
@@ -460,12 +462,12 @@ capture.sh does.
   - [x] Rows grouped by file, with their lines, state and (Branch) or
         (Modified); a click opening the tab at the card, outlined.
   - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
-- [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
+- [x] 13d. Send handoff to an agent, shared with the pull request and CI pages:
   - [x] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.
-  - [ ] One agent picker for the three pages, each agent with its tab and state,
+  - [x] One agent picker for the three pages, each agent with its tab and state,
         starting on the agent last focused.
-  - [ ] The footer: what was sent and to whom, no agent here, the pane closed,
+  - [x] The footer: what was sent and to whom, no agent here, the pane closed,
         or the paste refused.
 - [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
       `--removed`, `--sent`, `--to` and `--worktree`.
@@ -812,8 +814,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 21. Project actions</summary>
+<details>
+<summary>[x] 21. Project actions</summary>
 
 - [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
@@ -824,13 +826,13 @@ capture.sh does.
   - [x] Keys taken from the panes only where the action is in force.
   - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
-- [ ] 21b. A run's life:
-  - [ ] The restart prompt, before replacing a tab still running something.
+- [x] 21b. A run's life:
+  - [x] The restart prompt, before replacing a tab still running something.
   - [x] The end reported, and a shell taking the tab.
-  - [ ] A rename followed by its open tabs and prompt; a removal letting them
+  - [x] A rename followed by its open tabs and prompt; a removal letting them
         go.
   - [x] Actions from an untrusted file greyed, with Review and Trust….
-- [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
+- [x] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 
 </details>

@@ -8,8 +8,8 @@ mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
 use crate::commands::{
-    BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI, WINDOW,
-    WORKTREES,
+    ACTIONS, BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI,
+    WINDOW, WORKTREES,
 };
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
@@ -25,7 +25,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 17] = [
+const TOPIC_TEXTS: [(&[&str], &str); 18] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -36,6 +36,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 17] = [
         &[AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS],
         texts::AGENT_HOOKS,
     ),
+    (&[ACTIONS], texts::ACTIONS),
     (&[INFO, OPEN, QUIT], texts::APP),
     (&[CONFIG], texts::CONFIG),
     (&[BOARD], texts::BOARD),
@@ -87,6 +88,10 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             HelpEntry {
                 name: WORKTREES,
                 summary: "Create, show, select, hide, remove",
+            },
+            HelpEntry {
+                name: ACTIONS,
+                summary: "List and run a worktree's project actions",
             },
         ],
     },

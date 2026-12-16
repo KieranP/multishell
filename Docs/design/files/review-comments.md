@@ -154,9 +154,9 @@ panel's Review page (issue #6). Newest at the bottom.
   Comments change on an action or a read that moved one, never per keystroke.
 - **A live resize re-measures each card** at every new width. Unmeasured; a file
   holds few cards.
-- **A Review Send that sends nothing says nothing**, where the PR and CI pages
-  say why over their foot. It happens only when the pane closes between the
-  picker drawing and the click, and the comments stay pending.
+- **A Review Send that sends nothing says why over its foot**, as the PR and CI
+  pages do: an agent on another host can be away for as long as the network is.
+  The comments stay pending.
 - **Placing cards walks the tab's rows on each update**, but only for a file
   with comments; any other tab returns before the walk.
 - **Launch tries each worktree's review file**, one failed open where none

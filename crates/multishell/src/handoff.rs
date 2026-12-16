@@ -2,9 +2,11 @@
 //! agent's prompt which only the user's Return sends. The Review, pull request
 //! and CI pages all send through it. See Docs/design/services/send-feedback.md.
 
+pub(crate) mod handoff_state;
 mod note_place;
 pub(crate) mod note_text;
 pub(crate) mod recipients;
+pub(crate) mod send_foot;
 
 #[cfg(test)]
 mod tests;
@@ -15,7 +17,7 @@ use gpui::{App, Context, Task, Window};
 use multishell_core::shared::agents::agent;
 
 use self::note_place::{NoteError, NotePlace};
-use self::recipients::HandoffRecipient;
+use self::recipients::{HandoffRecipient, handoff_recipients};
 use crate::alert_words::note_not_written;
 use crate::terminal::{FileMentions, file_path_text};
 use crate::workspace::{Workspace, alert, worktree_in_view};
@@ -103,14 +105,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        if self
-            .handoff_recipient(recipient.pane, &recipient.worktree, cx)
-            .as_ref()
-            != Some(recipient)
-        {
+        let panes = self.panes().read(cx);
+        let recipients = handoff_recipients(&recipient.worktree, panes, cx);
+        if recipients.iter().all(|it| it.recipient != *recipient) {
             return false;
         }
-        let panes = self.panes().read(cx);
         let Some(pane) = panes.pane(recipient.pane).cloned() else {
             return false;
         };

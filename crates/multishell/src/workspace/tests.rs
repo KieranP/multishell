@@ -665,6 +665,51 @@ fn a_panes_mouse_reporting_toggle_outlasts_a_settings_reread() {
 }
 
 #[test]
+fn a_keybind_for_every_pane_acts_in_all_but_opens_one_find_bar() {
+    let (_folder, mut store) = store_with_one_project();
+    let mut open = || {
+        let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+        tab.focused_session_id
+    };
+    let (behind, in_front) = (open(), open());
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let panes = window
+        .update(&mut cx, |workspace, window, cx| {
+            window.activate_window();
+            let panes = workspace.panes().read(cx);
+            let panes = [behind, in_front].map(|id| panes.pane(id).unwrap().clone());
+            window.focus(&panes[1].focus_handle(cx), cx);
+            panes
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        crate::terminal::change_settings_for_test(
+            |settings| {
+                for keybind in ["all:ctrl+b=toggle_mouse_reporting", "chain=start_search"] {
+                    settings.keybinds.apply(keybind).unwrap();
+                }
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes(window.into(), "ctrl-b");
+
+    let reporting = panes
+        .each_ref()
+        .map(|pane| pane.read_with(&cx, |pane, _| pane.reports_mouse_for_test()));
+    assert_eq!(reporting, [false, false]);
+    let finding = panes
+        .each_ref()
+        .map(|pane| pane.update(&mut cx, |pane, _| pane.find_bar_report().is_some()));
+    assert_eq!(finding, [false, true]);
+}
+
+#[test]
 fn showing_a_pane_in_a_hidden_worktree_opens_the_hidden_section() {
     let (_folder, mut store) = store_with_one_project();
     let pane = store

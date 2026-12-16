@@ -1484,3 +1484,53 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Not yet heard in VoiceOver or Orca
 
 </details>
+
+<details>
+<summary>4531a112 Sending a review from the Review page (13d, part 2)</summary>
+
+- The page's foot picks an agent, each listed with its tab and state, starting on the one last focused, and sends it every comment waiting
+- The foot says what was sent and to whom, that there is no agent here, that the pane closed or that it took no paste
+- An agent's state change redraws the foot and none of the page's rows
+- Not yet tried on a real remote host
+
+</details>
+
+<details>
+<summary>636e4a32 Restarting an action (21b)</summary>
+
+- Picking an action whose tab is still in use asks before it stops what runs there
+- The question goes once its tab or action does, and asks again under a renamed action's new name
+- An action's open tabs follow its new name, and a removed action's are let go
+- `info` and `ui dismiss` know the question as `action-restart`
+
+</details>
+
+<details>
+<summary>1c988b7a Ghostty's key sequences, chains and key tables (3j)</summary>
+
+- A pane honours every Ghostty keybind that acts inside it: sequences, chains, key tables, catch_all and the performable, unconsumed and all prefixes
+- New actions adjust and scroll to the selection, copy a link or title, set the font size, search, and write the screen to a file
+- The app's own keys win, except for those a sequence begun or an active table names
+- Actions for tabs, splits and the window are read and do nothing yet
+
+</details>
+
+<details>
+<summary>46c572d6 The helper's actions commands (21c)</summary>
+
+- `multishell actions list WORKTREE_ID` prints a worktree's actions with their state and keys, then those waiting on trust
+- `multishell actions run WORKTREE_ID NAME` runs one in the background; `--restart` ends what its tab still runs, and `--force` an agent working there
+- The daemon protocol is 37
+
+</details>
+
+<details>
+<summary>adeaade6 Spoken labels for the Files panel and file tabs (17h, part 2)</summary>
+
+- A screen reader reads each Files, Changes and Search row with its change, line counts and matches, and each diff line in view with its number and staging
+- A step to a change says that change's first line, and the find bar says which match is selected
+- Review cards, the composer, notices, images and All changes headers are named
+- Two-way switches and search options tell the system which is on
+- Not yet heard in VoiceOver or Orca
+
+</details>

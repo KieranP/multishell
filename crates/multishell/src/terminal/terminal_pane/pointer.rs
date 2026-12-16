@@ -13,7 +13,7 @@ use libghostty_vt::mouse::{Action, Button};
 use super::keyboard::InputSource;
 use super::{KEY_CONTEXT, TerminalPane};
 use crate::platform::selection_clipboard;
-use crate::terminal::config::{KeybindAction, MiddleClickAction, RightClickAction};
+use crate::terminal::config::{MiddleClickAction, RightClickAction};
 use crate::terminal::input::ghostty_mods;
 use crate::terminal::link_clicks::{ClickedPane, follow_click};
 use crate::terminal::links::{LinkTarget, PaneLink};
@@ -194,14 +194,14 @@ impl TerminalPane {
             RightClickAction::CopyOrPaste if has_selection => self.copy_and_clear_selection(cx),
             RightClickAction::Paste | RightClickAction::CopyOrPaste => {
                 screen.clear_selection();
-                self.run_keybind(KeybindAction::PasteFromClipboard, InputSource::User, cx);
+                self.paste_from_clipboard(InputSource::User, cx);
             }
             RightClickAction::Ignore => {}
         }
     }
 
     fn copy_and_clear_selection(&mut self, cx: &mut Context<Self>) {
-        self.run_keybind(KeybindAction::CopyToClipboard, InputSource::User, cx);
+        self.copy_selection(cx);
         if let Some(screen) = &mut self.screen {
             screen.clear_selection();
         }
@@ -385,7 +385,12 @@ impl TerminalPane {
     }
 
     /// The link a click at `position` with `held` down would open.
-    fn link_under(&self, position: Point<Pixels>, held: Modifiers, cx: &App) -> Option<PaneLink> {
+    pub(super) fn link_under(
+        &self,
+        position: Point<Pixels>,
+        held: Modifiers,
+        cx: &App,
+    ) -> Option<PaneLink> {
         let capture = self.capture()?;
         if !asks_for_link(capture, held, Modifiers::secondary_key(cx))
             || !self.drawn_bounds()?.contains(&position)

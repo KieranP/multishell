@@ -133,6 +133,19 @@ usage: multishell files search TEXT [--case] [--word] [--regex] [--paths SPECS]
     `files search --case -- -x`.
 ";
 
+pub(crate) const ACTIONS: &str = "\
+usage: multishell actions list WORKTREE_ID
+    Print the worktree's project actions as JSON, as its play button
+    lists them: each one's name, state and keys, then those a
+    .multishell.json not yet trusted would add.
+usage: multishell actions run WORKTREE_ID NAME [--restart] [--force]
+    Run one in its own tab in the worktree, in the background as `tabs
+    open` does. One whose tab still runs something, its own run or what
+    came after it, is refused; --restart ends that and runs it again,
+    and --force does so over an agent working in its tab. Quote a NAME
+    with a space in it: \"Run Migrations\".
+";
+
 pub(crate) const PROJECTS: &str = "\
 usage: multishell projects list
     Print every project as JSON: its id, name and path, and the host of

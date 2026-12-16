@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::{App, AppContext, Context, Entity, Modifiers, Subscription, Task, Window};
+use gpui::{
+    AnyWindowHandle, App, AppContext, Context, Entity, Modifiers, Subscription, Task, Window,
+};
 use multishell_core::model::tabs::TerminalTab;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
@@ -14,8 +16,9 @@ use multishell_daemon::{SessionState, SessionSummary};
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
 use crate::alert_words::AlertWords;
+use crate::handoff::handoff_state::note_pane_focused;
 use crate::project_actions;
-use crate::terminal::{RunFirst, ShellHome, TerminalPane, TerminalPaneEvent};
+use crate::terminal::{KeybindAction, RunFirst, ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
 use crate::workspace::{alert_until_answered, ask_before_pasting};
 use crate::workspace_state::{change, change_if_changed};
@@ -164,6 +167,8 @@ impl OpenPanes {
             };
             let pane =
                 cx.new(|cx| TerminalPane::new(id.uuid(), home, run_first, agent, window, cx));
+            let own_window = window.window_handle();
+            // `subscribe_in` would hold the window an alert has to open in.
             let events = cx.subscribe(&pane, move |panes, pane, event, cx| match event {
                 TerminalPaneEvent::CouldNotStart(words) => {
                     panes.alert_not_started(words, cx);
@@ -175,8 +180,12 @@ impl OpenPanes {
                 TerminalPaneEvent::UnsafePaste(text) => {
                     ask_before_pasting(text.clone(), pane, cx);
                 }
+                TerminalPaneEvent::KeybindForOtherPanes(actions) => {
+                    panes.run_in_panes_other_than(id, actions, own_window, cx);
+                }
                 TerminalPaneEvent::Focused => {
                     change_if_changed(cx, |store| store.focus_session(id));
+                    note_pane_focused(id, cx);
                 }
                 TerminalPaneEvent::Changed(summary) => {
                     if let Some(conversation) = &summary.conversation {
@@ -204,6 +213,22 @@ impl OpenPanes {
         if changed {
             cx.notify();
         }
+    }
+
+    fn run_in_panes_other_than(
+        &self,
+        id: SessionId,
+        actions: &[KeybindAction],
+        own_window: AnyWindowHandle,
+        cx: &mut Context<OpenPanes>,
+    ) {
+        let _window_gone = own_window.update(cx, |_, window, cx| {
+            for (_, open) in self.panes.iter().filter(|(other, _)| **other != id) {
+                open.pane.update(cx, |pane, cx| {
+                    pane.run_other_panes_keybind(actions, window, cx);
+                });
+            }
+        });
     }
 
     fn alert_not_started(&mut self, words: &AlertWords, cx: &mut Context<OpenPanes>) {

@@ -142,12 +142,12 @@ fn a_helpers_find_moves_no_keyboard_unless_it_closes_the_field_that_has_it() {
     pane.update(|pane, window, cx| pane.show_find_text("one", window, cx));
     assert_eq!(pane.bar(), bar_of("one", 2, None));
     assert!(pane.has_keyboard());
-    pane.update(|pane, window, cx| pane.close_find_from_helper(window, cx));
+    pane.update(|pane, window, cx| pane.close_find_where_it_is(window, cx));
     assert_eq!(pane.bar(), None);
 
     pane.visual.simulate_keystrokes("cmd-f");
     assert!(!pane.has_keyboard());
-    pane.update(|pane, window, cx| pane.close_find_from_helper(window, cx));
+    pane.update(|pane, window, cx| pane.close_find_where_it_is(window, cx));
     assert!(pane.has_keyboard());
 }
 

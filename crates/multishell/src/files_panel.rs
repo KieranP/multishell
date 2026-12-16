@@ -11,6 +11,7 @@ mod pane_toggle;
 mod panel_header;
 mod panel_width;
 mod review_page;
+mod review_rows;
 mod row_menu;
 mod search_page;
 mod search_rows;
@@ -42,8 +43,11 @@ use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
+use crate::handoff::recipients::HandoffRecipient;
+use crate::handoff::send_foot::{SendAsked, SendFoot};
 use crate::hosts::Hosts;
-use crate::review_comments::{ReviewComments, pending_count, pending_counts};
+use crate::review_comments::{ReviewComments, pending_count, pending_counts, review_offer};
+use crate::tabs::OpenPanes;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::window_requests::MainWindow;
@@ -61,6 +65,7 @@ use pane_toggle::pane_toggled;
 pub(crate) use panel_header::PANEL_TOGGLE_SELECTOR;
 pub(crate) use panel_header::files_panel_toggle;
 pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, MINIMUM_PANEL_WIDTH, panel_width_range};
+use review_rows::ReviewRows;
 use row_menu::RowMenu;
 use search_rows::{HitId, changed_span, stepped_hit};
 pub(crate) use worktree_panel::SearchAnswer;
@@ -102,6 +107,8 @@ pub(crate) enum FilesPanelEvent {
         worktree: WorktreeId,
         comment: ReviewCommentId,
     },
+    /// The Review page's Send.
+    SendReview(HandoffRecipient),
 }
 
 pub(crate) struct FilesPanel {
@@ -119,6 +126,8 @@ pub(crate) struct FilesPanel {
     /// Whether each row the list was last told of is a line, not a file.
     search_row_kinds: Vec<bool>,
     review_scroll: ScrollHandle,
+    review_rows: Entity<ReviewRows>,
+    review_foot: Entity<SendFoot>,
     /// The helper's searches, each answered when its query lands.
     search_waiters: Vec<SearchWaiter>,
     /// Each worktree's file whose tab is in front, its row lit.
@@ -143,7 +152,11 @@ impl Focusable for FilesPanel {
 }
 
 impl FilesPanel {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<FilesPanel>) -> FilesPanel {
+    pub(crate) fn new(
+        panes: Entity<OpenPanes>,
+        window: &mut Window,
+        cx: &mut Context<FilesPanel>,
+    ) -> FilesPanel {
         let colors = field_colors(cx.global::<Appearance>().theme);
         let mut field = |placeholder: String, cx: &mut Context<FilesPanel>| {
             cx.new(|cx| TextField::new(colors, window, cx).with_placeholder(placeholder.into()))
@@ -151,7 +164,13 @@ impl FilesPanel {
         let filter_field = field(t!("files-panel-filter"), cx);
         let search_field = field(t!("search-page-field"), cx);
         let paths_field = field(t!("search-page-paths"), cx);
+        let panel = cx.weak_entity();
+        let review_rows = cx.new(|_| ReviewRows::new(panel));
+        let review_foot = cx.new(|cx| SendFoot::new(PanelPage::Review, review_offer, panes, cx));
         let subscriptions = vec![
+            cx.subscribe(&review_foot, |_, _, SendAsked(recipient), cx| {
+                cx.emit(FilesPanelEvent::SendReview(recipient.clone()));
+            }),
             cx.subscribe(&filter_field, |panel, _, event, cx| {
                 if let TextFieldEvent::Changed(_) = event {
                     panel.follow_filter_field(cx);
@@ -175,7 +194,7 @@ impl FilesPanel {
             cx.observe_global::<GitState>(FilesPanel::settle),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
             cx.observe_global::<BoardCover>(FilesPanel::settle),
-            cx.observe_global::<ReviewComments>(|_, cx| cx.notify()),
+            cx.observe_global::<ReviewComments>(FilesPanel::redraw_with_review_rows),
         ];
         cx.defer_in(window, |panel, _, cx| panel.settle(cx));
         FilesPanel {
@@ -189,12 +208,24 @@ impl FilesPanel {
             search_list: ListState::new(0, ListAlignment::Top, px(SEARCH_LIST_OVERDRAW)),
             search_row_kinds: Vec::new(),
             review_scroll: ScrollHandle::new(),
+            review_rows,
+            review_foot,
             search_waiters: Vec::new(),
             shown_files: HashMap::new(),
             row_menu: None,
             width: INITIAL_PANEL_WIDTH,
             _subscriptions: subscriptions,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn review_foot_for_test(&self) -> Entity<SendFoot> {
+        self.review_foot.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn review_rows_drawn_for_test(&self, cx: &App) -> usize {
+        self.review_rows.read(cx).draw_count
     }
 
     pub(crate) fn set_width(&mut self, width: f32) {
@@ -278,6 +309,12 @@ impl FilesPanel {
         for field in [&self.filter_field, &self.search_field, &self.paths_field] {
             field.update(cx, |field, cx| field.set_colors(colors, cx));
         }
+        self.redraw_with_review_rows(cx);
+    }
+
+    /// The Review page's rows are drawn again only when told to be.
+    fn redraw_with_review_rows(&mut self, cx: &mut Context<FilesPanel>) {
+        self.review_rows.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -1190,7 +1227,8 @@ mod tests {
             cx.default_global::<WorktreeStages>();
             cx.default_global::<GitState>();
         });
-        let window = cx.add_window(FilesPanel::new);
+        let panes = cx.update(|cx| cx.new(|_| OpenPanes::default()));
+        let window = cx.add_window(|window, cx| FilesPanel::new(panes, window, cx));
         cx.run_until_parked();
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
         let comments_shown = Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -1205,6 +1243,7 @@ mod tests {
                     FilesPanelEvent::ShowComment { comment, .. } => {
                         comments_shown.borrow_mut().push(*comment);
                     }
+                    FilesPanelEvent::SendReview(_) => {}
                 })
             })
         };

@@ -8,6 +8,7 @@ pub(crate) mod disclosure_chevron;
 pub(crate) mod drawn_alert;
 pub(crate) mod empty_drag_preview;
 pub(crate) mod field_well;
+pub(crate) mod filled_button;
 pub(crate) mod find_bar;
 pub(crate) mod glyph_button;
 pub(crate) mod glyph_tabs;

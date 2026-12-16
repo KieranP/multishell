@@ -4,8 +4,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton, Pixels,
-    Point, Role, SharedString, Toggled, Window, anchored, deferred, div, prelude::*, px, svg,
+    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton,
+    Pixels, Point, Role, SharedString, Toggled, Window, anchored, deferred, div, prelude::*, px,
+    svg,
 };
 
 use super::screen_reader::ScreenReaderText;
@@ -190,6 +191,8 @@ impl ContextMenuColors {
 pub(crate) enum MenuPlacement {
     At(Point<Pixels>),
     InPlace,
+    /// As `InPlace`, its foot there: over a menu button at a window's foot.
+    Above,
 }
 
 fn check_mark(is_checked: bool, size: f32, color: Hsla) -> AnyElement {
@@ -392,6 +395,7 @@ fn menu_of_height(
     let anchored = match placement {
         MenuPlacement::At(position) => anchored().position(position),
         MenuPlacement::InPlace => anchored(),
+        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
     };
     deferred(
         anchored
