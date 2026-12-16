@@ -11,6 +11,7 @@ use super::composer::{HostsReviewCards, ReviewComposer};
 use super::placement::CardKey;
 use crate::appearance::Appearance;
 use crate::components::filled_button::{FilledButtonColors, filled_button};
+use crate::components::screen_reader::ScreenReaderText;
 use crate::components::text_field::TextFieldColors;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -181,21 +182,20 @@ fn comment_content<V: HostsReviewCards>(
             .on_click(remove),
         );
     let quote = chip.shows_quote().then(|| {
+        let (heading, lines) = (t!("review-quote-heading"), comment.quote.join("\n"));
         div()
+            .id(name("quote"))
+            .reads_as(format!("{heading} {lines}"))
             .flex()
             .flex_col()
             .gap(px(CARD_SPACING))
             .text_size(px(metrics.caption()))
-            .child(
-                div()
-                    .text_color(colors.tertiary)
-                    .child(t!("review-quote-heading")),
-            )
+            .child(div().text_color(colors.tertiary).child(heading))
             .child(
                 div()
                     .font_family(MONOSPACED_FAMILY)
                     .text_color(colors.secondary)
-                    .child(comment.quote.join("\n")),
+                    .child(lines),
             )
     });
     div()
@@ -206,6 +206,8 @@ fn comment_content<V: HostsReviewCards>(
         .child(header)
         .child(
             div()
+                .id(name("text"))
+                .reads_as(comment.text().to_owned())
                 .text_size(px(metrics.secondary()))
                 .text_color(colors.text)
                 .child(comment.text().to_owned()),
@@ -300,6 +302,8 @@ fn composer_content<V: HostsReviewCards>(
     div()
         .id("review-composer")
         .debug_selector(|| "review-composer".to_owned())
+        .role(gpui::Role::Group)
+        .aria_label(composer.label())
         .child(
             div()
                 .font_family(MONOSPACED_FAMILY)

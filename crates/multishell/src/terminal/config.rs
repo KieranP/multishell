@@ -11,6 +11,7 @@ mod copy_on_select;
 mod cursor_shape;
 mod key_trigger;
 mod keybind_action;
+mod keybind_set;
 mod keybinds;
 mod middle_click_action;
 mod mouse_shift_capture;
@@ -27,7 +28,9 @@ pub(crate) use bold_color::BoldColor;
 pub(crate) use clipboard_access::ClipboardAccess;
 #[cfg(test)]
 pub(crate) use copy_on_select::CopyOnSelect;
-pub(crate) use keybind_action::KeybindAction;
+pub(crate) use keybind_action::{FileUse, KeybindAction, WrittenFile, WrittenPart};
+pub(crate) use keybind_set::{Binding, Keybind, KeybindSet};
+pub(crate) use keybinds::Keybinds;
 pub(crate) use middle_click_action::MiddleClickAction;
 pub(crate) use mouse_shift_capture::MouseShiftCapture;
 pub(crate) use right_click_action::RightClickAction;

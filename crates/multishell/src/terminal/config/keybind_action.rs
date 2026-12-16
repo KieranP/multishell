@@ -1,67 +1,255 @@
-/// What a Ghostty keybind does in a pane. Actions about windows, tabs and
-/// splits belong to the app, so a binding to one is not read.
+use libghostty_vt::fmt::Format;
+use libghostty_vt::selection::Adjustment;
+use multishell_core::shared::cycle_direction::CycleDirection;
+
+/// What a Ghostty keybind does in a pane.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeybindAction {
     CopyToClipboard,
+    /// Ghostty's `copy_to_clipboard:vt`, colours and styles and all.
+    CopyEscapesToClipboard,
+    CopyLink,
+    CopyTitle,
     PasteFromClipboard,
     PasteFromSelection,
     SelectAll,
+    AdjustSelection(Adjustment),
     ClearScreen,
     Reset,
     ScrollToTop,
     ScrollToBottom,
+    ScrollToSelection,
+    /// Counted from the top of the scrollback.
+    ScrollToRow(usize),
     ScrollPageUp,
     ScrollPageDown,
     ScrollPageFractional(f32),
     ScrollPageLines(i32),
     JumpToPrompt(isize),
     WriteBytes(Vec<u8>),
+    /// Which is sent depends on the program's cursor key mode.
+    WriteCursorKey {
+        normal: Vec<u8>,
+        application: Vec<u8>,
+    },
+    WriteFile(WrittenFile),
     IncreaseFontSize(f32),
     DecreaseFontSize(f32),
+    SetFontSize(f32),
     ResetFontSize,
+    OpenFind,
+    FindSelection,
+    /// An empty text ends the find.
+    FindText(String),
+    StepFind(CycleDirection),
+    CloseFind,
     ToggleMouseReporting,
+    EndKeySequence,
+    ActivateKeyTable {
+        name: String,
+        is_one_shot: bool,
+    },
+    DeactivateKeyTable,
+    DeactivateAllKeyTables,
     /// The key does nothing at all, the program not seeing it either.
     Ignore,
+    /// One of Ghostty's own that this app has nothing for.
+    NotInThisApp,
 }
 
+/// Ghostty's `write_screen_file` and its kin: text put in a temporary file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WrittenFile {
+    pub(crate) part: WrittenPart,
+    pub(crate) format: Format,
+    pub(crate) then: FileUse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WrittenPart {
+    /// The scrollback and the live screen below it.
+    Everything,
+    Scrollback,
+    Selection,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileUse {
+    CopyPath,
+    PastePath,
+    Open,
+}
+
+/// See "Ghostty actions with nothing to do here" in
+/// Docs/design/terminals/keybinds.md, which gives each one's reason.
+const NOT_IN_THIS_APP: [&str; 47] = [
+    "check_for_updates",
+    "close_all_windows",
+    "close_surface",
+    "close_tab",
+    "close_window",
+    "crash",
+    "equalize_splits",
+    "goto_split",
+    "goto_tab",
+    "goto_window",
+    "inspector",
+    "last_tab",
+    "move_tab",
+    "move_tab_to_new_window",
+    "new_split",
+    "new_tab",
+    "new_window",
+    "next_tab",
+    "open_config",
+    "previous_tab",
+    "prompt_surface_title",
+    "prompt_tab_title",
+    "prompt_window_title",
+    "quit",
+    "redo",
+    "reload_config",
+    "reset_window_size",
+    "resize_split",
+    "set_surface_title",
+    "set_tab_title",
+    "set_window_theme",
+    "set_window_title",
+    "show_gtk_inspector",
+    "show_on_screen_keyboard",
+    "toggle_background_opacity",
+    "toggle_command_palette",
+    "toggle_fullscreen",
+    "toggle_maximize",
+    "toggle_quick_terminal",
+    "toggle_readonly",
+    "toggle_secure_input",
+    "toggle_split_zoom",
+    "toggle_tab_overview",
+    "toggle_visibility",
+    "toggle_window_decorations",
+    "toggle_window_float_on_top",
+    "undo",
+];
+
 impl KeybindAction {
+    /// `None` for a name or a parameter Ghostty does not have.
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let (name, parameter) = text.split_once(':').unwrap_or((text, ""));
-        let number = parameter
-            .trim()
-            .parse::<f32>()
-            .ok()
-            .filter(|n| n.is_finite());
-        let number_or_one = if parameter.is_empty() {
-            Some(1.0)
-        } else {
-            number
+        let number = || {
+            let number = parameter.trim().parse::<f32>().ok();
+            number.filter(|number| number.is_finite())
+        };
+        let number_or_one = || match parameter {
+            "" => Some(1.0),
+            _ => number(),
         };
         Some(match name {
-            "copy_to_clipboard" => Self::CopyToClipboard,
+            "copy_to_clipboard" => match parameter {
+                "" | "plain" | "mixed" | "html" => Self::CopyToClipboard,
+                "vt" => Self::CopyEscapesToClipboard,
+                _ => return None,
+            },
+            "copy_url_to_clipboard" => Self::CopyLink,
+            "copy_title_to_clipboard" => Self::CopyTitle,
             "paste_from_clipboard" => Self::PasteFromClipboard,
             "paste_from_selection" => Self::PasteFromSelection,
             "select_all" => Self::SelectAll,
+            "adjust_selection" => Self::AdjustSelection(adjustment(parameter)?),
             "clear_screen" => Self::ClearScreen,
             "reset" => Self::Reset,
             "scroll_to_top" => Self::ScrollToTop,
             "scroll_to_bottom" => Self::ScrollToBottom,
+            "scroll_to_selection" => Self::ScrollToSelection,
+            "scroll_to_row" => Self::ScrollToRow(parameter.trim().parse().ok()?),
             "scroll_page_up" => Self::ScrollPageUp,
             "scroll_page_down" => Self::ScrollPageDown,
-            "scroll_page_fractional" => Self::ScrollPageFractional(number?),
+            "scroll_page_fractional" => Self::ScrollPageFractional(number()?),
             "scroll_page_lines" => Self::ScrollPageLines(parameter.trim().parse().ok()?),
             "jump_to_prompt" => Self::JumpToPrompt(parameter.trim().parse().ok()?),
             "text" => Self::WriteBytes(unescaped(parameter)?),
             "csi" => Self::WriteBytes([b"\x1b[".as_slice(), &unescaped(parameter)?].concat()),
             "esc" => Self::WriteBytes([b"\x1b".as_slice(), &unescaped(parameter)?].concat()),
-            "increase_font_size" => Self::IncreaseFontSize(number_or_one?),
-            "decrease_font_size" => Self::DecreaseFontSize(number_or_one?),
+            "cursor_key" => {
+                let (normal, application) = parameter.split_once(',')?;
+                Self::WriteCursorKey {
+                    normal: unescaped(normal)?,
+                    application: unescaped(application)?,
+                }
+            }
+            "write_screen_file" => Self::WriteFile(written(WrittenPart::Everything, parameter)?),
+            "write_scrollback_file" => {
+                Self::WriteFile(written(WrittenPart::Scrollback, parameter)?)
+            }
+            "write_selection_file" => Self::WriteFile(written(WrittenPart::Selection, parameter)?),
+            "increase_font_size" => Self::IncreaseFontSize(number_or_one()?),
+            "decrease_font_size" => Self::DecreaseFontSize(number_or_one()?),
+            "set_font_size" => Self::SetFontSize(number()?),
             "reset_font_size" => Self::ResetFontSize,
+            "start_search" => Self::OpenFind,
+            "search_selection" => Self::FindSelection,
+            "search" => Self::FindText(parameter.to_owned()),
+            // Ghostty's next goes up the scrollback, where this app's goes down.
+            "navigate_search" => Self::StepFind(match parameter {
+                "next" => CycleDirection::Previous,
+                "previous" => CycleDirection::Next,
+                _ => return None,
+            }),
+            "end_search" => Self::CloseFind,
             "toggle_mouse_reporting" => Self::ToggleMouseReporting,
+            "end_key_sequence" => Self::EndKeySequence,
+            "activate_key_table" | "activate_key_table_once" => Self::ActivateKeyTable {
+                name: parameter.to_owned(),
+                is_one_shot: name.ends_with("once"),
+            },
+            "deactivate_key_table" => Self::DeactivateKeyTable,
+            "deactivate_all_key_tables" => Self::DeactivateAllKeyTables,
             "ignore" => Self::Ignore,
+            _ if NOT_IN_THIS_APP.contains(&name) => Self::NotInThisApp,
             _ => return None,
         })
     }
+
+    /// Two panes cannot both have the keyboard a find bar takes.
+    pub(crate) fn takes_keyboard(&self) -> bool {
+        matches!(self, Self::OpenFind | Self::FindSelection)
+    }
+}
+
+fn adjustment(name: &str) -> Option<Adjustment> {
+    Some(match name {
+        "left" => Adjustment::Left,
+        "right" => Adjustment::Right,
+        "up" => Adjustment::Up,
+        "down" => Adjustment::Down,
+        "page_up" => Adjustment::PageUp,
+        "page_down" => Adjustment::PageDown,
+        "home" => Adjustment::Home,
+        "end" => Adjustment::End,
+        "beginning_of_line" => Adjustment::BeginningOfLine,
+        "end_of_line" => Adjustment::EndOfLine,
+        _ => return None,
+    })
+}
+
+/// `copy`, `paste` or `open`, then the format where it is not plain text.
+fn written(part: WrittenPart, parameter: &str) -> Option<WrittenFile> {
+    let (then, format) = parameter.split_once(',').unwrap_or((parameter, "plain"));
+    Some(WrittenFile {
+        part,
+        format: match format {
+            "plain" => Format::Plain,
+            "vt" => Format::Vt,
+            "html" => Format::Html,
+            _ => return None,
+        },
+        then: match then {
+            "copy" => FileUse::CopyPath,
+            "paste" => FileUse::PastePath,
+            "open" => FileUse::Open,
+            _ => return None,
+        },
+    })
 }
 
 /// A Zig string literal's body, as Ghostty reads `text:` and its kin.
@@ -138,8 +326,49 @@ mod tests {
     }
 
     #[test]
-    fn an_action_for_the_app_or_a_bad_escape_is_refused() {
-        assert_eq!(KeybindAction::parse("new_split:right"), None);
-        assert_eq!(KeybindAction::parse(r"text:\q"), None);
+    fn a_name_or_parameter_ghostty_has_not_is_refused() {
+        for refused in [
+            r"text:\q",
+            "make_tea",
+            "adjust_selection:sideways",
+            "navigate_search",
+            "write_screen_file:burn",
+            "write_screen_file:copy,pdf",
+            "copy_to_clipboard:pdf",
+            "cursor_key:one",
+            "unbind",
+        ] {
+            assert_eq!(KeybindAction::parse(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn an_action_of_ghosttys_with_nothing_for_it_here_is_still_read() {
+        assert_eq!(
+            KeybindAction::parse("toggle_quick_terminal"),
+            Some(KeybindAction::NotInThisApp)
+        );
+    }
+
+    #[test]
+    fn ghosttys_next_match_is_the_one_up_the_scrollback() {
+        assert_eq!(
+            KeybindAction::parse("navigate_search:next"),
+            Some(KeybindAction::StepFind(CycleDirection::Previous))
+        );
+    }
+
+    #[test]
+    fn a_written_file_is_plain_text_unless_its_format_is_named() {
+        let file =
+            |part, format, then| Some(KeybindAction::WriteFile(WrittenFile { part, format, then }));
+        assert_eq!(
+            KeybindAction::parse("write_screen_file:paste"),
+            file(WrittenPart::Everything, Format::Plain, FileUse::PastePath)
+        );
+        assert_eq!(
+            KeybindAction::parse("write_selection_file:open,html"),
+            file(WrittenPart::Selection, Format::Html, FileUse::Open)
+        );
     }
 }

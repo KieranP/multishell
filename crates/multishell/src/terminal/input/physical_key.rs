@@ -134,6 +134,22 @@ pub(crate) fn from_gpui_name(name: &str) -> (Key, Option<char>) {
     (key, Some(lower))
 }
 
+/// The key W3C calls `name`, spelled its way or in snake case: `ArrowUp`,
+/// `arrow_up`. libghostty's own names are W3C's, all but the letters'.
+pub(crate) fn from_w3c_name(name: &str) -> Option<Key> {
+    let plain = |name: &str| name.replace('_', "").to_ascii_lowercase();
+    let wanted = plain(name);
+    let letter = wanted.strip_prefix("key").filter(|it| it.len() == 1);
+    let wanted = letter.unwrap_or(&wanted);
+    (letter.is_some() || wanted.len() > 1)
+        .then(|| {
+            (1_i32..)
+                .map_while(|number| Key::try_from(number).ok())
+                .find(|key| plain(&format!("{key:?}")) == wanted)
+        })
+        .flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +171,23 @@ mod tests {
     #[test]
     fn a_character_of_another_layout_is_unidentified_but_still_typed() {
         assert_eq!(from_gpui_name("é"), (Key::Unidentified, Some('é')));
+    }
+
+    #[test]
+    fn a_key_is_found_by_its_w3c_name_in_either_spelling() {
+        for (name, key) in [
+            ("KeyZ", Key::Z),
+            ("key_z", Key::Z),
+            ("Digit0", Key::Digit0),
+            ("page_down", Key::PageDown),
+            ("F25", Key::F25),
+            ("numpad_memory_add", Key::NumpadMemoryAdd),
+            ("Paste", Key::Paste),
+        ] {
+            assert_eq!(from_w3c_name(name), Some(key), "{name}");
+        }
+        for name in ["z", "key_", "unidentified", "hyper"] {
+            assert_eq!(from_w3c_name(name), None, "{name}");
+        }
     }
 }

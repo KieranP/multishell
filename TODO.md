@@ -197,8 +197,10 @@ capture.sh does.
   - [x] Option-drag selecting a rectangle.
   - [x] A click at the prompt moving the cursor there, and Shift-click extending
         a selection.
-  - [ ] Keybind sequences, chains and key tables, and the actions not yet
-        mapped, such as `close_surface` and `adjust_selection`.
+  - [x] Keybind sequences, chains and key tables, and the actions that act in
+        a pane, such as `adjust_selection` and `write_screen_file`.
+  - [ ] Keybind actions for the app's tabs, splits and window, such as
+        `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
   - [x] The helper's folder first on `PATH`, kept there by
@@ -435,7 +437,7 @@ capture.sh does.
 
 </details>
 
-<details open>
+<details>
 <summary>[x] 13. Review</summary>
 
 - [x] 13a. Core: the comment model, kept in one review file per worktree:
@@ -695,8 +697,10 @@ capture.sh does.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
-  - [ ] The find bar's match count.
-  - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
+  - [x] The find bar's match count.
+  - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
+        in place of the Changes rotor, and the review cards in file tabs.
+  - [ ] The Review page's rows, with what takes each off the list, and its foot.
   - [ ] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
@@ -810,8 +814,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 21. Project actions</summary>
+<details>
+<summary>[x] 21. Project actions</summary>
 
 - [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
@@ -822,13 +826,13 @@ capture.sh does.
   - [x] Keys taken from the panes only where the action is in force.
   - [x] The action's play mark on tabs, sidebar pane rows, board cards and
         switcher rows.
-- [ ] 21b. A run's life:
-  - [ ] The restart prompt, before replacing a tab still running something.
+- [x] 21b. A run's life:
+  - [x] The restart prompt, before replacing a tab still running something.
   - [x] The end reported, and a shell taking the tab.
-  - [ ] A rename followed by its open tabs and prompt; a removal letting them
+  - [x] A rename followed by its open tabs and prompt; a removal letting them
         go.
   - [x] Actions from an untrusted file greyed, with Review and Trust….
-- [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
+- [x] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 
 </details>
@@ -840,6 +844,13 @@ capture.sh does.
 - [ ] 22b. macOS shots, light and dark, against the Swift baseline.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
+- [ ] 22e. A sweep for anything missed, area by area, against main's source, not
+      only its shots: every view, menu item, setting, alert, key and helper
+      command; each Docs/design rule; and each Swift test's behaviour. What is
+      missing is built, or recorded with the reason it cannot be.
+- [ ] 22f. Speed and memory against the Swift release build on the same scratch
+      state: launch, idle CPU, heavy terminal output and scrolling, a large
+      diff, a large repository's panel and search, and many panes.
 
 </details>
 

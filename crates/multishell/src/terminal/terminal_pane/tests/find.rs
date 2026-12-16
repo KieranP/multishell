@@ -142,12 +142,12 @@ fn a_helpers_find_moves_no_keyboard_unless_it_closes_the_field_that_has_it() {
     pane.update(|pane, window, cx| pane.show_find_text("one", window, cx));
     assert_eq!(pane.bar(), bar_of("one", 2, None));
     assert!(pane.has_keyboard());
-    pane.update(|pane, window, cx| pane.close_find_from_helper(window, cx));
+    pane.update(|pane, window, cx| pane.close_find_where_it_is(window, cx));
     assert_eq!(pane.bar(), None);
 
     pane.visual.simulate_keystrokes("cmd-f");
     assert!(!pane.has_keyboard());
-    pane.update(|pane, window, cx| pane.close_find_from_helper(window, cx));
+    pane.update(|pane, window, cx| pane.close_find_where_it_is(window, cx));
     assert!(pane.has_keyboard());
 }
 
@@ -168,7 +168,8 @@ fn a_bar_left_up_counts_what_is_printed_and_the_screen_a_reconnect_brings() {
 #[test]
 fn matches_are_numbered_down_the_scrollback() {
     let mut pane = FindingPane::printing("one\r\none\r\none");
-    let label = |pane: &mut FindingPane| pane.update(|pane, _, _| pane.find_count_label());
+    let label =
+        |pane: &mut FindingPane| pane.update(|pane, _, _| pane.find_count().map(|it| it.label()));
 
     pane.visual.simulate_keystrokes("cmd-f");
     assert_eq!(label(&mut pane), None);

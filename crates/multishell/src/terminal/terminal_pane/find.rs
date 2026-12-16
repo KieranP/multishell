@@ -8,10 +8,9 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::TerminalPane;
 use crate::app::log_error;
+use crate::components::find_bar::MatchCount;
 use crate::components::text_field::{TextField, TextFieldEvent};
-use crate::find::{
-    FindBarReport, find_field_colors, find_overlay, match_count_label, new_find_field, taken_once,
-};
+use crate::find::{FindBarReport, find_field_colors, find_overlay, new_find_field, taken_once};
 
 /// Around the pane and its find bar, so a find key acts on the pane that
 /// holds the keyboard either way.
@@ -66,7 +65,22 @@ impl TerminalPane {
             None
         };
         let text = taken.unwrap_or_else(|| self.find.text.clone());
-        self.show_find_text(&text, window, cx);
+        self.find_by_hand(&text, window, cx);
+    }
+
+    /// Ghostty's `search_selection`; whether something selected can be found.
+    pub(super) fn find_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let selected = self.screen.as_ref().and_then(|it| it.selected_text());
+        let Some(text) = selected.as_deref().and_then(findable) else {
+            return false;
+        };
+        self.find_by_hand(text, window, cx);
+        true
+    }
+
+    /// The keyboard goes to the bar with the text.
+    fn find_by_hand(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_find_text(text, window, cx);
         if let Some(field) = &self.find.field {
             window.focus(&field.focus_handle(cx), cx);
         }
@@ -197,8 +211,9 @@ impl TerminalPane {
         }
     }
 
-    /// The helper's, which moves the keyboard only out of the field that goes.
-    pub(crate) fn close_find_from_helper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The helper's and a keybind's, which may be for a pane with no keyboard:
+    /// it moves only out of the field that goes.
+    pub(crate) fn close_find_where_it_is(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_keyboard = self.is_find_field_focused(window, cx);
         self.take_down_find(cx);
         if had_keyboard {
@@ -244,17 +259,19 @@ impl TerminalPane {
     }
 
     /// Numbered down the scrollback, as Chrome does down a page.
-    pub(super) fn find_count_label(&mut self) -> Option<String> {
+    pub(super) fn find_count(&mut self) -> Option<MatchCount> {
         let count = self.screen.as_mut()?.find_count()?;
-        let from_top = count
-            .selected
-            .and_then(|selected| count.total.checked_sub(selected + 1));
-        Some(match_count_label(from_top, count.total))
+        Some(MatchCount {
+            selected: count
+                .selected
+                .and_then(|selected| count.total.checked_sub(selected + 1)),
+            total: count.total,
+        })
     }
 
     pub(super) fn find_bar(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let field = self.find.field.clone()?;
-        let count = self.find_count_label();
+        let count = self.find_count();
         Some(find_overlay(
             &cx.entity(),
             field,

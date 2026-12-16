@@ -40,7 +40,38 @@ fn each_command_asks_for_what_its_words_say() {
             allows_rewriting_pushed_branch,
         },
     };
-    let lines: [(&[&str], ControlRequest); 47] = [
+    let run_action = |name: &str, restart, force| ControlRequest::RunAction {
+        worktree: "w-89abcdef".to_owned(),
+        name: name.to_owned(),
+        restart,
+        force,
+    };
+    let lines: [(&[&str], ControlRequest); 51] = [
+        (
+            &["actions", "list", "w-89abcdef"],
+            ControlRequest::ListActions {
+                worktree: "w-89abcdef".to_owned(),
+            },
+        ),
+        (
+            &["actions", "run", "w-89abcdef", "Run Migrations"],
+            run_action("Run Migrations", false, false),
+        ),
+        (
+            &["actions", "run", "w-89abcdef", "Serve", "--restart"],
+            run_action("Serve", true, false),
+        ),
+        (
+            &[
+                "actions",
+                "run",
+                "w-89abcdef",
+                "Serve",
+                "--restart",
+                "--force",
+            ],
+            run_action("Serve", true, true),
+        ),
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -537,7 +568,13 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 69] = [
+    let lines: [&[&str]; 75] = [
+        &["actions"],
+        &["actions", "list"],
+        &["actions", "list", "w-89abcdef", "--all"],
+        &["actions", "run", "w-89abcdef"],
+        &["actions", "run", "main", "Serve"],
+        &["actions", "run", "w-89abcdef", "Serve", "--now"],
         &["review"],
         &["review", "add", "a.rs", "9-3", "Backwards."],
         &["review", "add", "a.rs", "0", "No line nought."],
@@ -717,6 +754,9 @@ fn an_answer_with_no_image_writes_no_file() {
 fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_this_build_yet() {
     let pane = Uuid::new_v4();
     let refusals = [
+        ControlRefusal::ActionNotFound {
+            name: "Serve".to_owned(),
+        },
         ControlRefusal::NoHiddenWorktrees {
             id: "p-0123abcd".to_owned(),
         },

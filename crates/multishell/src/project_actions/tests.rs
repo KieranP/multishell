@@ -11,7 +11,9 @@ use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_daemon::SharedSettingsReading;
 
 use super::*;
+use crate::components::drawn_alert;
 use crate::menus::{self, MenuFacts, listed_items};
+use crate::presentations::presented;
 use crate::quick_switcher::{SwitcherRow, SwitcherRowKind};
 use crate::shared_settings::hear_reading;
 use crate::terminal::RunFirst;
@@ -21,7 +23,11 @@ use crate::worktrees::show_running_creation_for_test;
 
 const REPOSITORY: &str = "/repos/demo";
 const SERVE_KEYS: &str = "ctrl-alt-s";
+const RESTART: usize = 0;
+const CANCEL: usize = 1;
 const FILE: &str = r#"{ "actions": [{ "name": "Serve", "command": "npm run dev" }] }"#;
+
+type WayOut = (&'static str, fn(&mut Opened));
 
 struct Opened {
     _folder: tempfile::TempDir,
@@ -39,6 +45,7 @@ fn opened() -> Opened {
     cx.update(|cx| {
         cx.set_global(crate::window_requests::MainWindow(window));
         menus::init(cx);
+        drawn_alert::init(cx);
     });
     let mut cx = VisualTestContext::from_window(window.into(), &cx);
     window
@@ -104,6 +111,59 @@ impl Opened {
             cx.defer(move |cx| run_action(name, &PathBuf::from(REPOSITORY), cx));
         });
         self.cx.run_until_parked();
+    }
+
+    fn read_no_file(&mut self) {
+        self.cx.update(|_, cx| {
+            hear_reading(PathBuf::from(REPOSITORY), SharedSettingsReading::NoFile, cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn row(&mut self, index: usize) -> uuid::Uuid {
+        self.cx.update(|_, cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            let project = workspace.project(Path::new(REPOSITORY)).unwrap();
+            project.settings.actions[index].row
+        })
+    }
+
+    fn rename(&mut self, index: usize, name: &str) -> String {
+        let row = self.row(index);
+        let stored = self
+            .cx
+            .update(|_, cx| rename_action(&PathBuf::from(REPOSITORY), row, name, cx));
+        self.cx.run_until_parked();
+        stored
+    }
+
+    fn remove(&mut self, index: usize) {
+        let row = self.row(index);
+        self.cx
+            .update(|_, cx| remove_action(&PathBuf::from(REPOSITORY), row, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn questions(&mut self) -> Vec<String> {
+        self.cx.cx.update(|cx| {
+            presented(cx)
+                .iter()
+                .map(|it| it.json()["kind"].as_str().unwrap().to_owned())
+                .collect()
+        })
+    }
+
+    fn answer(&mut self, title: &str, button: usize) {
+        self.cx
+            .update(|_, cx| drawn_alert::answer(title, button, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn actions_with_tabs(&mut self) -> Vec<Option<String>> {
+        self.cx.update(|_, cx| {
+            let sessions = &saved_workspace(cx).unwrap().sessions;
+            sessions.iter().map(|it| it.action_name.clone()).collect()
+        })
     }
 
     fn hear(&mut self, run: ActionRun) {
@@ -202,27 +262,143 @@ fn an_action_runs_in_one_tab_of_its_name_which_its_next_run_takes_again() {
 }
 
 #[test]
-fn an_action_still_running_is_shown_and_not_started_again() {
+fn a_pick_over_a_run_asks_and_restarts_it_only_on_a_yes() {
     let mut opened = opened_with(&[("Serve", "npm run dev")]);
     opened.run("Serve");
     let running = opened.only_tab();
-    opened.cx.update(|_, cx| {
-        change(cx, |store| {
-            store.open_tab(Path::new(REPOSITORY), None, None)
-        });
-    });
-    opened.cx.run_until_parked();
 
     opened.run("Serve");
+    assert_eq!(opened.questions(), ["action-restart"]);
+    opened.answer("Restart Serve?", CANCEL);
+    assert_eq!(opened.only_tab(), running);
+    assert_eq!(opened.questions(), [] as [&str; 0]);
 
-    let tabs = opened.tabs();
-    assert_eq!(tabs.len(), 2);
-    assert!(tabs.contains(&running));
-    let shown = opened.cx.update(|_, cx| {
-        let workspace = saved_workspace(cx).unwrap();
-        workspace.active_tab(Path::new(REPOSITORY)).map(|it| it.id)
-    });
-    assert_eq!(shown, Some(running.id));
+    opened.run("Serve");
+    opened.answer("Restart Serve?", RESTART);
+    let restarted = opened.only_tab();
+    assert_eq!(restarted.id, running.id);
+    assert_ne!(restarted.focused_session_id, running.focused_session_id);
+    assert_eq!(opened.run_first(), RunFirst::Action("npm run dev".into()));
+}
+
+#[test]
+fn a_restart_question_outlives_the_run_and_still_starts_it_again() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.run("Serve");
+    let first = opened.only_tab();
+    opened.run("Serve");
+
+    opened.hear(ActionRun::Ended);
+    opened.cx.run_until_parked();
+    assert_eq!(opened.questions(), ["action-restart"]);
+
+    opened.answer("Restart Serve?", RESTART);
+    assert_ne!(
+        opened.only_tab().focused_session_id,
+        first.focused_session_id
+    );
+}
+
+#[test]
+fn a_rename_takes_the_actions_tab_along_and_asks_its_restart_again_under_the_new_name() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.read_no_file();
+    opened.run("Serve");
+    let running = opened.only_tab();
+    opened.run("Serve");
+
+    assert_eq!(opened.rename(0, " Start "), "Start");
+    assert_eq!(opened.actions_with_tabs(), [Some("Start".to_owned())]);
+    assert_eq!(opened.questions(), ["action-restart"]);
+    opened.answer("Restart Serve?", RESTART);
+    assert_eq!(opened.only_tab(), running);
+
+    opened.answer("Restart Start?", RESTART);
+    assert_ne!(
+        opened.only_tab().focused_session_id,
+        running.focused_session_id
+    );
+    assert_eq!(opened.actions_with_tabs(), [Some("Start".to_owned())]);
+    assert_eq!(opened.questions(), [] as [&str; 0]);
+}
+
+#[test]
+fn a_removed_actions_tab_is_not_taken_over_by_the_next_action_of_its_name() {
+    let mut opened = opened_with(&[("Serve", "npm run dev"), ("Test", "make test")]);
+    opened.read_no_file();
+    opened.run("Serve");
+    opened.run("Serve");
+
+    opened.remove(0);
+    assert_eq!(opened.questions(), [] as [&str; 0]);
+    assert_eq!(opened.actions_with_tabs(), [None]);
+
+    opened.rename(0, "Serve");
+    assert_eq!(opened.actions_with_tabs(), [None]);
+    opened.run("Serve");
+    assert_eq!(opened.actions_with_tabs(), [None, Some("Serve".to_owned())]);
+}
+
+#[test]
+fn until_the_file_is_read_a_rename_or_a_removal_leaves_the_tabs_as_they_were() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.run("Serve");
+
+    opened.rename(0, "Start");
+    assert_eq!(opened.actions_with_tabs(), [Some("Serve".to_owned())]);
+    opened.remove(0);
+    assert_eq!(opened.actions_with_tabs(), [Some("Serve".to_owned())]);
+}
+
+#[test]
+fn a_restart_question_goes_with_its_tab_or_once_its_action_is_out_of_force() {
+    let ways_out: [WayOut; 4] = [
+        ("the tab closed", |opened| {
+            let tab = opened.only_tab().id;
+            opened
+                .cx
+                .update(|_, cx| change(cx, |store| store.close_tab(tab)));
+        }),
+        ("the trust taken back", |opened| {
+            opened.change_settings(|settings| {
+                settings.record_trust_decision(&sha256_hex(FILE.as_bytes()), false);
+            });
+        }),
+        ("the file read without it", Opened::read_no_file),
+        ("the tab moved", |opened| {
+            let tab = opened.only_tab().id;
+            opened.cx.update(|_, cx| {
+                change(cx, |store| {
+                    store.move_tab_to_worktree(tab, Path::new("/repos/feature"))
+                })
+            });
+        }),
+    ];
+    for (way_out, go) in ways_out {
+        let mut opened = opened_with_untrusted_file();
+        opened.trust_file();
+        opened.run("Serve");
+        opened.run("Serve");
+        assert_eq!(opened.questions(), ["action-restart"], "{way_out}");
+
+        go(&mut opened);
+        opened.cx.run_until_parked();
+
+        assert_eq!(opened.questions(), [] as [&str; 0], "{way_out}");
+        let is_drawn = opened.cx.update(|window, _| window.has_active_prompt());
+        assert!(!is_drawn, "{way_out}");
+    }
+}
+
+#[test]
+fn a_restart_question_goes_once_its_actions_command_is_cleared() {
+    let mut opened = opened_with(&[("Serve", "npm run dev")]);
+    opened.run("Serve");
+    opened.run("Serve");
+
+    opened.change_settings(|settings| settings.actions[0].command.clear());
+
+    assert_eq!(opened.questions(), [] as [&str; 0]);
 }
 
 #[test]

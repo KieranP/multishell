@@ -41,25 +41,26 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   hook or `git worktree add` running then, or the next one where none is. A
   `worktrees update` stops once its fetch ends, before git writes to the branch.
 
-The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-screen`,
-`sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
-`--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
-`select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
-`find`, `panes` `split`, `select`, `close`, `type`, `paste`, `key`, `show`,
-`read`, `wait`, `find` and `clear-status`, `config global` `list`, `get` and
-`set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
-`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
-`refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
-`update`, `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
-`resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
+The requests in this build are `open`, `info`, `quit`, `window` `size`,
+`full-screen`, `sidebar-width` and `panel-width`, `debug screenshot` (window,
+one pane or `--settings`), `tabs` `list`, `open`, `open-file`,
+`open-all-changes`, `show`, `select`, `close`, `move`, `rename`, `resize`,
+`clear-status`, `step` and `find`, `panes` `split`, `select`, `close`, `type`,
+`paste`, `key`, `show`, `read`, `wait`, `find` and `clear-status`, `config
+global` `list`, `get` and `set`, `config project` `list`, `get` and `set`,
+`projects` `list`, `add`, `remove`, `move`, `expand`, `collapse`,
+`expand-hidden`, `collapse-hidden`, `refresh` and `fetch`, `sidebar list`, `ui
+filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
+`auto-rename`, `select`, `hide`, `unhide`, `clear-status` and `resize-groups`,
+`actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `review` `list`, `add`, `send` and `clear`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
-`install-agent-hooks` and `remove-agent-hooks`. Any other command or subcommand
-the Swift helper knew exits 2 with "X is not in this build of Multishell yet", a
-usage error, so a script sees the same code as for a typo. A refusal's hint
-keeps Swift's words even where it names such a command, since each lands with a
-later step.
+`search`, `review` `list`, `add`, `send` and `clear`, `debug report` and `debug
+notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew
+exits 2 with "X is not in this build of Multishell yet", a usage error, so a
+script sees the same code as for a typo. A refusal's hint keeps Swift's words
+even where it names such a command, since each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -81,7 +82,9 @@ later step.
 - **`info` and `ui dismiss` know three kinds Swift's did not**,
   `quit-confirmation`, `unsafe-paste` and `remote-project`: Swift's quit and
   paste alerts stood outside its list, and it had no hosts. They lack
-  `action-restart` and `branch-publish` until those questions land.
+  `branch-publish` until that question lands.
+- **`actions run` counts a tab on a host whose shell is not attached yet as in
+  use**, since that shell outlived the app and may be busy. Swift had no hosts.
 - **Alerts and questions are listed in the order they come up**, the one on
   screen first. Swift put an alert first, though a question already up hides it.
 - **`ui menu` reads the app's own table, not the drawn menus**, so it answers on

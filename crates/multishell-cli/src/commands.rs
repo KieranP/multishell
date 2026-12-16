@@ -1,5 +1,6 @@
 //! The commands that drive the app: each a request, or a few, over its socket.
 
+mod actions;
 mod app;
 mod board;
 mod config;
@@ -17,6 +18,7 @@ mod worktrees;
 use crate::Environment;
 use crate::usage_error::{Outcome, UsageError};
 
+pub(crate) const ACTIONS: &str = "actions";
 pub(crate) const BOARD: &str = "board";
 pub(crate) const INFO: &str = "info";
 pub(crate) const OPEN: &str = "open";
@@ -34,12 +36,13 @@ pub(crate) const WINDOW: &str = "window";
 pub(crate) const WORKTREES: &str = "worktrees";
 
 /// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 3] = ["actions", "ci", "pr"];
+const LATER_COMMANDS: [&str; 2] = ["ci", "pr"];
 
 /// `None` for a word that names no command driving the app.
 pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Option<Outcome> {
     let (word, rest) = arguments.split_first()?;
     let outcome = match word.as_str() {
+        ACTIONS => actions::run_actions(rest, environment),
         BOARD => board::run_board(rest, environment),
         INFO => app::run_info(rest, environment),
         OPEN => app::run_open(rest, environment),

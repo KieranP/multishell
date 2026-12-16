@@ -219,6 +219,18 @@ pub enum ControlRequest {
         id: String,
         hidden: bool,
     },
+    /// Its actions as its play button lists them, those waiting on trust too.
+    ListActions {
+        worktree: String,
+    },
+    /// `restart` ends what still runs in the action's tab rather than asking,
+    /// a working agent only where `force` says so too.
+    RunAction {
+        worktree: String,
+        name: String,
+        restart: bool,
+        force: bool,
+    },
     /// Splits the pane named, else the tab's focused one, else the one in view.
     SplitPane {
         #[serde(rename = "_0")]
@@ -911,6 +923,21 @@ mod tests {
                     hidden: true,
                 },
                 r#"{"request":{"setWorktreeHidden":{"hidden":true,"id":"w-8b1e04aa"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ListActions {
+                    worktree: "w-8b1e04aa".to_owned(),
+                },
+                r#"{"request":{"listActions":{"worktree":"w-8b1e04aa"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::RunAction {
+                    worktree: "w-8b1e04aa".to_owned(),
+                    name: "Start Server".to_owned(),
+                    restart: true,
+                    force: false,
+                },
+                r#"{"request":{"runAction":{"force":false,"name":"Start Server","restart":true,"worktree":"w-8b1e04aa"}},"v":1}"#,
             ),
         ];
         for (request, line) in lines {
