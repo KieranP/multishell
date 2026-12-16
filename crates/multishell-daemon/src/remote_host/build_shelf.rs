@@ -48,8 +48,8 @@ impl std::fmt::Display for HostSystem {
     }
 }
 
-/// Where the builds are: this machine's own, and a folder holding
-/// `multishell-<os>-<arch>` for the others.
+/// Where the builds are: a folder holding `multishell-<os>-<arch>`, and this
+/// machine's own helper for a host like it that the folder has none for.
 #[derive(Clone, Debug, Default)]
 pub struct BuildShelf {
     pub own: Option<PathBuf>,
@@ -82,15 +82,16 @@ impl BuildShelf {
     }
 
     pub(crate) fn file_for(&self, system: &HostSystem) -> Option<PathBuf> {
+        // On Linux the helper needs a glibc as new as its builder's, the named one none.
+        let named = self
+            .folder
+            .as_ref()
+            .map(|folder| folder.join(format!("multishell-{system}")));
         let own = self
             .own
             .clone()
             .filter(|_| *system == HostSystem::this_machine());
-        let named = || {
-            let file = self.folder.as_ref()?.join(format!("multishell-{system}"));
-            file.is_file().then_some(file)
-        };
-        own.filter(|file| file.is_file()).or_else(named)
+        named.into_iter().chain(own).find(|file| file.is_file())
     }
 
     /// The build for `system` and its id, read once per change to the file.
@@ -155,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_like_this_machine_gets_its_own_build_and_another_the_one_named_for_it() {
+    fn a_host_gets_the_build_named_for_its_system_and_one_like_this_machine_its_own_failing_that() {
         let scratch = scratch_dir("shelf");
         let own = scratch.path().join("multishell-cli");
         std::fs::write(&own, b"own").unwrap();
@@ -169,6 +170,10 @@ mod tests {
 
         assert_eq!(shelf.file_for(&HostSystem::this_machine()), Some(own));
         assert_eq!(shelf.file_for(&other), Some(named));
+        let this_machine = HostSystem::this_machine();
+        let runs_anywhere = scratch.path().join(format!("multishell-{this_machine}"));
+        std::fs::write(&runs_anywhere, b"static").unwrap();
+        assert_eq!(shelf.file_for(&this_machine), Some(runs_anywhere));
         let missing = HostSystem {
             os: "haiku".to_owned(),
             arch: "x86".to_owned(),

@@ -1,7 +1,7 @@
 //! Creates and removals against a daemon and a scratch repository, whose
 //! `.multishell.json` changes after the user answered about it.
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use gpui::App;
@@ -27,9 +27,11 @@ impl Scratch {
         std::fs::write(self.repository.join(".multishell.json"), text).unwrap();
     }
 
+    /// A link to itself, as root reads a file whatever its mode.
     fn make_unreadable(&self) {
         let file = self.repository.join(".multishell.json");
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        symlink(&file, &file).unwrap();
     }
 
     /// The file written, read and answered, as its watch and the question do.
@@ -403,7 +405,7 @@ fn a_removal_keeps_the_worktree_where_a_watch_already_found_the_file_unreadable(
 fn a_create_is_refused_where_its_pre_create_hook_leaves_the_file_unreadable() {
     let mut scratch = scratch();
     let text = serde_json::json!({
-        "preCreateHook": "chmod 000 .multishell.json",
+        "preCreateHook": "ln -sf .multishell.json .multishell.json",
         "postCreateHook": scratch.marking("post"),
     });
     scratch.trust(&text.to_string());

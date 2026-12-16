@@ -45,6 +45,7 @@ use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
 use crate::project_actions;
 use crate::questions::{Confirmation, confirm};
+use crate::services;
 use crate::shared_settings::{
     self, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
@@ -1473,8 +1474,12 @@ impl ProjectPage<'_> {
             );
             let is_on_this_mac = cfg!(target_os = "macos") && host.is_none();
             let caption = service_tool_caption(integration, status, is_on_this_mac);
-            let caption = FormRow::Caption(caption.into());
-            group(None, vec![switch, caption], self.colors)
+            let mut rows = vec![switch, FormRow::Caption(caption.into())];
+            rows.extend(
+                services::repository_fit_caption(&self.id(), integration, cx)
+                    .map(|fit| FormRow::Caption(fit.into())),
+            );
+            group(None, rows, self.colors)
         })
         .collect()
     }

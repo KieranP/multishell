@@ -60,6 +60,7 @@ mod tests {
     use crate::review_comments::{
         change_comments, select_comment, selected_comment, set_comments_for_test,
     };
+    use crate::spoken::nodes_for_test::SpokenNodes;
 
     fn comment(path: &str, line: u32, text: &str) -> ReviewComment {
         ReviewComment::new(
@@ -159,6 +160,44 @@ mod tests {
         click("review-clear-sent", &mut cx);
         assert_eq!(texts(&mut cx), ["Waiting"]);
         assert!(bounds_of("review-clear-sent", &mut cx).is_none());
+    }
+
+    #[test]
+    fn each_file_and_comment_is_read_whole_with_a_button_that_takes_the_comment_off() {
+        let elsewhere = ReviewComment::new(
+            "src/a.rs".to_owned(),
+            DiffSide::Committed,
+            ChangeScope::Branch,
+            7..=8,
+            vec!["one".to_owned()],
+            "Why?".to_owned(),
+        );
+        let first = comment("src/a.rs", 3, "First\nand on\nand on");
+        let selected = first.id;
+        let (panel, mut cx) = page_listing(vec![first, sent(elsewhere)]);
+        panel
+            .cx
+            .update(|cx| select_comment(&PathBuf::from(REPOSITORY), selected, cx));
+
+        let spoken = SpokenNodes::of(&mut cx);
+
+        let buttons = spoken.labels("Button");
+        for label in [
+            "Clear sent",
+            "Line 3, To send, First\nand on\nand on, selected",
+            "Removed lines 7–8, (Branch), Sent to Codex, Why?",
+        ] {
+            assert!(buttons.contains(&label), "{label} in {buttons:?}");
+        }
+        assert_eq!(
+            spoken.labelled("a.rs, 1 to send")[0].description,
+            "src/a.rs"
+        );
+        for remove in ["Delete", "Dismiss"] {
+            let removes = spoken.labelled(remove);
+            assert_eq!(removes.len(), 1, "{remove}");
+            assert_eq!(removes[0].actions, ["Click"]);
+        }
     }
 
     #[test]

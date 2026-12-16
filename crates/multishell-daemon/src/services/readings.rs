@@ -1,0 +1,80 @@
+//! What the app hears of a project's services: each branch's pull request,
+//! run and the reason its answer is old. See Docs/design/services/branch-matching.md.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use multishell_core::model::settings::ServiceIntegration;
+use serde::{Deserialize, Serialize};
+
+use super::ci_run::CiRun;
+use super::pull_request::PullRequest;
+use crate::git::BranchUpstream;
+
+/// Why a read gave no answer, worded by the app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceReadFailure {
+    LoggedOut,
+    /// The repository is not on the service.
+    NotHosted,
+    /// The first line of what the tool said.
+    Said(String),
+    NotRun,
+    TimedOut,
+    /// It failed and said nothing.
+    Exited(i32),
+    UnreadableAnswer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceStanding {
+    /// On the service, or not yet known otherwise.
+    Read,
+    NotHosted,
+    /// No checkout holds the service's configuration, so nothing is asked.
+    NotConfigured,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceReading {
+    pub integration: ServiceIntegration,
+    pub has_answered: bool,
+    pub standing: ServiceStanding,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceReadSource {
+    PullRequests,
+    CiRuns,
+}
+
+/// Why a branch's answer is old or missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceReadProblem {
+    pub source: ServiceReadSource,
+    pub integration: ServiceIntegration,
+    pub failure: ServiceReadFailure,
+    /// Since the answer still shown, `None` where none ever came: an age, as
+    /// the host's clock need not be the app's.
+    pub answer_age: Option<Duration>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchServices {
+    /// `None` for a branch nobody pushed.
+    pub upstream: Option<BranchUpstream>,
+    pub local_tip: Option<String>,
+    pub pull_request: Option<PullRequest>,
+    pub ci_run: Option<CiRun>,
+    pub read_problem: Option<ServiceReadProblem>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectServices {
+    /// `None` where no pull request host is turned on and installed, or none
+    /// has been asked yet.
+    pub pull_requests: Option<ServiceReading>,
+    pub ci_runs: Option<ServiceReading>,
+    /// By the local name of each branch a worktree has out.
+    pub branches: HashMap<String, BranchServices>,
+}

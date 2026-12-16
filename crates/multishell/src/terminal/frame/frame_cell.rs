@@ -27,6 +27,7 @@ pub(crate) struct FrameCell {
     pub(crate) faint: bool,
     pub(crate) underline: Underline,
     pub(crate) underline_color: Option<Rgb>,
+    pub(crate) overline: bool,
     pub(crate) strikethrough: bool,
     pub(crate) width: CellWidth,
     /// Drawn in the selection's colours, which a match under it leaves alone.
@@ -34,14 +35,11 @@ pub(crate) struct FrameCell {
 }
 
 impl FrameCell {
-    /// Two cells draw in one text run when nothing but their text differs.
+    /// Two cells' text draws in one run when nothing but the characters differ.
     pub(crate) fn has_same_look(&self, other: &Self) -> bool {
         self.foreground == other.foreground
             && self.bold == other.bold
             && self.italic == other.italic
             && self.faint == other.faint
-            && self.underline == other.underline
-            && self.underline_color == other.underline_color
-            && self.strikethrough == other.strikethrough
     }
 }

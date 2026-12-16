@@ -31,6 +31,7 @@ mod pty;
 mod remote_host;
 mod running_copy;
 mod service_tools;
+mod services;
 mod sessions;
 mod shell_detection;
 mod shell_integration;
@@ -54,11 +55,11 @@ pub use file_reading::{
     opens_in_default_application,
 };
 pub use git::{
-    BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
-    FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT, MergeEvidence,
-    MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT, TextSearchFailure,
-    TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults, WorktreeStatus,
-    is_valid_branch_name,
+    BranchDeletion, BranchUpstream, ChangeKind, ChangesSince, FileChange, FileLines, FileListing,
+    FileListingOrder, FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT,
+    MergeEvidence, MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT,
+    TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults,
+    WorktreeStatus, is_valid_branch_name,
 };
 pub use git_watch::{
     DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,
@@ -77,5 +78,10 @@ pub use remote_host::{
 };
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
+pub use services::{
+    BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
+    PullRequestReview, PullRequestState, RemoteRepository, ServiceReadFailure, ServiceReadProblem,
+    ServiceReadSource, ServiceReading, ServiceStanding,
+};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

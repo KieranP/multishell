@@ -272,6 +272,7 @@ worktree-removal-remove = Remove Worktree
 worktree-removal-remove-with-branch = Remove Worktree and Branch
 worktree-removal-title = Remove worktree { $name }?
 board-empty-hint = A pane appears here once an agent reports from it. Agent hooks are installed under Settings › Agents.
+board-lane-count = { $lane }, { $count }
 board-show-all-terminals = Show all terminals
 card-go-to-terminal = Go to Terminal
 label-agents-dashboard = Agents Dashboard
@@ -330,10 +331,12 @@ count-worktrees = { $count ->
     [one] { $count } worktree
    *[other] { $count } worktrees
 }
+spoken-action = action
 spoken-agent = agent
 spoken-auto-rename-failed = Auto Rename failed
 spoken-auto-renaming = Auto Rename running
 spoken-branch = branch { $branch }
+spoken-checked = checked
 spoken-collapsed = collapsed
 spoken-elapsed = for { $elapsed }
 spoken-fetching = fetching
@@ -372,11 +375,15 @@ spoken-operation-failed = failed: { $title }
 spoken-pane-position = pane { $number } of { $count }
 spoken-project = { $name }, project
 spoken-selected = selected
+spoken-shell = shell
 spoken-split = split
 spoken-staged = staged
 spoken-tab = { $title }, tab
 spoken-tab-group = Tab group { $number } of { $count }
 spoken-unstaged = unstaged
+spoken-worker-described = { $worker }: { $description }
+spoken-worker-failed = { $worker } failed
+spoken-worker-under = { $worker } under { $parent }
 state-attention = Waiting on you
 state-done = Done
 state-error = Failed
@@ -603,6 +610,7 @@ all-changes-show-branch = Show Branch
 menu-quick-switcher = Quick Switcher…
 menu-quick-switcher-commands = Quick Switcher Commands…
 tab-all-changes = All changes
+switcher-name = Quick Switcher
 switcher-toggle-hidden-files = Toggle Hidden Files
 switcher-application-menu = Application
 switcher-scope-all = All
@@ -806,6 +814,8 @@ integrations-not-installed = { $homebrew ->
     [yes] { $tool } is not on your login shell's PATH. Install it with brew install { $tool }.
    *[no] { $tool } is not on its host's login shell's PATH.
 }
+integrations-not-configured = This repository has no { $service } configuration, so no runs are read.
+integrations-not-hosted = This repository is not on { $service }, so nothing is read.
 integrations-ready = { $tool } { $version }, logged in.
 integrations-ready-as = { $tool } { $version }, logged in as { $account }.
 integrations-too-old = { $homebrew ->

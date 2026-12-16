@@ -1596,3 +1596,61 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The grid stays inside the window, where Swift's could leave it, so it covers its own field
 
 </details>
+
+<details>
+<summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
+
+- The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front
+- Branches are matched to pull requests and runs by the name they are published under
+- A failed read keeps the last answer, with its age and the reason
+- `worktrees show` prints pullRequest and ci
+- The Integrations page says a repository is not on the service or has no configuration
+- Tools are looked for again each minute, where Swift looked only at launch
+- Protocol 39
+
+</details>
+
+<details>
+<summary>0a8959d0 Spoken labels for the dashboard, the switcher and the Review page (17h)</summary>
+
+- Dashboard columns and cards say their state, place, what the pane runs and its message
+- A quick switcher row is said as an arrow reaches it, and typing says nothing
+- The worker chip says each worker with its task, parent and failure
+- A comment on the Review page has an undrawn Delete or Dismiss
+- The play button says Working while an action runs, and a menu item its detail and keys
+
+</details>
+
+<details>
+<summary>54e69c2c A helper for each system a remote host may run (19d)</summary>
+
+- `make helpers` builds static musl helpers for Linux on x86_64 and aarch64, 10.8 and 9.1 MB, and one for Apple silicon
+- The bundle and the Linux layout carry those built, and a release names those left out
+- A build named for the host's system is installed there before the app's own helper
+- The licence notices list musl
+
+</details>
+
+<details>
+<summary>d314a07f Drawn characters and text lines (3m)</summary>
+
+- Box-drawing, block, braille, Powerline and legacy computing characters are drawn by the app in Ghostty's shapes, so they fill their cells and join.
+- Curly, double, dotted and dashed underlines, and overlines, drawn where the font's file puts them.
+- A bar cursor straddles the edge between two cells, and cursors are one device pixel thick, as in Ghostty.
+- `minimum-contrast` leaves the colours of characters that are pictures alone.
+- A full screen of plain text paints in 1.39 ms of processor time, from 3.31 ms, and one of underlined text in 1.44 ms, from 8.01 ms.
+
+</details>
+
+<details>
+<summary>79a66186 Settings pages as Swift's, first two parts (16n)</summary>
+
+- The question about keys another command holds ends with a recording and not with any click, and one question shows at a time.
+- Escape cancels a recording whatever is held, and a key typed in another window ends it.
+- An empty Settings search has its glyph and hint, and `multishell.json` finds a project's Actions page.
+- Agent pop-ups list what the host has and the chosen one, marked where it is missing.
+- A greyed switch shows its stored position, and the flags field takes no typing while no agent is chosen.
+- A Global value wraps to two lines and is spoken whole.
+- An export whose write fails reads as any other failure.
+
+</details>

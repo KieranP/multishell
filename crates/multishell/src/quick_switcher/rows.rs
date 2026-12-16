@@ -88,8 +88,8 @@ pub(crate) struct SwitcherRow {
     pub(crate) location: String,
     /// The title's characters the typed text matched, which the row bolds.
     pub(crate) title_offsets: BTreeSet<usize>,
-    /// Which pane of a split, counted from one.
-    pub(crate) position: Option<usize>,
+    /// Which pane of a split, counted from one, and of how many.
+    pub(crate) position: Option<(usize, usize)>,
     /// Where the title names a worktree's branch, in characters, so its
     /// forms can shorten it.
     pub(crate) branch_span: Option<Range<usize>>,

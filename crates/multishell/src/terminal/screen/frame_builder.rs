@@ -148,18 +148,19 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
             background = Some(look.theme.selection_background);
             foreground = look.theme.selection_foreground.unwrap_or(foreground);
         }
-        if look.minimum_contrast > 1.0 {
-            foreground = with_contrast(
-                foreground,
-                background.unwrap_or(look.colors.background),
-                look.minimum_contrast,
-            );
-        }
-        let underline_color = match style.underline_color {
+        let mut underline_color = match style.underline_color {
             StyleColor::None => None,
             StyleColor::Palette(index) => Some(look.colors.palette[usize::from(index.0)]),
             StyleColor::Rgb(color) => Some(color),
         };
+        if look.minimum_contrast > 1.0 {
+            let behind = background.unwrap_or(look.colors.background);
+            let readable = |color: Rgb| with_contrast(color, behind, look.minimum_contrast);
+            underline_color = Some(readable(underline_color.unwrap_or(foreground)));
+            if !grapheme.chars().next().is_some_and(is_graphic) {
+                foreground = readable(foreground);
+            }
+        }
         row.cells.push(FrameCell {
             text: start..end,
             foreground,
@@ -169,12 +170,22 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
             faint: style.faint,
             underline: style.underline,
             underline_color,
+            overline: style.overline,
             strikethrough: style.strikethrough,
             width,
             is_selected,
         });
     }
     row
+}
+
+/// A character that draws a picture, whose colours `minimum-contrast` leaves
+/// alone, as in Ghostty: a Powerline arrow has to match the bar it ends.
+fn is_graphic(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x2500..=0x259F | 0xE0B0..=0xE0D7 | 0x1CC00..=0x1CEBF | 0x1FB00..=0x1FBFF
+    )
 }
 
 /// `minimum-contrast`: text too close to its background is drawn in black or
@@ -296,5 +307,23 @@ mod tests {
             }
         );
         assert_eq!(with_contrast(near, dark, 1.0), near);
+    }
+
+    #[test]
+    fn minimum_contrast_changes_text_and_its_underline_but_not_a_character_that_is_a_picture() {
+        let settings = TerminalSettings {
+            minimum_contrast: 4.5,
+            ..TerminalSettings::default()
+        };
+        let mut screen = screen_of(10, 2, &settings);
+        screen.write("\x1b[38;2;9;9;9;48;2;8;8;8;4;58;2;7;7;7ma█".as_bytes());
+        let cells = &screen.frame().rows[0].cells;
+        let dark = Rgb { r: 9, g: 9, b: 9 };
+
+        assert_ne!(cells[0].foreground, dark);
+        assert_eq!(cells[1].foreground, dark);
+        for cell in &cells[..2] {
+            assert_eq!(cell.underline_color, Some(cells[0].foreground));
+        }
     }
 }

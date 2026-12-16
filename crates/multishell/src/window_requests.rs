@@ -30,6 +30,7 @@ use crate::presentations::{Presentation, dismiss_topmost, presented};
 use crate::project_actions::RunConsent;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
+use crate::services;
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
@@ -847,6 +848,7 @@ fn description(id: &str, is_status_fresh: bool, cx: &App) -> ControlReply {
         last_commit: git_state::last_commit_of(worktree, cx),
         stop: worktrees::update_stop(folder, cx),
         base_update_step: worktrees::base_update_step(folder, cx),
+        services: services::of_worktree(worktree, cx),
     };
     json_reply(&worktrees::worktree_description(
         entry,

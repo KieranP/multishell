@@ -72,8 +72,9 @@ pub(crate) fn undrawn_button(
         })
 }
 
-/// Said as it appears and each time `text` differs, wherever the reader is.
-pub(crate) fn announcement(id: &'static str, text: String) -> Stateful<Div> {
+/// Said as it appears and each time `text` differs, wherever the reader is; under
+/// another `id` it is said again.
+pub(crate) fn announcement(id: impl Into<ElementId>, text: String) -> Stateful<Div> {
     div()
         .id(id)
         .absolute()

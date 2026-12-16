@@ -1,11 +1,12 @@
 //! How a frame row breaks into what the element paints: background spans,
-//! and text spans each shaped as one line and placed at their column.
+//! text spans each shaped as one line and placed at their column, and the
+//! characters this app draws itself.
 
 use libghostty_vt::color::Rgb;
-use libghostty_vt::style::Underline;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::frame::{CellWidth, FrameCell, FrameCursor, FrameCursorShape, FrameRow};
+use super::cell_sprites::is_sprite;
+use super::frame::{CellWidth, FrameCursor, FrameCursorShape, FrameRow};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BackgroundSpan {
@@ -22,7 +23,6 @@ pub(crate) struct TextSpan {
     pub(crate) text: String,
     /// The cell whose look the span takes.
     pub(crate) cell: usize,
-    pub(crate) cell_count: u16,
 }
 
 pub(crate) fn background_spans(row: &FrameRow) -> Vec<BackgroundSpan> {
@@ -54,29 +54,49 @@ pub(crate) fn text_spans(row: &FrameRow, alone_at: Option<u16>) -> Vec<TextSpan>
     for (index, cell) in row.cells.iter().enumerate() {
         let text = row.cell_text(cell);
         let is_blank = text.is_empty() || text == " ";
-        if cell.width == CellWidth::Spacer || (is_blank && !draws_on_blank(cell)) {
+        if cell.width == CellWidth::Spacer || is_blank || sprite_character(text).is_some() {
             is_open = false;
             continue;
         }
         let is_alone = alone_at == Some(index as u16);
-        let is_grid_safe =
-            !is_alone && cell.width == CellWidth::Narrow && (is_blank || is_single_ascii(text));
-        let shown = if is_blank { " " } else { text };
+        let is_grid_safe = !is_alone && cell.width == CellWidth::Narrow && is_single_ascii(text);
         match spans.last_mut() {
             Some(last) if is_open && is_grid_safe && row.cells[last.cell].has_same_look(cell) => {
-                last.text.push_str(shown);
-                last.cell_count += 1;
+                last.text.push_str(text);
             }
             _ => spans.push(TextSpan {
                 column: index as u16,
-                text: shown.to_owned(),
+                text: text.to_owned(),
                 cell: index,
-                cell_count: if cell.width == CellWidth::Wide { 2 } else { 1 },
             }),
         }
         is_open = is_grid_safe;
     }
     spans
+}
+
+/// The index of each cell whose character this app draws, and the character.
+pub(crate) fn sprite_cells(row: &FrameRow) -> impl Iterator<Item = (usize, char)> {
+    let cells = if row.text.is_ascii() {
+        &[]
+    } else {
+        row.cells.as_slice()
+    };
+    cells
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cell)| Some((index, sprite_character(row.cell_text(cell))?)))
+}
+
+/// `text` as one character this app draws. One joined by a mark is left to
+/// the font.
+fn sprite_character(text: &str) -> Option<char> {
+    if text.is_ascii() {
+        return None;
+    }
+    let mut characters = text.chars();
+    let character = characters.next().filter(|it| is_sprite(*it))?;
+    characters.next().is_none().then_some(character)
 }
 
 /// The cell into `span` of the glyph shaped from byte `index`: a cell holds
@@ -90,17 +110,11 @@ pub(crate) fn glyph_cell(span: &TextSpan, index: usize) -> u16 {
     u16::try_from(clusters_begun.saturating_sub(1)).unwrap_or(u16::MAX)
 }
 
-/// A blank cell still draws when a line runs through it.
-fn draws_on_blank(cell: &FrameCell) -> bool {
-    cell.underline != Underline::None || cell.strikethrough
-}
-
 fn is_single_ascii(text: &str) -> bool {
     text.len() == 1 && text.is_ascii()
 }
 
-/// Where the cursor draws, in cells from the grid's top left, and its size
-/// in cells; a bar or underline is `thickness` points thick.
+/// Where the cursor draws from the grid's top left, and its size, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CursorRect {
     pub(crate) x: f32,
@@ -110,13 +124,21 @@ pub(crate) struct CursorRect {
     pub(crate) is_hollow: bool,
 }
 
+/// In points. Ghostty draws a bar over the edge between two cells, not inside
+/// the second, and an underline where the font has its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CursorLines {
+    pub(crate) thickness: f32,
+    pub(crate) underline_top: f32,
+}
+
 /// An unfocused pane shows a hollow block whatever the shape but the lock, as
 /// Ghostty does.
 pub(crate) fn cursor_rect(
     cursor: &FrameCursor,
     cell_width: f32,
     cell_height: f32,
-    thickness: f32,
+    lines: CursorLines,
     is_focused: bool,
 ) -> CursorRect {
     let cells = if cursor.is_wide { 2.0 } else { 1.0 };
@@ -142,12 +164,13 @@ pub(crate) fn cursor_rect(
             ..block
         },
         FrameCursorShape::Bar => CursorRect {
-            width: thickness,
+            x: x - lines.thickness,
+            width: lines.thickness,
             ..block
         },
         FrameCursorShape::Underline => CursorRect {
-            y: y + cell_height - thickness,
-            height: thickness,
+            y: y + lines.underline_top,
+            height: lines.thickness,
             ..block
         },
     }
@@ -155,7 +178,10 @@ pub(crate) fn cursor_rect(
 
 #[cfg(test)]
 mod tests {
+    use libghostty_vt::style::Underline;
+
     use super::*;
+    use crate::terminal::frame::FrameCell;
 
     const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
     const WHITE: Rgb = Rgb {
@@ -178,6 +204,7 @@ mod tests {
                 faint: false,
                 underline: Underline::None,
                 underline_color: None,
+                overline: false,
                 strikethrough: false,
                 width: *width,
                 is_selected: false,
@@ -249,19 +276,23 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_character_spans_two_cells_and_a_combining_mark_adds_none() {
+    fn a_character_this_app_draws_is_left_out_of_the_text_and_listed_by_its_cell() {
         let row = row(&[
-            ("漢", CellWidth::Wide, None, false),
-            ("", CellWidth::Spacer, None, false),
-            narrow("e\u{301}"),
             narrow("a"),
+            narrow("─"),
             narrow("b"),
+            narrow("é"),
+            narrow("█"),
+            narrow("│\u{301}"),
         ]);
-        let covered: Vec<_> = text_spans(&row, None)
+        let spans = text_spans(&row, None);
+        let placed: Vec<_> = spans
             .iter()
-            .map(|span| (span.column, span.cell_count))
+            .map(|span| (span.column, span.text.as_str()))
             .collect();
-        assert_eq!(covered, [(0, 2), (2, 1), (3, 2)]);
+
+        assert_eq!(placed, [(0, "a"), (2, "b"), (3, "é"), (5, "│\u{301}")]);
+        assert_eq!(sprite_cells(&row).collect::<Vec<_>>(), [(1, '─'), (4, '█')]);
     }
 
     #[test]
@@ -308,26 +339,43 @@ mod tests {
         }
     }
 
+    const LINES: CursorLines = CursorLines {
+        thickness: 0.5,
+        underline_top: 15.0,
+    };
+
     #[test]
-    fn a_focused_bar_is_thin_and_an_underline_sits_on_the_cells_bottom() {
-        let bar = cursor_rect(&cursor(FrameCursorShape::Bar, false), 8.0, 17.0, 1.0, true);
+    fn a_focused_bar_straddles_the_cells_edge_and_an_underline_sits_where_the_fonts_does() {
+        let bar = cursor_rect(
+            &cursor(FrameCursorShape::Bar, false),
+            8.0,
+            17.0,
+            LINES,
+            true,
+        );
         assert_eq!(
             (bar.x, bar.y, bar.width, bar.height),
-            (16.0, 17.0, 1.0, 17.0)
+            (15.5, 17.0, 0.5, 17.0)
         );
         let under = cursor_rect(
             &cursor(FrameCursorShape::Underline, false),
             8.0,
             17.0,
-            1.0,
+            LINES,
             true,
         );
-        assert_eq!((under.y, under.height), (33.0, 1.0));
+        assert_eq!((under.y, under.height), (32.0, 0.5));
     }
 
     #[test]
     fn an_unfocused_cursor_is_a_hollow_block_two_cells_wide_on_a_wide_character() {
-        let rect = cursor_rect(&cursor(FrameCursorShape::Bar, true), 8.0, 17.0, 1.0, false);
+        let rect = cursor_rect(
+            &cursor(FrameCursorShape::Bar, true),
+            8.0,
+            17.0,
+            LINES,
+            false,
+        );
         assert!(rect.is_hollow);
         assert_eq!((rect.width, rect.height), (16.0, 17.0));
     }

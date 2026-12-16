@@ -72,7 +72,6 @@ Waiting for a later step:
 - PR and CI pages (14): a saved panel mode naming one shows Files.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
-- Builds for other systems sit beside the app until packaging (19).
 
 Left, with a reason:
 
@@ -207,8 +206,8 @@ capture.sh does.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
@@ -473,17 +472,18 @@ capture.sh does.
 <details open>
 <summary>[ ] 14. Services</summary>
 
-- [ ] 14a. Reads, on the host's daemon:
-  - [ ] `gh` and `circleci` found and run in the login environment, with their
+- [x] 14a. Reads, on the host's daemon:
+  - [x] `gh` and `circleci` found and run in the login environment, with their
         version and sign-in checks.
-  - [ ] Branches matched to pull requests by their published upstream.
-  - [ ] The schedule: every two minutes, every minute while a run or check is
+  - [x] Branches matched to pull requests by their published upstream.
+  - [x] The schedule: every two minutes, every minute while a run or check is
         under way, only for projects in view and while the app is in front, and
         again on a push or a return to the front after 30 seconds.
-  - [ ] The last answer kept when a read fails, and said to be old: "Not updated
-        since" or "Not read yet", with the reason.
-  - [ ] An integration switched in Settings acting at once: off drops the
+  - [x] The last answer kept when a read fails, with its age and the reason.
+  - [x] An integration switched in Settings acting at once: off drops the
         project's marks and pages, on reads straight away.
+  - [x] The Integrations page saying a repository is not on the service or has
+        no configuration.
 - [ ] 14b. Marks on worktree rows:
   - [ ] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
@@ -492,6 +492,8 @@ capture.sh does.
         its ring still under Reduce Motion.
   - [ ] A click opening the panel on that page; a tooltip with the title, state,
         CI outcome and a commit that is not the local tip.
+  - [ ] "Not updated since", "Not read yet" and "is not logged in" in the
+        tooltip.
   - [ ] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
   - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
@@ -525,7 +527,8 @@ capture.sh does.
   - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
-      worktree removal.
+      worktree removal; one outgrown by later commits, and `isOutgrown` in
+      `worktrees show`.
 - [ ] 14f. The CI page, through CircleCI:
   - [ ] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
@@ -546,8 +549,8 @@ capture.sh does.
   - [ ] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
-      the `pullRequest` and `ci` fields of `worktrees show`, and
-      `debug services stand-in` and `clear` for the fixtures.
+      and `debug services stand-in` and `clear` for the fixtures. The
+      `pullRequest` and `ci` fields of `worktrees show` came with 14a.
 
 </details>
 
@@ -696,23 +699,23 @@ capture.sh does.
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
-- [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
+- [x] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
   - [x] The find bar's match count.
   - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
         in place of the Changes rotor, and the review cards in file tabs.
-  - [ ] The Review page's rows, with what takes each off the list, and its foot.
-  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+  - [x] The Review page's rows, with what takes each off the list, and its foot.
+  - [x] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
-  - [ ] The quick switcher's name, headings and rows, each row said as the
+  - [x] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
   - [x] Move Up and Down on an action.
-  - [ ] The play button, its menu and its badge.
+  - [x] The play button, its menu and its badge.
 
 </details>
 
@@ -769,7 +772,7 @@ capture.sh does.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [x] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+- [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands

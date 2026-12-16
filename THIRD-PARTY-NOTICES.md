@@ -12,7 +12,8 @@ that file for what it links, so it is in the bundle and not in the repository.
 published without one.
 
 What comes inside a crate, or with none, is here. The first seven are in
-`libghostty-vt`, which libghostty-rs builds from Ghostty's `vt-1.0.2`.
+`libghostty-vt`, which libghostty-rs builds from Ghostty's `vt-1.0.2`. musl is
+in the Linux builds of `multishell` that a remote host is given.
 
 | Component                       | Copyright                                     | Licence              | Text                                                 |
 | ------------------------------- | --------------------------------------------- | -------------------- | ---------------------------------------------------- |
@@ -25,6 +26,7 @@ What comes inside a crate, or with none, is here. The first seven are in
 | Wuffs                           | 2023 The Wuffs Authors                        | MIT                  | [Wuffs.txt](Licenses/Wuffs.txt)                      |
 | JetBrains Mono                  | 2020 The JetBrains Mono Project Authors       | OFL-1.1              | [JetBrains-Mono.txt](Licenses/JetBrains-Mono.txt)    |
 | tree-sitter 0.25.10             | 2018-2024 Max Brunsfeld                       | MIT                  | [tree-sitter.txt](Licenses/tree-sitter.txt)          |
+| musl                            | 2005-2020 Rich Felker, et al.                 | MIT                  | [musl.txt](Licenses/musl.txt)                        |
 | ICU headers, via tree-sitter    | 1991-2019 Unicode, Inc.                       | ICU, Unicode licence | [ICU.txt](Licenses/ICU.txt)                          |
 | Dracula theme                   | 2016 Dracula Theme                            | MIT                  | [Dracula.txt](Licenses/Themes/Dracula.txt)           |
 | One Dark syntax theme           | 2016 GitHub Inc.                              | MIT                  | [One-Dark.txt](Licenses/Themes/One-Dark.txt)         |
