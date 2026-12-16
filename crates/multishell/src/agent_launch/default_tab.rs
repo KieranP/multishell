@@ -12,6 +12,7 @@ use multishell_core::model::worktree::WorktreeId;
 
 use super::open_agent_tab;
 use crate::shared_settings::project_in_force;
+use crate::workspace::start_shells_of;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::require_folder;
 
@@ -54,6 +55,7 @@ pub(crate) fn open_held_back_tab(worktree: &Path, cx: &mut App) {
     });
     if opens && require_folder(worktree, cx) {
         open_tab_as(worktree, None, Opening::Created(first), cx);
+        start_shells_of(&worktree.to_path_buf(), cx);
     }
 }
 

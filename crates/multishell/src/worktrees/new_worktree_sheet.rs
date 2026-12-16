@@ -357,13 +357,21 @@ impl NewWorktreeSheet {
         self.begin_creating(plan.folder, window, cx);
         cx.spawn_in(window, async move |sheet, cx| {
             let created = creating.await;
+            let (failure, alerted) = match created {
+                Ok(created) => (None, created.alert),
+                Err(failure) => (Some(failure), None),
+            };
             let _closed = sheet.update_in(cx, |sheet, window, cx| {
                 sheet.creating = None;
                 cx.emit(NewWorktreeSheetEvent::Closed);
-                if let Err(failure) = created {
+                if let Some(failure) = failure {
                     alert(failure, window, cx);
                 }
             });
+            // Apart from the sheet, which can be gone by now.
+            if let Some(words) = alerted {
+                let _closed = cx.update(|_, cx| crate::workspace::alert(&words, cx));
+            }
         })
         .detach();
     }

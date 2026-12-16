@@ -10,7 +10,9 @@ use multishell_daemon::{HostAgents, NewWorktreeBranches};
 
 use super::tests::{GADGETS, WIDGETS, context_with_two_projects};
 use super::*;
+use crate::alert_words::no_port_block;
 use crate::scratch_project::{git, scratch};
+use crate::workspace::alerts_before_window_for_test;
 use crate::workspace_state::change;
 
 const SIDE: &str = "side";
@@ -120,6 +122,28 @@ fn return_creates_the_worktree_of_the_existing_branch_picked() {
                 .any(|it| it.branch.as_deref() == Some(SIDE))
         })
     });
+}
+
+#[test]
+fn a_create_from_the_sheet_that_finds_no_port_block_left_says_so_in_the_window() {
+    let mut scratch = scratch();
+    let last = multishell_core::model::port_block::HIGHEST_PORT;
+    scratch
+        .cx
+        .update(|cx| change(cx, |store| store.set_port_block_start(last)));
+    super::tests::set_appearance(&mut scratch.cx);
+    let repository = scratch.repository.clone();
+    let mut sheet = opened(repository.to_str(), &mut scratch.cx);
+    sheet.has_branches(&["main"]);
+    sheet.cx.simulate_input("feat");
+
+    sheet.cx.simulate_keystrokes("enter");
+
+    let closed = sheet.closed.clone();
+    scratch.until(|_| closed.get());
+    scratch.cx.run_until_parked();
+    let shown = scratch.cx.update(|cx| alerts_before_window_for_test(cx));
+    assert_eq!(shown, [no_port_block("feat")]);
 }
 
 #[test]

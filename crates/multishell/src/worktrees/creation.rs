@@ -23,11 +23,12 @@ use super::stages::{self, Stage, StageFailure};
 use super::{display_name, refresh_project};
 use crate::agent_launch::{self, FirstTab};
 use crate::alert_words::{AlertWords, no_port_block, worktree_not_added};
+use crate::alerts::outcome_or_newest_alert;
 use crate::git_state::default_branch_of;
 use crate::hosts::Hosts;
 use crate::shared_settings::{ProjectJustRead, ProjectNotRead, read_project_now};
 use crate::words::t;
-use crate::workspace::{alert, alert_in_main_window};
+use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,13 @@ pub(crate) enum CreationFailure {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CreatedWorktree {
+    pub(crate) id: WorktreeId,
+    /// What handing it over alerted, shown nowhere: its asker shows or answers it.
+    pub(crate) alert: Option<AlertWords>,
+}
+
 /// The branch a create makes and the folder it goes in, as the sheet shows
 /// them before git is asked.
 pub(crate) fn planned_worktree(
@@ -83,7 +91,7 @@ pub(crate) fn create_worktree(
     claimed: impl FnOnce(&Path, &mut App) + 'static,
     stopped_by: impl Future<Output = ()> + 'static,
     cx: &mut App,
-) -> Task<Result<WorktreeId, CreationFailure>> {
+) -> Task<Result<CreatedWorktree, CreationFailure>> {
     let Some(client) = saved_workspace(cx)
         .and_then(|workspace| workspace.project(&order.project))
         .and_then(|project| Hosts::client(project.host.as_deref(), cx))
@@ -189,39 +197,53 @@ impl Creation {
         })
     }
 
-    async fn run(self, cx: &mut AsyncApp) -> Result<WorktreeId, CreationFailure> {
+    async fn run(self, cx: &mut AsyncApp) -> Result<CreatedWorktree, CreationFailure> {
         let added = self.add(cx).await;
         if added.is_err() {
             cx.update(|cx| stages::end(&self.folder, cx));
         }
         let id = added?;
-        let port = cx.update(|cx| {
-            agent_launch::expect_first_tab(&id, self.order.first_tab.clone(), cx);
-            if self.order.selects {
-                change(cx, |store| store.select_worktree(Some(&id)));
-                stages::show_creation(None, cx);
-            }
-            let workspace = saved_workspace(cx)?;
-            let port = workspace.port_of(&id);
-            if port.is_none() {
-                let name = display_name(workspace, workspace.worktree(&id)?);
-                alert(&no_port_block(&name), cx);
-            }
-            port
+        let read = read_project_now(&self.order.project, &self.client, cx).await;
+        let is_ready = read.as_ref().is_ok_and(|project| !has_setup(project));
+        let (alert, port) = cx.update(|cx| {
+            let handed_over = outcome_or_newest_alert(|cx| self.hand_over(&id, is_ready, cx), cx);
+            let port = saved_workspace(cx).and_then(|workspace| workspace.port_of(&id));
+            (missing_port(&id, cx).or(handed_over.err()), port)
         });
+        let created = CreatedWorktree {
+            id: id.clone(),
+            alert,
+        };
+        if is_ready {
+            return Ok(created);
+        }
         let worktree = HookWorktree {
             folder: id.clone(),
             branch: self.branch.clone(),
             port,
         };
-        let (project, client, hooked_id) = (self.order.project, self.client, id.clone());
+        let (project, client) = (self.order.project, self.client);
         cx.spawn(async move |cx| {
-            if place_listed_files(&project, &hooked_id, &client, cx).await {
-                run_post_create_hook(&project, &worktree, &hooked_id, &client, cx).await;
+            if place_listed_files(read, &id, &client, cx).await {
+                run_post_create_hook(&project, &worktree, &id, &client, cx).await;
             }
         })
         .detach();
-        Ok(id)
+        Ok(created)
+    }
+
+    /// The first tab of a worktree that needs no setup opens here, so its asker
+    /// hears what that alerts; another's waits for the setup to end.
+    fn hand_over(&self, id: &WorktreeId, is_ready: bool, cx: &mut App) {
+        agent_launch::expect_first_tab(id, self.order.first_tab.clone(), cx);
+        if self.order.selects {
+            change(cx, |store| store.select_worktree(Some(id)));
+            stages::show_creation(None, cx);
+        }
+        if is_ready {
+            stages::end(id, cx);
+            agent_launch::open_held_back_tab(id, cx);
+        }
     }
 
     /// Up to the refresh that lists it, its stage moved to the id git gave it.
@@ -400,15 +422,29 @@ fn file_lists(project: &ProjectJustRead) -> Vec<FileList> {
     .collect()
 }
 
+fn missing_port(worktree: &WorktreeId, cx: &App) -> Option<AlertWords> {
+    let workspace = saved_workspace(cx)?;
+    let created = workspace.worktree(worktree)?;
+    let has_port = workspace.port_of(worktree).is_some();
+    (!has_port).then(|| no_port_block(&display_name(workspace, created)))
+}
+
+/// Whether a created worktree has files to place or a hook to run before its
+/// first tab opens.
+fn has_setup(project: &ProjectJustRead) -> bool {
+    let hook = &project.in_force.settings.post_create_hook;
+    !file_lists(project).is_empty() || !hook.trim().is_empty()
+}
+
 /// Places each list in its own stage; `false` where one failed or was stopped,
 /// ending the setup. Entries naming somewhere else are said once, in a failure.
 async fn place_listed_files(
-    project: &ProjectId,
+    project: Result<ProjectJustRead, ProjectNotRead>,
     worktree: &WorktreeId,
     client: &Client,
     cx: &mut AsyncApp,
 ) -> bool {
-    let project = match read_project_now(project, client, cx).await {
+    let project = match project {
         Ok(project) => project,
         Err(ProjectNotRead::ProjectGone) => return true,
         Err(ProjectNotRead::FileUnread { problem }) => {

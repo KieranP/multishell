@@ -17,7 +17,7 @@ use crate::handoff::recipients::{HandoffRecipient, handoff_recipients};
 use crate::handoff::{Handoff, HandoffFailure, WrittenNote, not_pasted_words};
 use crate::sidebar::select_in_view;
 use crate::words::t;
-use crate::workspace::{Workspace, workspace_window};
+use crate::workspace::{Workspace, start_shells_of};
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::folder_check::folder_refusal;
 use crate::worktrees::stage_of;
@@ -260,7 +260,6 @@ fn open_tab_in_view(worktree: &WorktreeId, agent: &str, task: &str, cx: &mut App
     opened_tab(worktree, agent, task, cx)
 }
 
-/// Its shell starts though nothing shows it, which its worktree's area sees to.
 fn open_tab_out_of_view(
     worktree: &WorktreeId,
     agent: &str,
@@ -270,11 +269,7 @@ fn open_tab_out_of_view(
     if let Some(not_ready) = not_ready_for_a_tab(worktree, cx) {
         return not_ready;
     }
-    if let Some(window) = workspace_window(cx) {
-        let _window_closed = window.update(cx, |workspace, _, cx| {
-            workspace.tab_area_of(worktree, cx);
-        });
-    }
+    start_shells_of(worktree, cx);
     opened_tab(worktree, agent, task, cx)
 }
 

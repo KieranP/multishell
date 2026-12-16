@@ -22,7 +22,7 @@ use crate::shared_settings::settings_in_file;
 use crate::sidebar::show_worktree;
 use crate::tabs::OpenPanes;
 use crate::words::t;
-use crate::workspace::{alert_in_main_window, workspace_window};
+use crate::workspace::{alert_in_main_window, start_shells_of, workspace_window};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{display_name, folder_refusal, stage_of};
 pub(crate) use editing::{remove_action, rename_action};
@@ -191,16 +191,7 @@ fn start_in_tab(
         Placement::InView => {
             show_worktree(worktree, cx);
         }
-        Placement::Background => open_panes_of(worktree, cx),
-    }
-}
-
-/// A worktree not opened since launch has none, and its tabs start no shells.
-fn open_panes_of(worktree: &WorktreeId, cx: &mut App) {
-    if let Some(window) = workspace_window(cx) {
-        let _window_gone = window.update(cx, |workspace, _, cx| {
-            workspace.tab_area_of(worktree, cx);
-        });
+        Placement::Background => start_shells_of(worktree, cx),
     }
 }
 

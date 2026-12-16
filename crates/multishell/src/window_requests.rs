@@ -40,10 +40,11 @@ use crate::services;
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
-use crate::workspace::{Shown, Workspace, workspace_window, worktree_in_view};
+use crate::workspace::{Shown, Workspace, worktree_in_view};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
-    self, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
+    self, CreatedWorktree, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder,
+    WorktreeTabs,
 };
 
 mod action_requests;
@@ -594,17 +595,9 @@ fn alert_answer(AlertWords { title, message }: AlertWords) -> ControlRefusal {
     ControlRefusal::Alert { title, message }
 }
 
-/// An alert `act` raises at once answers its request instead. The panes it opens
-/// are made now, not as the window settles: an agent not installed is found then.
+/// An alert `act` raises at once answers its request instead.
 fn unless_alerted<T>(act: impl FnOnce(&mut App) -> T, cx: &mut App) -> Result<T, ControlRefusal> {
-    let act_and_open_panes = |cx: &mut App| {
-        let outcome = act(cx);
-        if let Some(window) = workspace_window(cx) {
-            let _closed = window.update(cx, Workspace::open_panes_now);
-        }
-        outcome
-    };
-    outcome_or_newest_alert(act_and_open_panes, cx).map_err(alert_answer)
+    outcome_or_newest_alert(act, cx).map_err(alert_answer)
 }
 
 fn reply_unless_alerted(act: impl FnOnce(&mut App) -> ControlReply, cx: &mut App) -> ControlReply {
@@ -790,21 +783,28 @@ fn new_worktree(
     );
     cx.spawn(async move |cx| {
         let created = creating.await;
-        let reply = cx.update(|cx| match created {
-            Ok(id) => {
-                let branch = saved_workspace(cx)
-                    .and_then(|workspace| workspace.worktree(&id))
-                    .and_then(|worktree| worktree.branch.clone());
-                json_reply(&json!({
-                    "branch": branch,
-                    "id": control_id::worktree(&id.display().to_string()),
-                }))
-            }
-            Err(failure) => ControlReply::refused(creation_refusal(failure)),
-        });
+        let reply = cx.update(|cx| creation_reply(created, cx));
         client.answer_window_request(ask, reply);
     })
     .detach();
+}
+
+/// Refused over an alert though the worktree is made, as Swift answered it.
+fn creation_reply(created: Result<CreatedWorktree, CreationFailure>, cx: &App) -> ControlReply {
+    let id = match created {
+        Ok(CreatedWorktree { id, alert: None }) => id,
+        Ok(CreatedWorktree {
+            alert: Some(words), ..
+        }) => return ControlReply::refused(alert_answer(words)),
+        Err(failure) => return ControlReply::refused(creation_refusal(failure)),
+    };
+    let branch = saved_workspace(cx)
+        .and_then(|workspace| workspace.worktree(&id))
+        .and_then(|worktree| worktree.branch.clone());
+    json_reply(&json!({
+        "branch": branch,
+        "id": control_id::worktree(&id.display().to_string()),
+    }))
 }
 
 fn creation_refusal(failure: CreationFailure) -> ControlRefusal {
@@ -1247,6 +1247,23 @@ mod tests {
             }
         }
         assert!(answered_otherwise.is_empty(), "{answered_otherwise:?}");
+    }
+
+    #[test]
+    fn a_create_is_answered_with_what_it_alerted_though_the_worktree_is_made() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+        let words = crate::alert_words::no_port_block("feature");
+        let created = |alert| {
+            let id = PathBuf::from("/repos/feature");
+            cx.update(|cx| creation_reply(Ok(CreatedWorktree { id, alert }), cx))
+        };
+
+        assert_eq!(created(None).refusal, None);
+        assert_eq!(
+            created(Some(words.clone())).refusal,
+            Some(alert_answer(words))
+        );
     }
 
     #[test]

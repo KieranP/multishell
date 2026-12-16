@@ -8,6 +8,7 @@ use crate::agent_hooks::{
 use crate::auto_rename::{RUN_BOUND, auto_rename};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
+use crate::tool_requests::looked_up;
 use crate::worktree_requests::{Answering, RunningOperations, git};
 
 /// `None` for any other request.
@@ -18,7 +19,7 @@ pub(crate) fn answer_later(
     let answering: Answering = match body {
         RequestBody::FindAgents => Box::pin(async {
             let login = LoginEnvironment::of_this_host().await;
-            Ok(ReplyBody::Agents(host_agents(&login)))
+            looked_up(move || ReplyBody::Agents(host_agents(&login))).await
         }),
         RequestBody::AutoRename { operation, run } => {
             let (operation, run, operations) = (*operation, run.clone(), operations.clone());

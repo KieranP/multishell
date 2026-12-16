@@ -7,7 +7,7 @@ use crate::daemon::Daemon;
 use crate::editor_detection::editors_on_path;
 use crate::editor_launch::run_editor;
 use crate::login_environment::LoginEnvironment;
-use crate::protocol::{ReplyBody, RequestBody};
+use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::service_tools::{service_tools, stood_in_for};
 use crate::services::{
     ServiceStandIn, find_web_page, read_check_logs, read_merge_options, read_pull_request_page,
@@ -15,6 +15,17 @@ use crate::services::{
 };
 use crate::shell_detection::{host_shells, listed_shells};
 use crate::worktree_requests::{Answering, git};
+
+/// A look along the PATH, on a blocking thread: a directory on a mount that has
+/// gone would otherwise hold its runtime thread, and every request served there.
+pub(crate) async fn looked_up(
+    look: impl FnOnce() -> ReplyBody + Send + 'static,
+) -> Result<ReplyBody, RequestFailure> {
+    // Only a runtime shutting down cancels a blocking task; nothing here panics.
+    tokio::task::spawn_blocking(look)
+        .await
+        .map_err(|_| RequestFailure::ShuttingDown)
+}
 
 /// `None` for any other request. `stand_in` is the connection's, past which no
 /// request starts `gh` or `circleci`.
@@ -27,7 +38,7 @@ pub(crate) fn answer_later(
     match body {
         RequestBody::FindEditors => Some(Box::pin(async {
             let login = LoginEnvironment::of_this_host().await;
-            Ok(ReplyBody::Editors(editors_on_path(&login)))
+            looked_up(move || ReplyBody::Editors(editors_on_path(&login))).await
         })),
         RequestBody::RunEditor(run) => {
             let run = run.clone();
@@ -38,7 +49,7 @@ pub(crate) fn answer_later(
         }
         RequestBody::FindShells => Some(Box::pin(async {
             let login = LoginEnvironment::of_this_host().await;
-            Ok(ReplyBody::Shells(host_shells(&login, &listed_shells())))
+            looked_up(move || ReplyBody::Shells(host_shells(&login, &listed_shells()))).await
         })),
         RequestBody::AskLoginShellAgain => {
             let daemon = daemon.clone();

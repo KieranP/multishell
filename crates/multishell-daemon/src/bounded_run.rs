@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use crate::process::{CapturedProgram, Launch, OutputTo, ProgramOutput, stop_group, wait_for_exit};
+use crate::protocol::SessionExit;
 
 /// What a run keeps of each stream; an agent's answer is far less.
 pub(crate) const OUTPUT_KEPT: usize = 1 << 20;
@@ -51,8 +52,13 @@ pub(crate) async fn run_bounded_to(
     tokio::select! {
         exit = &mut exit => Ok(BoundedEnd::Exited(program.output(exit?).await)),
         () = tokio::time::sleep(bound) => {
-            stop_group(pid, &mut exit).await?;
-            Ok(BoundedEnd::TimedOut)
+            match stop_group(pid, &mut exit).await? {
+                // Already on its way out: see Docs/design/architecture.md.
+                finished @ SessionExit::Code(0) => {
+                    Ok(BoundedEnd::Exited(program.output(finished).await))
+                }
+                SessionExit::Code(_) | SessionExit::Signal(_) => Ok(BoundedEnd::TimedOut),
+            }
         }
         () = stopped => {
             stop_group(pid, &mut exit).await?;
@@ -145,6 +151,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_program_exiting_0_as_its_bound_passes_is_said_to_have_finished() {
+        let scratch = scratch_dir("bounded");
+        let arguments = script("trap 'echo done; exit 0' HUP; while :; do sleep 0.05; done");
+
+        let end = run_bounded(
+            &launch(&arguments, scratch.path()),
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let BoundedEnd::Exited(output) = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(output.standard_output, b"done\n");
+    }
+
+    #[tokio::test]
     async fn a_stop_ends_the_run_and_a_dropped_stopper_does_not() {
         let scratch = scratch_dir("bounded");
         let sleeping = script("sleep 30");
@@ -168,7 +193,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_child_left_holding_the_output_does_not_keep_it_read_after_the_exit() {
+    async fn a_child_left_holding_the_output_goes_on_writing_and_none_of_it_is_kept() {
         let scratch = scratch_dir("bounded");
         let (go, wrote, finished) = (
             scratch.path().join("go"),
@@ -197,12 +222,12 @@ mod tests {
         })
         .await;
 
-        assert!(matches!(end, BoundedEnd::Exited(_)), "{end:?}");
         assert!(waited.is_ok(), "the left child never finished");
-        assert!(
-            !wrote.exists(),
-            "the left child's late output was still read"
-        );
+        assert!(wrote.exists(), "the left child could not write");
+        let BoundedEnd::Exited(output) = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(output.standard_output, b"said\n");
     }
 
     #[tokio::test]

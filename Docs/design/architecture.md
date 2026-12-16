@@ -46,8 +46,9 @@
   thread**, a second at most; worktrees/sidebar.md has why.
 - **Both pipes drain at once**, or the second fills its buffer and blocks the
   child. Its output counts as ended 250 ms after it exits, as a server it left
-  in the background holds them open. Cost: the pipes close then, and that server
-  is killed by SIGPIPE if it writes to one.
+  in the background holds them open. What that server writes is read and dropped
+  until it lets go, as closing the pipes would kill it by SIGPIPE. Cost: up to
+  two descriptors while it runs.
 - **Out of descriptors is an error, never an empty answer.** `git worktree list`
   reading as no worktrees would drop every tab. The limit is raised to 10,240 at
   launch, as launchd starts an app with 256.
@@ -61,5 +62,5 @@
 - **Only a stop ends a child, never an answer nobody waits for.** A status read
   overtaken by a later one runs to its end, or a `git status` slower than the
   pace of its requests would never land.
-- **A child that finishes just as its timeout fires can read as timed out**,
-  though it exited 0. The window is the moment between the exit and the hang-up.
+- **A child that exits 0 as its timeout fires has finished**, as a hang-up's
+  death is never 0. A user's stop stays a stop.

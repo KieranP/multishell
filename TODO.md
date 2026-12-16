@@ -414,7 +414,7 @@ capture.sh does.
         menus, popovers and dialogs above it. `wry` was tried and left out: it
         resolves no relative link and cannot run our script with the page's off.
   - [ ] macOS: the page in that view, following its pane, with no page scripts.
-        In progress in `parity-2`, with the colours and links below.
+        Written in `parity-2` with the colours and links below; being tested.
   - [ ] macOS: worktree images through the daemon, inline `data:` images, and
         remote ones from public addresses alone.
   - [ ] macOS: the theme's colours and the file font, and pinch zoom.
@@ -426,7 +426,8 @@ capture.sh does.
         `tabs step` refused there.
   - [ ] Linux: a button that opens the page in the default browser, with its
         images, for a file on this machine or on a remote host. GPUI's
-        `NativeView` is macOS only. In progress in `rendered-pages`.
+        `NativeView` is macOS only. Committed on `port-rendered-pages`
+        (f96311ad), to be merged. Not yet tried with a real browser.
 - [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
@@ -969,18 +970,23 @@ capture.sh does.
   - [x] `ui switcher` on a command row, and it, `ui menu`, `actions run` or a
         request that selects a worktree or opens or moves a tab or pane finding
         an agent not installed, answered with the alert's words.
+  - [x] A create answered with what its first tab or port block alerted, and
+        that tab starting its agent though the worktree is out of view.
+  - [x] A server a hook leaves running, a hook or command that exits 0 as its
+        time runs out, and agents, editors and shells looked for on a PATH
+        whose mount has stalled.
   - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
-  - [ ] `worktrees create` answered with the alert's words where the first tab's
-        agent is not installed. In progress in `step-16`.
-  - [ ] Found by reading the docs against the code, and in progress in
-        `step-16`: a server a hook leaves in the background gets SIGPIPE, a hook
-        ending as its timeout fires reads as timed out, and editors are looked
-        for on an async thread.
-  - [ ] Found the same way, not begun: a search is not run again for an edit
-        that leaves the counts alone. No test holds that git reads write nothing
-        under `.git`, nor the themes' contrast figures, which the header's lit
-        glyphs miss in three themes.
+  - [ ] Files that move while a search is running: from reading
+        `files_panel.rs`, nothing searches again once it lands, as
+        `search_again_if_stale` is not called then. Swift did. Not yet shown by
+        a test; write that first.
+  - [ ] Tests still to write: a search run again for an edit that leaves the
+        counts alone; git reads other than status writing nothing under `.git`;
+        the themes' contrast figures, which a script found to hold. Swift's are
+        `GlyphHoverModifierTests`, `Theme+TabStripColorsTests`,
+        `View+RowSelectionTests`, `PlaceholderButtonTests` and
+        `GhosttyAppLayerTests`.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics
         memory not mapped in and heap in use, promised files, the quit question
@@ -994,12 +1000,12 @@ capture.sh does.
       against 208; a search of 60,000 files 0.7 s each.
   - [ ] Heavy output is slower: 134 MB of coloured lines at 50 MB/s on 6.8 s of
         CPU, against 86 MB/s on 2.4 s. Each 1 KB the pty gives makes its own
-        trip through the app. In progress in `files-parity`: gathering up to 64
-        KB a trip as Ghostty does, faster scans for escapes, and one wait for
-        the shell's exit. Expected to leave 1.3 times Swift's CPU, the rest
-        being the second parse that a daemon costs.
-  - [ ] One idle shell takes 0.13% of a core against 0.05%. Its cause is looked
-        for with the output's.
+        trip through the app. Written in `files-parity`, to be measured:
+        gathering up to 64 KB a trip as Ghostty does, faster scans for escapes,
+        and one wait for the shell's exit. Expected to leave 1.3 times Swift's
+        CPU, the rest being the second parse that a daemon costs.
+  - [ ] One idle shell takes 0.13% of a core against 0.05%. Its cause is not
+        looked for yet.
   - [ ] With the window in view: scrolling, frame times and the Files panel of a
         large repository, which Swift refuses to list while covered.
   - [ ] The static Linux helper against a glibc one on an idle machine, to

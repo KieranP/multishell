@@ -66,9 +66,9 @@ Newest at the bottom.
   the first match within 16 characters of its start in a narrow panel.
 - **The page searches again when the worktree's git status moves while it
   shows**, or on showing it where one moved since, the list swapped in once the
-  new search ends. A change git ignores moves no status, nor does a change to
-  git's own files. Cost: an edit that leaves a file's change and line counts as
-  they were searches nothing until the next.
+  new search ends. An edit that leaves a file's line counts as they were moves
+  it too. A change git ignores moves no status, nor does a change to git's own
+  files.
 - **The query and results are kept per worktree for the run**, as find text is
   per pane. A new query shows every file, none collapsed from the last, and no
   line selected, so Return opens its first line. Not saved: a stale list after a

@@ -64,7 +64,10 @@ pub(crate) async fn run_editor(
     run: &EditorRun,
     login: &LoginEnvironment,
 ) -> Result<(), EditorRunFailure> {
-    let executable = executable_of(&run.editor, login).ok_or(EditorRunFailure::NotInstalled)?;
+    let (id, looked_in) = (run.editor.clone(), login.clone());
+    // Off the runtime's threads, as a PATH directory's mount can stall.
+    let found = tokio::task::spawn_blocking(move || executable_of(&id, &looked_in)).await;
+    let executable = found.ok().flatten().ok_or(EditorRunFailure::NotInstalled)?;
     let shell = run.shell.as_deref().unwrap_or(&login.shell);
     run_through(shell, &executable, run, &[]).await
 }
