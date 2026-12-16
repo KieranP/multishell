@@ -1,6 +1,7 @@
 //! CI runs on CircleCI, read through `circleci` 1.0 or later, which keeps the
 //! login and finds the project from the repository's remote.
 
+mod failure_report;
 mod status_words;
 
 use std::path::Path;
@@ -10,6 +11,7 @@ use multishell_core::shared::utc_time::UtcTime;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::ci_failure_report::CiFailureReport;
 use super::ci_run::{CiJob, CiRun, CiRunStatus, CiWorkflow};
 use super::readings::ServiceReadFailure;
 use super::remote_repository::RemoteRepository;
@@ -100,6 +102,16 @@ pub(super) async fn workflows_of(
 ) -> Result<Vec<CiWorkflow>, ServiceReadFailure> {
     let arguments = ["run", "get", run, "--json", "--no-interactive"];
     workflows_in(&circleci.read(&arguments, project).await?)
+}
+
+pub(super) async fn failure_report_of(
+    circleci: &InstalledTool,
+    project: &Path,
+    run: &str,
+) -> Result<CiFailureReport, ServiceReadFailure> {
+    let arguments = ["run", "get", run, "--failure-report", "--no-interactive"];
+    let printed = circleci.read(&arguments, project).await?;
+    Ok(failure_report::report_in(&printed))
 }
 
 /// Each with a name; a run stopped before any workflow began lists none.

@@ -1,6 +1,7 @@
 //! The panel beside the tab area: the worktree in view's files, its changes,
 //! and a search of its text. See Docs/design/files/panel.md.
 
+mod ci_failure_text;
 mod ci_page;
 mod ci_workflow_rows;
 mod file_rows;

@@ -3,7 +3,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::printable_text::printable;
+use crate::printable_text::printable;
 
 /// Two lines of a narrow sidebar row; the name truncates past it anyway.
 const MAXIMUM_LENGTH: usize = 48;

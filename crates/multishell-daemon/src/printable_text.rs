@@ -1,12 +1,12 @@
-//! A CLI's output with its terminal styling taken out, for a name or an
-//! error the app shows in the sidebar or a banner.
+//! A CLI's output with its terminal styling taken out, for what the app shows
+//! of it: a name, an error, a failed job's text.
 
 const ESCAPE: char = '\u{1b}';
 const BELL: char = '\u{7}';
 
 /// Line breaks become `\n` and stay, with tabs; other control characters go.
 /// A joiner or a direction mark is text, not a control.
-pub(super) fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut kept = String::with_capacity(text.len());
     let mut rest = text.as_str();

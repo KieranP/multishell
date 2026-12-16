@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use crate::process::{CapturedProgram, Launch, ProgramOutput, stop_group, wait_for_exit};
 
 /// What a run keeps of each stream; an agent's answer is far less.
-const OUTPUT_KEPT: usize = 1 << 20;
+pub(crate) const OUTPUT_KEPT: usize = 1 << 20;
 
 #[derive(Debug)]
 pub(crate) enum BoundedEnd {

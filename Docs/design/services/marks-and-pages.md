@@ -40,6 +40,13 @@ panel's pages.
   however often its list appears: the row's and the page's copies, read at other
   times, can disagree. A settled run's are read once, and once more as it ends,
   a run reading failed while jobs still went.
+- **A failed run's report is held to bounds**, its text being whatever the build
+  printed and the page drawing it whole: the first 1 MB `circleci` prints, 40
+  parts of it, and of each its last 200 lines or 16 KB, where the failure is. The
+  page says what it leaves out. Cost: past 1 MB or 40 parts, a later job shows no
+  text. The numbers are choices, Send's 80 lines fitting within them.
+- **Terminal escapes and control characters are taken out of a report**: copied
+  text can be pasted at a prompt, where an escape could end the paste early.
 - **When each read last answered is kept apart from the observed state**, so an
   answer that changed nothing redraws nothing.
 - **Run details are kept only for the panel's own worktree**, so other

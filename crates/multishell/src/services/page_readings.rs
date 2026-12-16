@@ -1,5 +1,5 @@
 //! What the panel's pull request and CI pages last heard of each worktree: its
-//! checks and review threads, and its newest run's workflows. See
+//! checks and review threads, and its newest run's workflows and report. See
 //! Docs/design/services/marks-and-pages.md.
 
 use std::collections::HashMap;
@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use gpui::{App, Global};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
-    CiPageReading, CiRun, CiRunDetails, CiWorkflow, PullRequest, PullRequestChecks,
-    PullRequestPageReading, ReviewThreads,
+    CiFailureReport, CiPageReading, CiRun, CiRunDetails, CiWorkflow, PullRequest,
+    PullRequestChecks, PullRequestPageReading, ReviewThreads,
 };
 
 #[derive(Default)]
@@ -82,4 +82,15 @@ pub(crate) fn workflows_of<'a>(run: &CiRun, worktree: &Worktree, cx: &'a App) ->
     details_of(run, worktree, cx)
         .and_then(|it| it.workflows.as_deref())
         .unwrap_or_default()
+}
+
+/// `None` for a run that has not ended failed: one kept from before a rerun
+/// tells of the attempt before.
+pub(crate) fn failure_report_of<'a>(
+    run: &CiRun,
+    worktree: &Worktree,
+    cx: &'a App,
+) -> Option<&'a CiFailureReport> {
+    let details = details_of(run, worktree, cx)?;
+    details.report.as_ref().filter(|_| run.has_failure_report())
 }

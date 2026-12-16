@@ -2,7 +2,6 @@
 //! agent once, take the name out of its reply. The app words the outcome.
 //! See Docs/design/agents/auto-rename.md.
 
-mod printable_text;
 mod prompt;
 mod reply;
 
@@ -17,9 +16,9 @@ use crate::agent_detection::executable_of;
 use crate::bounded_run::{BoundedEnd, run_bounded};
 use crate::git::{DIFF_BYTE_LIMIT, rename_material, scan_branches};
 use crate::login_environment::{LoginEnvironment, daemon_variable_names};
+use crate::printable_text::printable;
 use crate::process::{Launch, ProgramOutput};
 use crate::protocol::SessionExit;
-use printable_text::printable;
 use prompt::prompt;
 use reply::{ending, name_from};
 
