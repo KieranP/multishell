@@ -53,6 +53,8 @@ manager. Debian 12 ships 2.39.
   list.
 - **The right-hand modifier keys told apart from the left**, for a program that
   asks. On Linux each reads as the left one.
+- **Mouse buttons past forward**, four of them, for a program that tracks the
+  mouse. On Linux they do nothing.
 - **The system's double-click speed.** On Linux it is 500 ms, unless your
   Ghostty config sets `click-repeat-interval`.
 - **A project on a Mac host, with nothing to add.** A Linux app needs

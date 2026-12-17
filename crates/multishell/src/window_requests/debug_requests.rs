@@ -135,7 +135,8 @@ fn pressure_word(pressure: MemoryPressure) -> &'static str {
 fn part_word(part: AppPart) -> &'static str {
     match part {
         AppPart::Gpu => "gpu",
-        AppPart::Heap => "heap",
+        AppPart::HeapInUse => "heapInUse",
+        AppPart::FreedHeap => "freedHeap",
         AppPart::FileTabs => "fileTabs",
         AppPart::LibrariesAndOther => "librariesAndOther",
     }

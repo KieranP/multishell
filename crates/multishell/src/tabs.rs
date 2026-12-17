@@ -2,6 +2,8 @@
 //! pane tree under it. See Docs/design/tabs-and-groups/.
 
 mod closing;
+#[cfg(target_os = "macos")]
+mod extra_mouse_buttons;
 mod group_view;
 mod keyed_changes;
 mod navigation;
@@ -18,6 +20,8 @@ mod tab_state;
 mod tab_strip;
 mod tab_title;
 
+#[cfg(target_os = "macos")]
+pub(crate) use extra_mouse_buttons::follow_extra_mouse_buttons;
 pub(crate) use navigation::{TabPosition, numbered_panes};
 pub(crate) use open_panes::OpenPanes;
 pub(crate) use split_math::{

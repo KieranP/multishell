@@ -50,10 +50,12 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
 # Banners with a sound, which GPUI's play without, and their permission.
 mac-usernotifications = { version = "0.3", default-features = false }
 # The Dock icon's badge, Reduce Motion, number grouping and a clock's, every copied image,
-# which Shift or Option key moved, the Help menu, the About panel and a minimized or moved window,
-# none of which GPUI has.
+# which Shift or Option key moved, the Help menu, the About panel, a minimized or moved window,
+# a quit from the Dock and the keys and buttons GPUI drops, none of which GPUI has.
+block2 = "0.6"
+dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAccessibility", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSEnumerator", "NSFormatter", "NSGeometry", "NSLocale", "NSString", "NSURL"] }
 raw-window-handle = "0.6"
 

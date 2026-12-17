@@ -23,6 +23,7 @@ use macos::{CaptureError, capture_window};
 pub(crate) use macos::{SHOWS_WINDOW_FOR_SHOT, when_capturable};
 
 use crate::app::log_error;
+use crate::platform;
 
 const SCREENSHOT_PATH_VARIABLE: &str = "MULTISHELL_SCREENSHOT";
 const WINDOW_SIZE_VARIABLE: &str = "MULTISHELL_WINDOW_SIZE";
@@ -121,7 +122,7 @@ pub(crate) fn save_when_drawn_and_quit(window: &Window, cx: &mut App, path: Path
             log_error(&format!("saving {}", path.display()), &error);
             std::process::exit(1);
         }
-        cx.quit();
+        platform::quit(cx);
     });
 }
 

@@ -72,10 +72,16 @@ pub struct ProcessActivity {
 /// What this process's footprint is made of, `None` where the system does not say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FootprintParts {
-    /// The mapped graphics memory; what is not mapped in no safe call reports.
     pub gpu: Option<u64>,
-    /// What the allocator holds, freed blocks included.
-    pub heap: Option<u64>,
+    pub heap: Option<HeapMemory>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeapMemory {
+    /// The pages the allocator holds, freed blocks included.
+    pub held: u64,
+    /// What it has handed out and not had back.
+    pub in_use: u64,
 }
 
 /// How hard the whole system is pressed for memory, mildest first.

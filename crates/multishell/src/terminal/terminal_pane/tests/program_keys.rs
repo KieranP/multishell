@@ -1,5 +1,7 @@
 use gpui::{Capslock, KeyDownEvent, KeyUpEvent, Keystroke, ModifiersChangedEvent};
 
+use libghostty_vt::mouse::Button;
+
 use super::mouse_settings::configure;
 use super::*;
 
@@ -32,6 +34,16 @@ impl ListeningProgram {
         self.pane.visual.simulate_event(KeyUpEvent {
             keystroke: Keystroke::parse(key).unwrap(),
         });
+    }
+
+    fn extra_button(&mut self, is_down: bool) {
+        self.pane
+            .pane
+            .window
+            .update(&mut self.pane.pane.cx, |pane, window, cx| {
+                pane.extra_button(Button::Six, is_down, window, cx);
+            })
+            .unwrap();
     }
 
     fn hold(&mut self, modifiers: Modifiers) {
@@ -156,6 +168,36 @@ fn a_key_pressed_with_command_is_released_as_command_goes_up() {
     let released = heard.find("ESC[121;1:3u");
     let command_up = heard.find("ESC[57444;1:3u");
     assert!(released.is_some() && released < command_up, "{heard}");
+}
+
+#[test]
+fn a_key_let_go_while_command_is_held_is_heard_going_up_then_and_only_once() {
+    let mut program = ListeningProgram::printing(REPORT_ALL_KEYS);
+
+    program.hold(Modifiers::command());
+    program.key_down("cmd-y", false);
+    program.key_up("cmd-y");
+    program.hold(Modifiers::none());
+
+    let heard = program.heard();
+    assert_eq!(heard.matches("ESC[121;").count(), 2, "{heard}");
+    assert!(heard.contains("ESC[121;9:3u"), "{heard}");
+}
+
+#[test]
+fn a_button_past_forward_is_heard_by_the_pane_the_pointer_is_over_until_it_goes_up() {
+    let mut program = ListeningProgram::printing("\x1b[?1000h\x1b[?1006h");
+
+    program.extra_button(true);
+    program.extra_button(false);
+    program.pane.hover(1, Modifiers::none());
+    program.extra_button(true);
+    program.extra_button(true);
+    program.extra_button(false);
+
+    let heard = program.heard();
+    let reports = heard.matches("ESC[<66;").count();
+    assert_eq!(reports, 2, "{heard}");
 }
 
 #[test]

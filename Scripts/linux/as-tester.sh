@@ -11,7 +11,7 @@ for folder in /usr/local/cargo/registry /usr/local/cargo/git; do
     chown -R tester "$folder"
   fi
 done
-git config --system --get-all safe.directory > /dev/null 2>&1 \
-  || git config --system --add safe.directory /src
+# From /, as a Mac worktree's .git names a folder this container lacks.
+git -C / config --system --replace-all safe.directory /src
 exec setpriv --reuid tester --regid tester --init-groups \
   env HOME=/home/tester USER=tester LOGNAME=tester SHELL=/bin/bash "$@"

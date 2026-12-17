@@ -9,6 +9,20 @@ use crate::words::t;
 use crate::workspace::workspace_window;
 use crate::workspace_state::saved_workspace;
 
+/// The Dock's Quit and a log out ask as the menu's Quit does.
+#[cfg(target_os = "macos")]
+pub(crate) fn answer_system_quits(
+    mut quits: tokio::sync::mpsc::UnboundedReceiver<()>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while quits.recv().await.is_some() {
+            cx.update(ask_or_quit);
+        }
+    })
+    .detach();
+}
+
 /// Deferred, as the key or click that asks holds the window the question
 /// goes up in.
 pub(crate) fn request_quit(cx: &mut App) {
@@ -40,10 +54,9 @@ fn ask_or_quit(cx: &mut App) {
     let Some(answer) = asked else {
         return platform::quit(cx);
     };
-    cx.spawn(async move |cx| {
-        if answer.await {
-            cx.update(platform::quit);
-        }
+    cx.spawn(async move |cx| match answer.await {
+        true => cx.update(platform::quit),
+        false => platform::keep_running(),
     })
     .detach();
 }

@@ -30,6 +30,8 @@ use crate::notifications;
 use crate::platform;
 use crate::project_actions::OfferedAction;
 use crate::quick_switcher;
+#[cfg(target_os = "macos")]
+use crate::quitting;
 use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
@@ -95,6 +97,9 @@ pub fn run() {
     raise_open_file_limit();
     accept_program_pngs();
     let application = gpui_platform::application().with_assets(Icons);
+    // AppKit may look for the method only as it is given the delegate.
+    #[cfg(target_os = "macos")]
+    let system_quits = platform::take_system_quits();
     application.run(|cx: &mut App| {
         notifications::init(cx);
         workspace_state::load(cx);
@@ -124,6 +129,13 @@ pub fn run() {
         worktrees::refresh_every_project(cx);
         worktrees::tell_if_git_is_missing(cx);
         menus::init(cx);
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(quits) = system_quits {
+                quitting::answer_system_quits(quits, cx);
+            }
+            tabs::follow_extra_mouse_buttons(cx);
+        }
         open_workspace_window(cx, screenshot_path, is_unattended);
         review_comments::start(cx);
         drops_directory::start(cx);

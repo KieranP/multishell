@@ -102,6 +102,20 @@ pub(crate) fn program_button(button: MouseButton) -> Button {
     }
 }
 
+/// AppKit's sixth button and on, numbered as Ghostty's macOS app numbers them.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn extra_program_button(appkit_number: isize) -> Option<Button> {
+    match appkit_number {
+        5 => Some(Button::Six),
+        6 => Some(Button::Seven),
+        7 => Some(Button::Four),
+        8 => Some(Button::Five),
+        9 => Some(Button::Ten),
+        10 => Some(Button::Eleven),
+        _ => None,
+    }
+}
+
 /// Ghostty reports motion with the first button held, in its own order.
 pub(crate) fn first_held(held: &[MouseButton]) -> Option<MouseButton> {
     held.iter()
@@ -207,6 +221,24 @@ mod tests {
         assert_eq!(
             program_button(MouseButton::Navigate(NavigationDirection::Forward)),
             Button::Nine
+        );
+    }
+
+    #[test]
+    fn buttons_past_forward_are_numbered_as_ghostty_numbers_them() {
+        let numbered: Vec<_> = (4..12).map(extra_program_button).collect();
+        assert_eq!(
+            numbered,
+            [
+                None,
+                Some(Button::Six),
+                Some(Button::Seven),
+                Some(Button::Four),
+                Some(Button::Five),
+                Some(Button::Ten),
+                Some(Button::Eleven),
+                None,
+            ]
         );
     }
 

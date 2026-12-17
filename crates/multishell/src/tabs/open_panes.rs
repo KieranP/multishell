@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, Modifiers, Subscription, Task, Window,
 };
+#[cfg(target_os = "macos")]
+use libghostty_vt::mouse::Button;
 use multishell_core::model::tabs::TerminalTab;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
@@ -258,6 +260,21 @@ impl OpenPanes {
         for open in self.panes.values() {
             open.pane
                 .update(cx, |pane, cx| pane.follow_link(position, held, cx));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn extra_mouse_button(
+        &self,
+        button: Button,
+        is_down: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for open in self.panes.values() {
+            open.pane.update(cx, |pane, cx| {
+                pane.extra_button(button, is_down, window, cx)
+            });
         }
     }
 

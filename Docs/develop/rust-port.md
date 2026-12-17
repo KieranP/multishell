@@ -71,6 +71,14 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
     beside the build number. objc2's safe `orderFrontStandardAboutPanel` takes no
     words of ours, CFBundleVersion allows digits and dots alone, and the options
     call is `unsafe` as nothing checks what its dictionary holds.
+  - `platform/system_quit.rs`: `applicationShouldTerminate:` added to GPUI's
+    delegate class, as the Dock and a log out ask nothing else. GPUI has no hook
+    for it, and a delegate of our own would take its menus and quit from it.
+  - `platform/unheard_input.rs`: an AppKit event monitor, for what no view is
+    handed. Every call to add one is `unsafe`, as its block returns a pointer.
+  - the daemon's `resource_usage/macos/own_memory.rs`: `task_info` and
+    `malloc_zone_statistics` about this process. libproc and sysctl say neither,
+    and `mach2` binds them `unsafe` too.
   - `platform/signpost.rs`: the four calls behind C's `os_signpost_event_emit`,
     for a mark in Instruments. `signpost` writes kdebug codes, which carry no
     words; `apple-log` is safe, but builds a Swift package inside ours and few

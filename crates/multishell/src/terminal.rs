@@ -46,6 +46,8 @@ pub(crate) use config::{KeybindAction, WindowAction};
 pub(crate) use file_path_text::{FileMentions, file_path_text};
 #[cfg(test)]
 pub(crate) use link_clicks::take_asked_links_for_test;
+#[cfg(target_os = "macos")]
+pub(crate) use pointer_routing::extra_program_button;
 pub(crate) use terminal_font::{EMBEDDED_FACES, EMBEDDED_FAMILY};
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;

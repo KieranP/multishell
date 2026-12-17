@@ -166,20 +166,18 @@ where sluggishness comes from, in every build. Newest at the bottom.
   the newest about a pane or worktree can still be up, the centre having
   replaced the rest, so `debug notifications` reports only that one as standing.
 - **The Multishell row opens into what its footprint holds**, read in the app
-  about itself each sample: GPU, the heap with the file tabs taken out of it,
-  and libraries, stacks and other as the rest. Its tabs' terminals stay out, in
+  about itself each sample: GPU, the heap in use with the file tabs taken out of
+  it, the freed heap malloc keeps, and libraries, stacks and other as the rest. Its tabs' terminals stay out, in
   their tabs' rows. Linux tells neither the GPU's pages nor malloc's from any
   others, so there the row opens into the file tabs and the rest.
 - **A terminal's memory can count twice** where malloc holds it: it is in the
   tab's row and in the app's heap, and the rest shrinks by as much, to zero at
   worst.
-- **GPU is the dirty pages tagged IOSurface or IOAccelerator**, 20 MB against
-  `footprint`'s 22 on one window. The kernel's graphics ledger counts graphics
-  memory that is not mapped in as well, but reading it takes `task_info`, which
-  has no safe binding.
-- **The heap is malloc's dirty pages by VM tag, freed ones included.** Telling
-  freed memory from memory in use takes `malloc_zone_statistics`, which only a
-  crate too new to rely on wraps safely. Each part is capped at what the ones
+- **GPU is the kernel's graphics ledger and the dirty pages tagged IOSurface.**
+  The ledger counts graphics memory that is not mapped in as well. Without it,
+  the pages tagged IOAccelerator stand in.
+- **The heap is malloc's dirty pages by VM tag, freed ones included**, and
+  malloc says how much of that is in use. Each part is capped at what the ones
   before it left, so the parts add up to the row though the readings come a
   moment apart.
 - **The region walk steps over submaps.** Entering the shared library cache, one

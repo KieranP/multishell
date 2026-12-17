@@ -31,6 +31,10 @@ To look at on screen, as no test can show it:
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
 - The banner's sound and click in the signed app (19b).
+- Quit from the Dock's menu with a shell open: the question comes up, Cancel
+  keeps the app and Quit ends it. The same for a log out, whose Cancel calls the
+  log out off. Tests reach as far as AppKit's question to the app.
+- A sixth mouse button in a program that tracks the mouse, if a mouse has one.
 - A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
   outside a test.
 - The pull request and CI pages against real `gh` and `circleci` logins, a merge
@@ -63,8 +67,7 @@ To run once:
     `each_command_asks_for_what_its_words_say` each timed out after 30 seconds.
 - The linker says the app's debug test binary holds more unwind data than its
   compact table can index. Check the release build does not say so.
-- A code review and cleanup pass over the whole branch. It starts with
-  `portable_name`, which the core and daemon crates each hold a copy of.
+- A code review and cleanup pass over the whole branch.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
   would take from them have landed, but for 18c.
 
@@ -126,6 +129,14 @@ None.
 
 - Dialogs, sheets, menus and tooltips have no Swift shots: each is a window of
   its own, which the helper cannot shoot (Scripts/screenshots/MISSING.md).
+- Promised files, as from Photos and Mail, are not taken on a drop. That would
+  mean replacing methods of GPUI's own window class
+  (Docs/design/terminals/paste-and-drop.md). A search of Zed's tracker on
+  2026-12-17 found no issue for it.
+- Linux writes dates in the app's English with the locale's 12 or 24 hours, and
+  numbers by a table of separators. Swift never ran there. A locale data crate
+  would do it with no `unsafe`, for a few MB; worth it once the app is
+  translated.
 - A cold build needs the network, as grammars build from archives pinned by
   hash rather than kept in this repository.
 - A worktree at a folder whose path is not UTF-8 is left out of the sidebar, as
@@ -938,7 +949,7 @@ capture.sh does.
   - [ ] The dialogs, of which the Swift set has no shot.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
-- [ ] 22e. A sweep for anything missed, area by area, against main's source, not
+- [x] 22e. A sweep for anything missed, area by area, against main's source, not
       only its shots: every view, menu item, setting, alert, key and helper
       command; each Docs/design rule; and each Swift test's behaviour. What is
       missing is built, or recorded with the reason it cannot be.
@@ -1009,11 +1020,11 @@ capture.sh does.
   - [x] The last tests: a search run again for an edit that leaves the counts
         alone, git reads writing nothing under `.git`, and the themes' contrast
         figures.
-  - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
-        where nothing safe does it. Each is looked at again: a Mac's graphics
-        memory not mapped in and heap in use, promised files, the quit question
-        from the Dock and at log out, mouse buttons past forward and a key let
-        go under Cmd, and the date and number patterns of a Linux locale.
+  - [x] What was left out because it needed `unsafe`: a Mac's graphics memory
+        not mapped in and heap in use, the quit question from the Dock and at
+        log out, mouse buttons past forward, and a key let go under Cmd.
+        Promised files and a Linux locale's patterns stay out, with the reasons
+        above.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes. Measured on

@@ -37,6 +37,8 @@ pub(super) struct PointerState {
     /// Buttons pressed over this pane and not yet released; their drags and
     /// releases are the pane's wherever in the window they happen.
     held: Vec<MouseButton>,
+    /// The same of buttons GPUI has no name for.
+    held_extra: Vec<Button>,
     /// Where the pointer last was, in the window.
     position: Option<Point<Pixels>>,
     is_selecting: bool,
@@ -60,7 +62,7 @@ pub(super) struct PointerState {
 
 impl PointerState {
     pub(super) fn is_holding_a_button(&self) -> bool {
-        !self.held.is_empty()
+        !self.held.is_empty() || !self.held_extra.is_empty()
     }
 
     #[cfg(test)]
@@ -131,13 +133,8 @@ impl TerminalPane {
             }
         }
         if capture.takes_button(event.modifiers.shift) {
-            if let Some(screen) = &mut self.screen {
-                screen.clear_selection();
-                screen.cancel_selection_gesture();
-            }
             let button = program_button(event.button);
-            self.report(Action::Press, Some(button), event.position, event.modifiers);
-            cx.notify();
+            self.report_press(button, event.position, event.modifiers, cx);
             return;
         }
         match event.button {
@@ -161,6 +158,55 @@ impl TerminalPane {
             MouseButton::Navigate(_) => {}
         }
         cx.notify();
+    }
+
+    fn report_press(
+        &mut self,
+        button: Button,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(screen) = &mut self.screen {
+            screen.clear_selection();
+            screen.cancel_selection_gesture();
+        }
+        self.report(Action::Press, Some(button), position, modifiers);
+        cx.notify();
+    }
+
+    /// A press is the pane's the pointer last moved over, and its release that pane's too.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn extra_button(
+        &mut self,
+        button: Button,
+        is_down: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let position = window.mouse_position();
+        let held = self.pointer.held_extra.iter().position(|it| *it == button);
+        match (is_down, held) {
+            (true, None) => {
+                if !window.is_window_active() || self.pointer.position != Some(position) {
+                    return;
+                }
+                window.focus(&self.focus_handle, cx);
+                self.pointer.held_extra.push(button);
+            }
+            (false, Some(index)) => {
+                self.pointer.held_extra.remove(index);
+            }
+            _ => return,
+        }
+        let modifiers = window.modifiers();
+        if !self.program_hears_click(modifiers) {
+            return;
+        }
+        match is_down {
+            true => self.report_press(button, position, modifiers, cx),
+            false => self.report(Action::Release, Some(button), position, modifiers),
+        }
     }
 
     fn paste_on_middle_click(&mut self, cx: &mut Context<Self>) {

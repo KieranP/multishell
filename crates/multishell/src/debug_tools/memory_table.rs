@@ -48,9 +48,11 @@ pub(crate) struct FileTabMemory {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AppPart {
     Gpu,
-    /// What the allocator holds, freed blocks included, less the file tabs'.
-    Heap,
+    /// Less the file tabs'.
+    HeapInUse,
     FileTabs,
+    /// What the allocator keeps of the memory given back to it.
+    FreedHeap,
     LibrariesAndOther,
 }
 
@@ -97,16 +99,23 @@ impl MemoryTable {
         if let Some(gpu) = self.app_parts.gpu {
             parts.push((AppPart::Gpu, take(gpu)));
         }
-        let heap = self.app_parts.heap.map(&mut take);
+        let heap = self.app_parts.heap.map(|heap| {
+            let held = take(heap.held);
+            let in_use = heap.in_use.min(held);
+            (in_use, held - in_use)
+        });
         let file_tabs = (self.file_tabs.tab_count > 0).then(|| match heap {
-            Some(heap) => self.file_tabs.content_memory.min(heap),
+            Some((in_use, _)) => self.file_tabs.content_memory.min(in_use),
             None => take(self.file_tabs.content_memory),
         });
-        if let Some(heap) = heap {
-            parts.push((AppPart::Heap, heap - file_tabs.unwrap_or(0)));
+        if let Some((in_use, _)) = heap {
+            parts.push((AppPart::HeapInUse, in_use - file_tabs.unwrap_or(0)));
         }
         if let Some(file_tabs) = file_tabs {
             parts.push((AppPart::FileTabs, file_tabs));
+        }
+        if let Some((_, freed)) = heap {
+            parts.push((AppPart::FreedHeap, freed));
         }
         if !parts.is_empty() {
             parts.push((AppPart::LibrariesAndOther, left));
@@ -224,6 +233,8 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use super::super::sampler::tests::process;
+    use multishell_daemon::resource_usage::HeapMemory;
+
     use super::*;
 
     pub(crate) fn weighing(pid: i32, footprint: u64) -> ProcessUsage {
@@ -310,7 +321,10 @@ pub(crate) mod tests {
             },
             FootprintParts {
                 gpu: Some(300),
-                heap: Some(400),
+                heap: Some(HeapMemory {
+                    held: 400,
+                    in_use: 320,
+                }),
             },
         );
 
@@ -318,8 +332,9 @@ pub(crate) mod tests {
             table.app_parts(),
             [
                 (AppPart::Gpu, 300),
-                (AppPart::Heap, 350),
+                (AppPart::HeapInUse, 270),
                 (AppPart::FileTabs, 50),
+                (AppPart::FreedHeap, 80),
                 (AppPart::LibrariesAndOther, 200),
             ]
         );
@@ -333,7 +348,10 @@ pub(crate) mod tests {
             FileTabMemory::default(),
             FootprintParts {
                 gpu: Some(400),
-                heap: Some(400),
+                heap: Some(HeapMemory {
+                    held: 400,
+                    in_use: 390,
+                }),
             },
         );
 
@@ -341,7 +359,8 @@ pub(crate) mod tests {
             table.app_parts(),
             [
                 (AppPart::Gpu, 400),
-                (AppPart::Heap, 100),
+                (AppPart::HeapInUse, 100),
+                (AppPart::FreedHeap, 0),
                 (AppPart::LibrariesAndOther, 0),
             ]
         );

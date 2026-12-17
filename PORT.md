@@ -37,19 +37,16 @@ done. What is open:
 
 - **19. Packaging**: the banner's sound and click in the signed app, which takes
   the owner at the Mac.
-- **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
-  four times. Left of its findings: wording, a search while files move, tests
-  still to write, and what needed `unsafe`. `main` has since gained a double
-  click that evens out a split, which is not ported. Every Swift shot has been
-  compared with ours; the dialogs, which have none, and Linux are left. Heavy
-  terminal output is as fast as Swift's, for 1.4 times its CPU. An idle shell
-  still costs more (22f).
+- **22. Final comparison**. The parity sweep (22e) is done: it read the whole
+  Swift app four times. Every Swift shot has been compared with ours; the
+  dialogs, which have none, and Linux are left. Heavy terminal output is as fast
+  as Swift's, for 1.4 times its CPU. An idle shell still costs more (22f).
 - **Last checks**: the whole test suite on both systems, since each merge has
   run only its own tests, then the final code review.
 - **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
   run on this machine for remote projects, and the crates to split out.
 
-What 22e still needs is what was left out for wanting `unsafe`.
+No work is in progress. The next is the rest of 22.
 
 Before a final comparison, `git log rust..main` says what `main` has gained.
 

@@ -31,7 +31,7 @@ use crate::appearance::Appearance;
 use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
 use crate::git_state;
 use crate::hosts::Hosts;
-use crate::platform::is_minimized;
+use crate::platform::{self, is_minimized};
 use crate::presentations::{Presentation, dismiss_topmost, presented};
 use crate::project_actions::RunConsent;
 use crate::projects;
@@ -505,7 +505,7 @@ fn quit(force: bool, cx: &mut App) -> ControlReply {
     if !force && agent_launch::is_agent_working_in(&sessions, cx) {
         return ControlReply::refused(ControlRefusal::AgentWorking {});
     }
-    cx.defer(|cx| cx.quit());
+    cx.defer(platform::quit);
     ControlReply::done()
 }
 

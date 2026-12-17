@@ -97,15 +97,15 @@ it reads. Newest at the bottom.
 - **A double click is as quick as System Settings says on a Mac**, unless
   `click-repeat-interval` gives a time. Linux has no setting every desktop
   shares, so there it is Ghostty's 500 ms.
-- **Mouse buttons past forward do nothing**, where Ghostty reports six more.
-  GPUI drops them before any view hears, and past it only an event monitor does,
-  as for the keys below.
+- **Four mouse buttons past forward are reported on a Mac**, as Ghostty numbers
+  them, and two more only give the pane the keyboard. GPUI drops them, so an event monitor hears them, and a drag with one
+  held reports no motion. Linux has no such monitor, so there they do nothing.
 - **A click on a pane in a window not in front takes the keyboard too.** AppKit
   spends that click on bringing the window forward and never delivers it, so a
   split's other pane kept the keyboard.
-- **A key pressed with Cmd is reported released as Cmd goes up**, AppKit handing
-  its own release to no view. Catching it takes an event monitor, which no crate
-  wraps safely. Cost: a program hears that release late when Cmd is held on.
+- **A key let go while Cmd is held is reported then.** AppKit hands that release
+  to no view, so an event monitor gives it to the pane. One still missed goes up
+  with Cmd.
 - **Keys still down as a pane loses the keyboard are released then**, before the
   focus report, as their releases go to whatever has it next.
 - **Costs of hearing keys through GPUI.** The second of two like modifiers, both

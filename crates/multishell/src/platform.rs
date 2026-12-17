@@ -35,8 +35,12 @@ mod settings_portal;
 mod signpost;
 #[cfg(target_os = "macos")]
 mod standard_about_panel;
+#[cfg(target_os = "macos")]
+mod system_quit;
 mod text_editor;
 mod title_bar_double_click;
+#[cfg(target_os = "macos")]
+mod unheard_input;
 #[cfg(target_os = "macos")]
 pub(crate) mod web_page;
 
@@ -57,12 +61,16 @@ pub(crate) use notification_permission::{SystemPermissionDesk, notification_sett
 pub(crate) use pasteable_types::has_something_to_paste;
 pub(crate) use raised_alert::{dismiss_alert, redden_alert};
 pub(crate) use secure_keyboard::SecureKeyboard;
+#[cfg(target_os = "macos")]
+pub(crate) use system_quit::take_system_quits;
 pub(crate) use text_editor::open_in_text_editor;
 #[cfg(test)]
 pub(crate) use text_editor::text_editor_opens_for_test;
 #[cfg(test)]
 pub(crate) use title_bar_double_click::count_title_bar_double_clicks_for_test;
 pub(crate) use title_bar_double_click::title_bar_double_clicked;
+#[cfg(target_os = "macos")]
+pub(crate) use unheard_input::hear_unheard_input;
 
 /// Read once a run: a badge asks on every draw.
 static GROUPING_SEPARATOR: LazyLock<String> = LazyLock::new(read_grouping_separator);
@@ -283,8 +291,18 @@ pub(crate) fn quit(cx: &mut App) {
     {
         cx.default_global::<Quits>().0 += 1;
     }
+    #[cfg(all(target_os = "macos", not(test)))]
+    if system_quit::allow() {
+        return;
+    }
     #[cfg(not(test))]
     cx.quit();
+}
+
+/// The answer to a quit the system asked for, such as a log out, which this calls off.
+pub(crate) fn keep_running() {
+    #[cfg(all(target_os = "macos", not(test)))]
+    system_quit::refuse();
 }
 
 #[cfg(test)]

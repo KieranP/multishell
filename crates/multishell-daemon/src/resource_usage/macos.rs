@@ -1,3 +1,5 @@
+mod own_memory;
+
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -11,7 +13,8 @@ use libproc::thread_info::ThreadInfo;
 use sysctl::{Ctl, CtlValue, Sysctl};
 
 use super::{
-    ExitUsage, FootprintParts, MemoryPressure, ProcessActivity, ProcessUsage, ThreadUsage,
+    ExitUsage, FootprintParts, HeapMemory, MemoryPressure, ProcessActivity, ProcessUsage,
+    ThreadUsage,
 };
 
 /// Room for what is opened between a count and the list it sizes.
@@ -200,10 +203,17 @@ pub(super) fn footprint_parts() -> FootprintParts {
     if dirty.is_empty() {
         return FootprintParts::default();
     }
-    let held = |tags: &[u32]| tags.iter().filter_map(|tag| dirty.get(tag)).sum();
+    let held = |tags: &[u32]| -> u64 { tags.iter().filter_map(|tag| dirty.get(tag)).sum() };
+    let gpu = own_memory::graphics_ledger_bytes().map_or_else(
+        || held(&[IOSURFACE_TAG, IOACCELERATOR_TAG]),
+        |ledger| ledger + held(&[IOSURFACE_TAG]),
+    );
     FootprintParts {
-        gpu: Some(held(&[IOSURFACE_TAG, IOACCELERATOR_TAG])),
-        heap: Some(held(&MALLOC_TAGS)),
+        gpu: Some(gpu),
+        heap: Some(HeapMemory {
+            held: held(&MALLOC_TAGS),
+            in_use: own_memory::heap_in_use_bytes(),
+        }),
     }
 }
 
@@ -243,10 +253,10 @@ mod tests {
         if !is_rerun_holding(&[], test) {
             return;
         }
-        let before = footprint_parts().heap.unwrap();
+        let before = footprint_parts().heap.unwrap().held;
         let held = std::hint::black_box(vec![7_u8; WRITTEN]);
 
-        let after = footprint_parts().heap.unwrap();
+        let after = footprint_parts().heap.unwrap().held;
 
         assert!(
             after >= before + WRITTEN as u64 / 2,

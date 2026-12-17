@@ -204,14 +204,15 @@ fn app_parts(table: &MemoryTable) -> Vec<NestedMemory> {
             .find(|(part, _)| *part == wanted)
             .map(|it| it.1)
     };
-    let has_heap = memory_of(AppPart::Heap).is_some();
+    let has_heap = memory_of(AppPart::HeapInUse).is_some();
     let file_tabs = memory_of(AppPart::FileTabs).unwrap_or(0);
     parts
         .iter()
         .map(|&(part, memory)| {
             let (name, indent_level, under) = match part {
                 AppPart::Gpu => (t!("debug-app-part-gpu"), 0, 0),
-                AppPart::Heap => (t!("debug-app-part-heap"), 0, file_tabs),
+                AppPart::HeapInUse => (t!("debug-app-part-heap-in-use"), 0, file_tabs),
+                AppPart::FreedHeap => (t!("debug-app-part-freed-heap"), 0, 0),
                 AppPart::FileTabs => {
                     let name = t!("debug-app-part-file-tabs", count = table.file_tab_count());
                     (name, usize::from(has_heap), 0)
@@ -444,7 +445,7 @@ pub(super) fn memory_breakdown(
 
 #[cfg(test)]
 mod tests {
-    use multishell_daemon::resource_usage::{FootprintParts, ProcessUsage};
+    use multishell_daemon::resource_usage::{FootprintParts, HeapMemory, ProcessUsage};
 
     use super::*;
     use crate::debug_tools::tests::{FileTabMemory, tab, table, weighing};
@@ -498,7 +499,10 @@ mod tests {
             },
             FootprintParts {
                 gpu: Some(300),
-                heap: Some(400),
+                heap: Some(HeapMemory {
+                    held: 400,
+                    in_use: 320,
+                }),
             },
         );
         let table = drawn(&memory, by_total());
@@ -507,8 +511,9 @@ mod tests {
             [
                 "Multishell: |1|800 bytes|800 bytes",
                 "  GPU: 300 bytes|300 bytes",
-                "  Heap, freed memory included: 350 bytes|400 bytes",
+                "  Heap in use: 270 bytes|320 bytes",
                 "    File tabs, 2 open, estimated: 50 bytes|50 bytes",
+                "  Freed heap malloc keeps: 80 bytes|80 bytes",
                 "  Libraries, stacks and other: 100 bytes|100 bytes",
                 "Claude: demo / main|2|105 bytes|175 bytes",
                 "  Terminal: 100 bytes|175 bytes",
@@ -527,7 +532,7 @@ mod tests {
         assert!(table.rows[0].cells.contains(&Cell::Bar(1.0)));
         let spoken: Vec<_> = table.rows.iter().map(|row| row.spoken.as_str()).collect();
         assert_eq!(
-            [0, 1, 3, 5, 6, 7, 8, 10, 12].map(|row| spoken[row]),
+            [0, 1, 3, 6, 7, 8, 9, 11, 13].map(|row| spoken[row]),
             [
                 "Multishell, 1 process, 800 bytes self, 800 bytes total, expanded",
                 "GPU, 300 bytes self, 300 bytes total",

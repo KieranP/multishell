@@ -56,5 +56,5 @@
 - **An alert a click in Settings can cause goes over Settings while it is in
   front**; one about a worktree stays on the workspace window.
 - **The quit question counts this machine's terminals only**; a host's outlive
-  the app. Quitting from the Dock or by logging out asks nothing, as GPUI has no
-  hook there. The window's close button quits even with Settings open.
+  the app. Quitting from the Dock or by logging out asks it too, and Cancel calls
+  the log out off. The window's close button quits even with Settings open.
