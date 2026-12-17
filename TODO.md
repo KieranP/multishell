@@ -48,9 +48,9 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670; since then lint and the tests near each change have, 1,855
-  at c048d76b. On macOS the whole suite last ran after 17f;
-  each merge since has run only the tests near it.
+  at abe53670; since then lint and the tests near each change have, 1,855 at
+  c048d76b. On macOS the whole suite last ran after 17f; each merge since has
+  run only the tests near it, 1,597 at c048d76b.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
   - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
