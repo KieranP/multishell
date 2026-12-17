@@ -362,7 +362,79 @@ fn git_launch<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::time::SystemTime;
+
+    use multishell_core::model::settings::DiffAlgorithm;
+
     use super::*;
+    use crate::file_reading::{FileReadOrder, read_file};
+    use crate::git::test_repository::{git_for_tests, git_in, repository};
+
+    fn files_under(folder: &Path, found: &mut BTreeMap<PathBuf, (u64, SystemTime)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let facts = std::fs::symlink_metadata(&path).unwrap();
+            if facts.is_dir() {
+                files_under(&path, found);
+            }
+            found.insert(path, (facts.len(), facts.modified().unwrap()));
+        }
+    }
+
+    #[tokio::test]
+    async fn listing_searching_and_reading_files_write_nothing_under_dot_git() {
+        let (_scratch, top) = repository();
+        for name in ["a.txt", "touched.txt"] {
+            std::fs::write(top.join(name), "one\n").unwrap();
+        }
+        git_in(&top, &["add", "."]);
+        git_in(&top, &["commit", "-q", "-m", "files"]);
+        std::fs::write(top.join("a.txt"), "two\n").unwrap();
+        std::fs::write(top.join("touched.txt"), "one\n").unwrap();
+        let contents = || {
+            let mut found = BTreeMap::new();
+            files_under(&top.join(".git"), &mut found);
+            found
+        };
+        let before = contents();
+        let git = git_for_tests();
+
+        for since in [
+            ChangesSince::Head,
+            ChangesSince::BranchedFrom("refs/heads/main".to_owned()),
+        ] {
+            let listing = FileListingOrder {
+                since: since.clone(),
+                counting: StatusCounting::default(),
+                lists_ignored: true,
+            };
+            assert_eq!(
+                list_files(&git, &top, &listing)
+                    .await
+                    .unwrap()
+                    .tracked
+                    .len(),
+                2
+            );
+            let algorithm = DiffAlgorithm::default();
+            for path in ["a.txt", "touched.txt"] {
+                let order = FileReadOrder {
+                    since: since.clone(),
+                    algorithm,
+                };
+                read_file(&git, &top, path, &order).await;
+            }
+        }
+        let query = TextSearchQuery {
+            text: "two".to_owned(),
+            ..TextSearchQuery::default()
+        };
+        let (_keep, mut stop) = oneshot::channel();
+        search_text(&git, &top, &query, &mut stop).await.unwrap();
+
+        assert_eq!(contents(), before);
+    }
 
     #[test]
     fn git_runs_with_the_login_shells_variables_but_not_its_repository_locale_or_config() {

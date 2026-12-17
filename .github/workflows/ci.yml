@@ -104,8 +104,6 @@ jobs:
             --env CARGO_INCREMENTAL --env CARGO_PROFILE_DEV_DEBUG \
             --env CARGO_TARGET_DIR=/src/target/linux --env HISTFILE= \
             multishell-linux sleep infinity
-          # The checkout is the runner's, and git in the container runs as root.
-          docker exec linux git config --system --add safe.directory /src
       - name: Read the Rust version
         id: rust
         run: |
@@ -121,13 +119,13 @@ jobs:
             target/linux-cargo
           key: linux-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Scripts/linux/Containerfile') }}
       - name: Test
-        run: docker exec linux make test
+        run: docker exec linux Scripts/linux/as-tester.sh make test
       - name: Lint
         if: ${{ !cancelled() }}
-        run: docker exec linux make lint
+        run: docker exec linux Scripts/linux/as-tester.sh make lint
       - name: Build the app
         if: ${{ !cancelled() }}
-        run: docker exec linux make release
+        run: docker exec linux Scripts/linux/as-tester.sh make release
       - name: Leave only the dependencies to save
         id: leave-dependencies
         if: ${{ success() && github.event_name == 'push' && steps.dependencies.outputs.cache-hit != 'true' }}

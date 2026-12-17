@@ -39,8 +39,10 @@ To look at on screen, as no test can show it:
 
 To run once:
 
-- The dark baseline: System Settings in Dark for one capture run, after the
-  Swift debug build has its own bundle id.
+- The Swift baseline in Dark: System Settings in Dark for one run of
+  `Scripts/screenshots/capture.sh`, which says how to give the Swift build its
+  own bundle id first. It shoots the pull request page after its checks load
+  too, which the light set missed.
 
 </details>
 
@@ -115,26 +117,17 @@ To run once:
 <details open>
 <summary><b>Open issues</b></summary>
 
-- The Swift debug build shares `io.multishell.app` with the installed app; give
-  it its own bundle id before any capture rerun.
-- The Swift baseline (`.build/screenshots/swift/`) has 309 light shots, 12
-  themes by 24 views. It lacks the dark set, the pull request page after its
-  checks load, and dialogs, sheets, menus and tooltips, which the helper cannot
-  shoot.
-- `portable_name` counts chars where Swift counted graphemes, so a worktree name
-  with combining marks gets a different debug file name.
-- Tests that rely on a refused file mode prove nothing in the container, which
-  runs as root.
-- The OpenCode plugin's tests need `nodejs` in the container.
-- Grammars build from pinned archives, so a cold build needs the network.
-- Linux draws in DejaVu Sans; install the font the shots settle on (Inter or
-  another) in the container.
+None.
 
 </details>
 
 <details open>
 <summary><b>Left as they are, with a reason</b></summary>
 
+- Dialogs, sheets, menus and tooltips have no Swift shots: each is a window of
+  its own, which the helper cannot shoot (Scripts/screenshots/MISSING.md).
+- A cold build needs the network, as grammars build from archives pinned by
+  hash rather than kept in this repository.
 - A worktree at a folder whose path is not UTF-8 is left out of the sidebar, as
   hook and session environments and branch names are text.
 - The host socket path must fit `sun_path`, so a home over about 55 bytes cannot
@@ -953,10 +946,10 @@ capture.sh does.
         ended, and what a project's row answers to.
   - [x] Creates and removals that can lose work or run a hook out of place.
   - [x] The sidebar's look, red alert buttons and the New Worktree sheet.
-  - [ ] The sidebar's and dialogs' wording.
-  - [ ] `main`'s eda96a3d: a double click on a split's or tab groups' divider
-        gives every pane or group of it an equal share, and writes nothing where
-        they are even already. Its lines in groups-and-dragging.md come too.
+  - [x] The sidebar's and dialogs' wording: each of Swift's 1,377 strings is
+        ours word for word but 49, and those were read by hand.
+  - [x] `main`'s eda96a3d: a double click on a split's or tab groups' divider
+        gives every pane or group of it an equal share.
   - [x] The create and remove pane's look, the header's play and ⋯ buttons while
         it shows, and the empty detail's New Project.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
@@ -1012,16 +1005,10 @@ capture.sh does.
         whose mount has stalled.
   - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
-  - [ ] Files that move while a search is running: from reading
-        `files_panel.rs`, nothing searches again once it lands, as
-        `search_again_if_stale` is not called then. Swift did. Not yet shown by
-        a test; write that first.
-  - [ ] Tests still to write: a search run again for an edit that leaves the
-        counts alone; git reads other than status writing nothing under `.git`;
-        the themes' contrast figures, which a script found to hold. Swift's are
-        `GlyphHoverModifierTests`, `Theme+TabStripColorsTests`,
-        `View+RowSelectionTests`, `PlaceholderButtonTests` and
-        `GhosttyAppLayerTests`.
+  - [x] Files that move while a search is running are searched again as it lands.
+  - [x] The last tests: a search run again for an edit that leaves the counts
+        alone, git reads writing nothing under `.git`, and the themes' contrast
+        figures.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics
         memory not mapped in and heap in use, promised files, the quit question

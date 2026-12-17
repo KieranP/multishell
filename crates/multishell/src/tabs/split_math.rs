@@ -4,7 +4,7 @@
 use gpui::{Bounds, Pixels};
 use multishell_core::model::tabs::PaneNode;
 use multishell_core::shared::id::SessionId;
-use multishell_core::shared::layout::{SplitAxis, all_weights_usable};
+use multishell_core::shared::layout::{SplitAxis, all_weights_usable, equal_weights};
 
 /// The least a split gives one pane, read by the layout, by the band that
 /// would make a group, and by a request's shares.
@@ -126,6 +126,12 @@ pub(crate) fn share_refusal(
         .then_some(ShareRefusal::BelowMinimum)
 }
 
+/// `None` where the sides are even already, so there is nothing to save.
+pub(crate) fn evened(weights: &[f64]) -> Option<Vec<f64>> {
+    let first = weights.first()?;
+    (weights.iter().any(|weight| weight != first)).then(|| equal_weights(weights.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,5 +231,11 @@ mod tests {
         assert_eq!(sizes(&[2.0, 2.0, 2.0], 600.0), [200.0, 200.0, 200.0]);
         assert_eq!(sizes(&[0.0, 0.0], 600.0), [300.0, 300.0]);
         assert!(sizes(&[], 600.0).is_empty());
+    }
+
+    #[test]
+    fn sides_already_even_ask_for_no_write_though_they_are_not_ones() {
+        assert_eq!(evened(&[2.0, 2.0, 2.0]), None);
+        assert_eq!(evened(&[1.5, 0.5, 1.0]), Some(vec![1.0; 3]));
     }
 }

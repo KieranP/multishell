@@ -25,7 +25,7 @@ use super::navigation::{
     TabPosition, neighbouring_group, neighbouring_pane, numbered_panes, tab_at,
 };
 use super::open_panes::OpenPanes;
-use super::split_drag::{SplitDrag, SplitOwner};
+use super::split_drag::{SplitDrag, save_split_weights};
 use super::strip_motion::{Glide, TabSlides};
 use super::tab_drag::{Band, TabDragState, TabHome, shuffled_order};
 use super::tab_menus::OpenTabMenu;
@@ -790,14 +790,7 @@ impl TabArea {
                 else {
                     return;
                 };
-                change(cx, |store| match owner {
-                    SplitOwner::Groups => {
-                        store.set_group_weights(&weights, &worktree);
-                    }
-                    SplitOwner::Panes { tab, path } => {
-                        store.set_split_weights(&weights, &path, tab);
-                    }
-                });
+                save_split_weights(&owner, &weights, &worktree, cx);
             });
         }
     }

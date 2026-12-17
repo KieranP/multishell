@@ -118,6 +118,10 @@ itself. Newest at the bottom.
 - **A pane's saved id is its daemon session's**, so a relaunch reattaches to a
   remote shell the daemon still runs, and opens a fresh one where the program
   has ended. A local pane's shell ends with the app.
+- **A double click on a divider gives every pane of its split an equal share**,
+  as VS Code's sash does, not just the two beside it: two dividers in a row
+  would otherwise take two double clicks. Panes or groups already even write
+  nothing.
 
 ## Reviewed and left as is
 

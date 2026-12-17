@@ -49,7 +49,7 @@ done. What is open:
 - **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
   run on this machine for remote projects, and the crates to split out.
 
-No work is in progress. The next is the double click on a divider (22e).
+What 22e still needs is what was left out for wanting `unsafe`.
 
 Before a final comparison, `git log rust..main` says what `main` has gained.
 

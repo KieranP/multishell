@@ -1,7 +1,7 @@
 //! What the command line names a project or worktree by: short, the same every
 //! run, and no path, though the app keys both by theirs (agents/command-line.md).
 
-use crate::state_paths::stable_hash;
+use multishell_core::shared::text::stable_hash;
 
 const PROJECT_PREFIX: &str = "p-";
 const WORKTREE_PREFIX: &str = "w-";

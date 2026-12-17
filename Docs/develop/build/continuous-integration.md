@@ -9,8 +9,8 @@ branch with no pull request goes untested.
 - **Linux runs in the image `Scripts/linux-run.sh` uses**, built from
   `Scripts/linux/Containerfile` on each run, so a Linux failure can be repeated
   on a Mac. The runner is x86_64 where a Mac's container is arm64.
-- **As root there, as in the container here**, so the few permission tests root
-  passes by do nothing on CI either.
+- **As a plain user there, as in the container here**: root reads a file whose
+  mode refuses it, so the tests of a refusal would pass by.
 - **Both run `make test` and `make lint`**, lint after a failing test too, so
   one run reports both. Zig's version is read from the Containerfile.
 - **Rust is the newest stable**, as the Linux image has, so a new release's

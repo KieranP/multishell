@@ -66,6 +66,17 @@ for required in "$fixture/services.json" "$fixture/projects.txt" "$home/bin/sh";
     fi
 done
 
+# Under the installed app's own id, a run would share its preferences and its
+# notification permission.
+plist="$(dirname "$(dirname "$app")")/Info.plist"
+if [ "$(plutil -extract CFBundleIdentifier raw "$plist" 2> /dev/null)" = io.multishell.app ]; then
+    bundle="$(dirname "$(dirname "$(dirname "$app")")")"
+    echo "$bundle has the installed app's id; give this copy its own first:" >&2
+    echo "  plutil -replace CFBundleIdentifier -string io.multishell.app.capture '$plist'" >&2
+    echo "  codesign --force --deep --sign - '$bundle'" >&2
+    exit 1
+fi
+
 ms() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" HISTFILE= PATH="$clean_path" \
         NO_COLOR=1 TZ=UTC "$helper" "$@"

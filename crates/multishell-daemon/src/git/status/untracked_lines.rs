@@ -268,17 +268,14 @@ mod tests {
         }
         std::fs::write(root.path().join("after.txt"), "a\nb\n").unwrap();
         paths.push(PathBuf::from("after.txt"));
-        let is_root = std::fs::read(root.path().join("locked0.txt")).is_ok();
 
         let counted = LineCounts::summing(count_untracked_lines(&paths, root.path(), None));
 
         for path in &paths {
             set_mode(&root.path().join(path), 0o644);
         }
-        if !is_root {
-            assert_eq!(counted.insertions, 2);
-            assert_eq!(counted.unscored_files as u64, full);
-        }
+        assert_eq!(counted.insertions, 2);
+        assert_eq!(counted.unscored_files as u64, full);
     }
 
     #[test]

@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use multishell_core::model::settings::GitStatusIndicator;
 use multishell_daemon::{FileMarks, WorktreeStatus};
 
@@ -306,4 +309,90 @@ fn a_list_is_read_again_for_what_it_draws_and_not_for_the_rest_of_a_status() {
             "{scope:?}"
         );
     }
+}
+
+impl ListedProject {
+    fn begin_search(&mut self, text: &str) {
+        let query = TextSearchQuery {
+            text: text.to_owned(),
+            ..TextSearchQuery::default()
+        };
+        self.window
+            .update(&mut self.scratch.cx, |panel, _, cx| {
+                let worktree = panel.worktree.clone().unwrap();
+                panel.set_query(worktree, query, Duration::ZERO, cx);
+            })
+            .unwrap();
+    }
+
+    fn until_lines_found(&mut self, lines: &[usize]) {
+        self.until_panel(|panel, _| {
+            let search = &panel.shown_state().unwrap().search;
+            let found = search.results().map(|results| {
+                let hits = results.files.iter().flat_map(|file| &file.hits);
+                hits.map(|hit| hit.line).collect::<Vec<_>>()
+            });
+            !search.is_searching() && found.as_deref() == Some(lines)
+        });
+    }
+}
+
+#[test]
+fn an_edit_that_leaves_every_count_alone_is_searched_again() {
+    let mut project = ListedProject::over(PanelPage::Search, |repository| {
+        commit(repository, "a.txt", "start\n");
+        std::fs::write(repository.join("a.txt"), "wanted\nother\n").unwrap();
+    });
+    project.begin_search("wanted");
+    project.until_lines_found(&[1]);
+
+    let file = project.scratch.repository.join("a.txt");
+    std::fs::write(file, "other\nwanted\n").unwrap();
+
+    project.until_lines_found(&[2]);
+}
+
+#[test]
+fn files_that_move_while_a_search_runs_are_searched_again_once_it_lands() {
+    let mut project = ListedProject::over(PanelPage::Search, |repository| {
+        commit(repository, "a.txt", "wanted\n");
+    });
+    project.begin_search("wanted");
+    project.until_lines_found(&[1]);
+    let worktree = project.scratch.repository.clone();
+
+    project.begin_search("want");
+    project.scratch.cx.update(|cx| {
+        let marks = FileMarks {
+            listing: 77,
+            contents: 77,
+        };
+        let moved = WorktreeStatus {
+            marks,
+            ..WorktreeStatus::default()
+        };
+        hear_status_for_test(worktree.clone(), moved, cx);
+    });
+
+    let was_left_stale = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&was_left_stale);
+    let searched = worktree.clone();
+    project.scratch.cx.update(|cx| {
+        let panel = project.window.entity(cx).unwrap();
+        cx.observe(&panel, move |panel, cx| {
+            let search = &panel.read(cx).shown_state().unwrap().search;
+            let marks = git_state::file_marks_of(&searched, cx);
+            let is_stale = !search.is_searching() && search.searched_marks != Some(marks);
+            seen.set(seen.get() || is_stale);
+        })
+        .detach();
+    });
+
+    project.until_panel(|panel, cx| {
+        let search = &panel.shown_state().unwrap().search;
+        let marks = git_state::file_marks_of(&worktree, cx);
+        !search.is_searching() && search.searched_marks == Some(marks)
+    });
+
+    assert!(!was_left_stale.get());
 }

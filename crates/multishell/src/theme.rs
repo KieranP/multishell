@@ -335,6 +335,8 @@ fn is_blank(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Rgba;
+
     use super::*;
 
     const MINT: Rgb = Rgb::new(0xa0, 0xf0, 0xc0);
@@ -372,6 +374,115 @@ mod tests {
             let fill = theme.interface_color(InterfaceColorKey::Fill, section);
             let is_lost = fill.a >= 1.0 && theme.chip_on_fill(section) == fill;
             assert!(!is_lost, "{}", theme.id());
+        }
+    }
+
+    /// Multishell Light's 6% wash: a hover wash, a lit square, a button's edge.
+    const FAINTEST_READABLE: f32 = 1.1;
+    /// Multishell Light's 18% selection wash, which carries a row with no outline.
+    const FAINTEST_SELECTION: f32 = 1.25;
+    /// WCAG's for large text.
+    const READABLE_LARGE_TEXT: f32 = 3.0;
+
+    fn luminance(color: Rgba) -> f32 {
+        let linear = |channel: f32| match channel <= 0.04045 {
+            true => channel / 12.92,
+            false => ((channel + 0.055) / 1.055).powf(2.4),
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    fn contrast(one: Rgba, other: Rgba) -> f32 {
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    fn drawn(theme: &Theme, key: InterfaceColorKey, section: InterfaceSection) -> Rgba {
+        theme.interface_color(key, section).to_rgb()
+    }
+
+    fn assert_stands_off(theme: &Theme, what: &str, one: Rgba, other: Rgba, floor: f32) {
+        let ratio = contrast(one, other);
+        assert!(ratio >= floor, "{} {what}: {ratio}", theme.id());
+    }
+
+    #[test]
+    fn a_lit_square_stands_off_each_area_it_lights_in_under_every_built_in_theme() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            for section in [
+                InterfaceSection::ProjectsPanel,
+                InterfaceSection::Header,
+                InterfaceSection::FileTab,
+                InterfaceSection::FindBar,
+                InterfaceSection::TabBar,
+            ] {
+                let ground = drawn(theme, InterfaceColorKey::Background, section);
+                let square = ground.blend(drawn(theme, InterfaceColorKey::Fill, section));
+                let what = format!("{section:?}");
+                assert_stands_off(theme, &what, square, ground, FAINTEST_READABLE);
+            }
+        }
+    }
+
+    #[test]
+    fn a_hovered_tab_stands_off_the_strip_the_shown_tab_and_the_x_on_it() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            let background = |section| drawn(theme, InterfaceColorKey::Background, section);
+            let strip = background(InterfaceSection::TabBar);
+            let fill = drawn(theme, InterfaceColorKey::Fill, InterfaceSection::TabBar);
+            let wash = strip.blend(fill);
+            let shown = background(InterfaceSection::TerminalTab);
+            assert_stands_off(theme, "on its strip", wash, strip, FAINTEST_READABLE);
+            assert_stands_off(theme, "beside the shown", wash, shown, FAINTEST_READABLE);
+            assert_stands_off(theme, "its X", wash.blend(fill), wash, FAINTEST_READABLE);
+            for section in [InterfaceSection::TerminalTab, InterfaceSection::FileTab] {
+                let ground = background(section);
+                let lit = ground.blend(fill);
+                assert_stands_off(theme, "a shown tab's X", lit, ground, FAINTEST_READABLE);
+            }
+        }
+    }
+
+    #[test]
+    fn a_selected_row_stands_off_its_sidebar_with_no_outline_under_every_built_in_theme() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            let section = InterfaceSection::ProjectsPanel;
+            let panel = drawn(theme, InterfaceColorKey::Background, section);
+            let wash = drawn(theme, InterfaceColorKey::SelectionBackground, section);
+            let selected = panel.blend(wash);
+            assert_stands_off(theme, "selected", selected, panel, FAINTEST_SELECTION);
+        }
+    }
+
+    #[test]
+    fn a_placeholder_buttons_edge_stands_off_its_ground_and_its_block() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            let color = |key| drawn(theme, key, InterfaceSection::Detail);
+            let ground = color(InterfaceColorKey::Background);
+            let block = ground.blend(color(InterfaceColorKey::BlockBackground));
+            let edge = block.blend(color(InterfaceColorKey::Border));
+            assert_stands_off(theme, "its ground", edge, ground, FAINTEST_READABLE);
+            assert_stands_off(theme, "its block", edge, block, FAINTEST_READABLE);
+        }
+    }
+
+    #[test]
+    fn a_find_matchs_text_can_be_read_under_every_built_in_theme() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            for (text, behind) in [
+                (
+                    TerminalColorKey::SearchForeground,
+                    TerminalColorKey::SearchBackground,
+                ),
+                (
+                    TerminalColorKey::SearchSelectedForeground,
+                    TerminalColorKey::SearchSelectedBackground,
+                ),
+            ] {
+                let [text, behind] =
+                    [text, behind].map(|key| Hsla::from(theme.terminal_rgb(key).unwrap()).to_rgb());
+                assert_stands_off(theme, "a match", text, behind, READABLE_LARGE_TEXT);
+            }
         }
     }
 

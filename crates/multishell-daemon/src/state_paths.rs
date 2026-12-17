@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use multishell_core::shared::text::{is_portable_name_character, portable_name, stable_hash};
+
 /// The longest variant name kept whole: `sun_path` holds 103 bytes, two of
 /// them the `.b` the socket binds under.
 const LONGEST_VARIANT_NAME: usize = 14;
@@ -137,31 +139,6 @@ fn debug_variant(name: Option<&str>) -> String {
     }
     let start = portable_name(name, CUT_VARIANT_NAME);
     format!(".debug-{start}-{:04x}", stable_hash(name) & 0xFFFF)
-}
-
-fn is_portable_name_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || character == '-' || character == '_'
-}
-
-/// The first `max_length` characters, each one a socket path cannot hold made `-`.
-fn portable_name(text: &str, max_length: usize) -> String {
-    text.chars()
-        .take(max_length)
-        .map(|it| {
-            if is_portable_name_character(it) {
-                it
-            } else {
-                '-'
-            }
-        })
-        .collect()
-}
-
-/// FNV-1a of the UTF-8, the same every launch, which `std`'s hasher is not.
-pub(crate) fn stable_hash(text: &str) -> u32 {
-    text.bytes().fold(2_166_136_261, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
-    })
 }
 
 #[cfg(test)]

@@ -64,6 +64,15 @@ impl BoardLane {
         }
     }
 
+    pub(crate) fn title_in_sentence(self) -> String {
+        match self {
+            BoardLane::Waiting => t!("lane-waiting-in-sentence"),
+            BoardLane::Working => t!("lane-working-in-sentence"),
+            BoardLane::Done => t!("lane-done-in-sentence"),
+            BoardLane::Idle => t!("lane-idle-in-sentence"),
+        }
+    }
+
     /// As `board list` spells it.
     pub(crate) fn word(self) -> &'static str {
         match self {

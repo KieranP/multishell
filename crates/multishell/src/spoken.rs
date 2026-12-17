@@ -295,12 +295,17 @@ pub(crate) fn agents_dashboard(is_selected: bool, counts: &[(BoardLane, usize)])
     if is_selected {
         parts.push(t!("spoken-selected"));
     }
-    parts.extend(
-        counts
-            .iter()
-            .filter(|(lane, _)| lane.header_state().is_some())
-            .map(|&(lane, count)| t!("spoken-lane-count", count = count, lane = lane.title())),
-    );
+    let said = counts
+        .iter()
+        .filter(|(lane, _)| lane.header_state().is_some())
+        .map(|&(lane, count)| {
+            let lane = lane.title_in_sentence();
+            t!("spoken-lane-count", count = count, lane = lane)
+        });
+    parts.extend(said);
+    if counts.is_empty() {
+        parts.push(t!("spoken-nothing-running"));
+    }
     parts.join(", ")
 }
 
@@ -652,7 +657,11 @@ mod tests {
         ];
         assert_eq!(
             agents_dashboard(true, &counts),
-            "Agents Dashboard, selected, 2 Waiting on you, 1 Working, 0 Done"
+            "Agents Dashboard, selected, 2 waiting on you, 1 working, 0 done"
+        );
+        assert_eq!(
+            agents_dashboard(false, &[]),
+            "Agents Dashboard, nothing running"
         );
     }
 

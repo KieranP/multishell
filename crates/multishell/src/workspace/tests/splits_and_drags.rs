@@ -143,12 +143,57 @@ fn a_divider_held_by_its_edge_moves_by_what_the_pointer_does() {
 }
 
 impl Keyed {
+    fn click_divider(&mut self, divider: &'static str, clicks: usize) {
+        self.cx.run_until_parked();
+        let position = self.center(divider);
+        for click_count in 1..=clicks {
+            self.cx.simulate_event(gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                click_count,
+                ..gpui::MouseDownEvent::default()
+            });
+            self.cx.simulate_event(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                click_count,
+                ..gpui::MouseUpEvent::default()
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
     fn group_weights(&mut self) -> Vec<f64> {
         self.saved(|workspace| {
             let groups = workspace.groups_in(Path::new(REPOSITORY));
             groups.map(|group| group.weight).collect()
         })
     }
+}
+
+#[test]
+fn a_double_click_on_a_divider_gives_every_pane_or_group_of_its_split_an_equal_share() {
+    let mut split = Keyed::over_one_split(&[SplitAxis::Horizontal; 2]);
+    let tab = split.tab().id;
+    split.cx.update(|_, cx| {
+        change(cx, |store| {
+            store.set_split_weights(&[3.0, 1.0, 2.0], &[], tab)
+        });
+    });
+    let mut grouped = Keyed::over_two_groups();
+    grouped.cx.update(|_, cx| {
+        change(cx, |store| {
+            store.set_group_weights(&[1.0, 3.0], Path::new(REPOSITORY))
+        });
+    });
+
+    split.click_divider("pane-divider 1", 1);
+    assert_eq!(split.tab().root.weights_at(&[]).unwrap(), [3.0, 1.0, 2.0]);
+    split.click_divider("pane-divider 1", 2);
+    grouped.click_divider("group-divider 1", 2);
+
+    assert_eq!(split.tab().root.weights_at(&[]).unwrap(), [1.0; 3]);
+    assert_eq!(grouped.group_weights(), [1.0; 2]);
 }
 
 #[test]

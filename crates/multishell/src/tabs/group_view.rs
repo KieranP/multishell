@@ -4,17 +4,18 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels, Point, Role, Size,
-    div, prelude::*, px, svg,
+    AnyElement, ClickEvent, Context, Div, DragMoveEvent, ElementId, Hsla, IntoElement, Pixels,
+    Point, Role, Size, Stateful, div, prelude::*, px, svg,
 };
 use multishell_core::model::tabs::{GroupId, PaneNode, TabId};
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement, aligned_weights};
 
 use super::navigation::shows_focus_ring;
-use super::split_drag::{DraggedDivider, SplitDrag, SplitIdentity};
+use super::split_drag::{DraggedDivider, SplitDrag, SplitIdentity, save_split_weights};
 use super::split_math::{
-    MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, SPLIT_LINE_THICKNESS, available, can_halve, sizes,
+    MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, SPLIT_LINE_THICKNESS, available, can_halve,
+    evened, sizes,
 };
 use super::tab_area::{GroupView, StripTab, TabArea, TabDrop, active_pane};
 use super::tab_drag::{
@@ -64,24 +65,14 @@ impl TabArea {
             .flex()
             .flex_row()
             .size_full()
-            .on_drag_move(self.divider_mover(identity.clone(), saved, cx));
+            .on_drag_move(self.divider_mover(identity.clone(), saved.clone(), cx));
         for (index, group) in groups.iter().enumerate() {
             if index > 0 {
-                row = row.child(
-                    split_divider(
-                        ElementId::NamedInteger("group-divider".into(), index as u64),
-                        SplitAxis::Horizontal,
-                        look.divider,
-                    )
-                    .debug_selector(move || format!("group-divider {index}"))
-                    .on_drag(
-                        DraggedDivider {
-                            identity: identity.clone(),
-                            index: index - 1,
-                        },
-                        |_, _, _, cx| cx.new(|_| EmptyDragPreview),
-                    ),
-                );
+                let id = ElementId::NamedInteger("group-divider".into(), index as u64);
+                let divider = self
+                    .divider(id, &identity, index - 1, &saved, look, cx)
+                    .debug_selector(move || format!("group-divider {index}"));
+                row = row.child(divider);
             }
             let width = widths[index] as f32;
             let spoken_position = tab_group(index + 1, groups.len(), group.is_focused);
@@ -131,6 +122,33 @@ impl TabArea {
             .as_ref()
             .and_then(|drag| drag.shown_weights(identity, saved))
             .map_or_else(|| saved.to_vec(), <[f64]>::to_vec)
+    }
+
+    /// The divider after `index` in its split: dragged to resize the two sides of it,
+    /// double clicked to even out the whole split.
+    fn divider(
+        &self,
+        id: ElementId,
+        identity: &SplitIdentity,
+        index: usize,
+        saved: &[f64],
+        look: PaneLook,
+        cx: &mut Context<TabArea>,
+    ) -> Stateful<Div> {
+        let dragged = DraggedDivider {
+            identity: identity.clone(),
+            index,
+        };
+        let (owner, even) = (identity.owner.clone(), evened(saved));
+        split_divider(id, identity.axis, look.divider)
+            .on_drag(dragged, |_, _, _, cx| cx.new(|_| EmptyDragPreview))
+            .on_click(cx.listener(move |area, event: &ClickEvent, _, cx| {
+                if event.click_count() == 2
+                    && let Some(even) = &even
+                {
+                    save_split_weights(&owner, even, area.worktree(), cx);
+                }
+            }))
     }
 
     /// What a split's container does as one of its own dividers is dragged.
@@ -291,21 +309,15 @@ impl TabArea {
             .size_full()
             .when(axis == SplitAxis::Horizontal, |split| split.flex_row())
             .when(axis == SplitAxis::Vertical, |split| split.flex_col())
-            .on_drag_move(self.divider_mover(identity.clone(), saved, cx));
+            .on_drag_move(self.divider_mover(identity.clone(), saved.clone(), cx));
         for (index, child) in children.iter().enumerate() {
             if index > 0 {
                 let name = format!("pane-divider-{tab}-{path:?}-{index}");
-                split = split.child(
-                    split_divider(ElementId::Name(name.into()), axis, look.divider)
-                        .debug_selector(move || format!("pane-divider {index}"))
-                        .on_drag(
-                            DraggedDivider {
-                                identity: identity.clone(),
-                                index: index - 1,
-                            },
-                            |_, _, _, cx| cx.new(|_| EmptyDragPreview),
-                        ),
-                );
+                let id = ElementId::Name(name.into());
+                let divider = self
+                    .divider(id, &identity, index - 1, &saved, look, cx)
+                    .debug_selector(move || format!("pane-divider {index}"));
+                split = split.child(divider);
             }
             let mut child_path = path.clone();
             child_path.push(index);

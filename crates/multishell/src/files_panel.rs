@@ -869,6 +869,7 @@ impl FilesPanel {
                     Some(answer) => panel.land_search(&worktree, query, answer, cx),
                     None => state.search.opens_on_landing = false,
                 }
+                panel.search_again_if_stale(cx);
             });
         }));
         cx.notify();

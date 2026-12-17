@@ -9,17 +9,14 @@ pub fn is_portable_name_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '-' || character == '_'
 }
 
-/// The first `max_length` characters of `text`, each one a file name or
-/// socket path cannot hold made `-`.
+/// The first `max_length` characters of `text` as a reader counts them, each one a
+/// file name or socket path cannot hold made `-`.
 pub fn portable_name(text: &str, max_length: usize) -> String {
-    text.chars()
+    text.graphemes(true)
         .take(max_length)
-        .map(|it| {
-            if is_portable_name_character(it) {
-                it
-            } else {
-                '-'
-            }
+        .map(|it| match it.chars().all(is_portable_name_character) {
+            true => it,
+            false => "-",
         })
         .collect()
 }
@@ -88,6 +85,11 @@ mod tests {
         assert!(folded_contains("feat/Café-menu", "cafe"));
         assert!(folded_contains("Widgets", "DGE"));
         assert!(!folded_contains("widgets", "gadget"));
+    }
+
+    #[test]
+    fn a_letter_and_its_combining_marks_are_one_character_of_a_portable_name() {
+        assert_eq!(portable_name("cafe\u{301}-menu", 6), "caf--m");
     }
 
     #[test]

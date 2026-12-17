@@ -19,6 +19,11 @@ if ! container volume inspect "$registry" > /dev/null 2>&1; then
   container run --rm --dns "$dns" -v "$root:/src" -v "$registry:/usr/local/cargo/registry" \
     -w /src "$image" cargo fetch --locked
 fi
+# The ssh check adds a user and starts sshd, which only root may.
+case "${1:-}" in
+*/ssh-install-check.sh) ;;
+*) set -- Scripts/linux/as-tester.sh "$@" ;;
+esac
 # Each container is its own VM, 1 GB by default; linking the app's tests
 # with 3.8 GB got the linker killed.
 exec container run --rm --init --dns "$dns" \

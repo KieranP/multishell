@@ -3,12 +3,14 @@
 
 use std::path::Path;
 
+use gpui::App;
 use multishell_core::model::tabs::{GroupId, PaneNode, TabId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::layout::SplitAxis;
 use uuid::Uuid;
 
 use super::split_math::{MINIMUM_PANE_LENGTH, available, transferring};
+use crate::workspace_state::change;
 
 /// Which split a divider belongs to: a worktree's groups, or the split at
 /// `path` down a tab's pane tree.
@@ -52,6 +54,22 @@ impl SplitIdentity {
                 .collect(),
         }
     }
+}
+
+pub(crate) fn save_split_weights(
+    owner: &SplitOwner,
+    weights: &[f64],
+    worktree: &Path,
+    cx: &mut App,
+) {
+    change(cx, |store| match owner {
+        SplitOwner::Groups => {
+            store.set_group_weights(weights, worktree);
+        }
+        SplitOwner::Panes { tab, path } => {
+            store.set_split_weights(weights, path, *tab);
+        }
+    });
 }
 
 /// What a divider's drag carries.
