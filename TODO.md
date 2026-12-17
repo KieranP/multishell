@@ -30,10 +30,8 @@ To look at on screen, as no test can show it:
   them a snap.
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
-- The banner's sound and click in the signed app (19b).
-- Quit from the Dock's menu with a shell open: the question comes up, Cancel
-  keeps the app and Quit ends it. The same for a log out, whose Cancel calls the
-  log out off. Tests reach as far as AppKit's question to the app.
+- A log out with a shell open: it asks as the Dock's Quit does, which was seen on
+  2026-12-17, and Cancel calls the log out off.
 - A sixth mouse button in a program that tracks the mouse, if a mouse has one.
 - A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
   outside a test.
@@ -841,8 +839,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 19. Packaging</summary>
+<details>
+<summary>[x] 19. Packaging</summary>
 
 - [x] 19a. The macOS .app from the Makefile:
   - [x] Icon, Info.plist with the privacy strings and automatic graphics
@@ -852,11 +850,11 @@ capture.sh does.
   - [x] The debug variant from the worktree's name, with its own bundle id.
   - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
-- [ ] 19b. Signing:
+- [x] 19b. Signing:
   - [x] With a stable local identity, else ad hoc, under the hardened runtime
         and with the entitlements.
-  - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
-        click the banner: none has been posted yet.
+  - [x] 10h's banner and its sound in the signed app, in front and behind, and a
+        click opening its tab, seen by the owner on 2026-12-17.
 - [x] 19c. The Linux binary and `multishell.desktop`.
 - [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.

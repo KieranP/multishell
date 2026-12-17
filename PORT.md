@@ -32,11 +32,8 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, steps 1 to 17, 20 and 21 of TODO.md's 23 are
-done. What is open:
+As of 2026-12-17, every one of TODO.md's 23 steps is done but 22. What is open:
 
-- **19. Packaging**: the banner's sound and click in the signed app, which takes
-  the owner at the Mac.
 - **22. Final comparison**. The parity sweep (22e) is done: it read the whole
   Swift app four times. Every Swift shot has been compared with ours; the
   dialogs, which have none, and Linux are left. Heavy terminal output is as fast
