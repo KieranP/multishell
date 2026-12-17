@@ -40,6 +40,8 @@ when 22 and 24 are; 25 and 26 come after it. What is open:
   dialogs, which have none, and Linux are left. Heavy terminal output is as fast
   as Swift's, for 1.4 times its CPU. An idle shell still costs more, 0.13% of a
   core against 0.05%, and scrolling and frame times are not measured (22f).
+  A fifth read of the Swift app found twelve small differences, still to fix
+  (22g).
 - **24. Last checks**: the whole test suite on both systems, since each merge
   has run only its own tests, then the final code review.
 - **25. Remote pull requests and CI**: `gh` and `circleci` run on this machine

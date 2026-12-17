@@ -33,6 +33,8 @@ To look at on screen, as no test can show it:
 - A log out with a shell open: it asks as the Dock's Quit does, which was seen
   on 2026-12-17, and Cancel calls the log out off.
 - A sixth mouse button in a program that tracks the mouse, if a mouse has one.
+- The Window menu beside the Swift app's: whether Swift's has Bring All to Front
+  and, with Option held, Minimize All. Ours lists Minimize and Zoom.
 - A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
   outside a test.
 - The pull request and CI pages against real `gh` and `circleci` logins, a merge
@@ -877,7 +879,9 @@ capture.sh does.
   - [x] Every view in the Swift set laid over ours again: every Settings page
         and every main window view, most in both themes.
   - [x] The rendered Markdown and SVG tabs against theirs, in both themes.
-  - [ ] The dialogs, of which the Swift set has no shot.
+  - [ ] The dialogs, popovers and open menus, of which the Swift set has no shot.
+        The owner was asked on 2026-12-17 to take them by hand, into
+        `.build/screenshots/swift-by-hand/`.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
 - [x] 22e. A sweep for anything missed, area by area, against main's source, not
@@ -976,6 +980,40 @@ capture.sh does.
         large repository, which Swift refuses to list while covered.
   - [ ] The static Linux helper against a glibc one on an idle machine, to
         settle its allocator (develop/build/helper-builds.md).
+- [ ] 22g. What a fifth read of the Swift app found on 2026-12-17, each seen in
+      both sources and none tried in the running apps:
+  - [ ] A worktree is trashed or deleted as its removal question said. Ours
+        reads the Trash setting again after the answer, so a switch while the
+        question is up can delete what it said would be trashed
+        (`worktrees/removal.rs`).
+  - [ ] `projects add` refuses with the alert's words, such as no git or a host
+        that cannot be reached. Ours says only that the path was not added
+        (`window_requests.rs`).
+  - [ ] A file or All changes tab chosen in the quick switcher opens its
+        collapsed project, so its row shows (`Workspace::show_tab`).
+  - [ ] The sidebar's list has a scroll bar, and so has the Agents Dashboard
+        sideways where its columns do not fit.
+  - [ ] The Settings scope menu scrolls. Ours runs off the window past about 27
+        projects (`settings/sidebar.rs`).
+  - [ ] The text of an agent hook's Show popover can be selected
+        (`settings/agent_hooks.rs`).
+  - [ ] `clipboard-codepoint-map` in the Ghostty file changes copied text, and
+        `clipboard-write-limit-bytes` caps a program's write. Ours reads
+        neither; CONFIG.md lists them once it does.
+  - [ ] Under the sidebar's filter, Rename and going to a pane, file or worktree
+        undo only a collapse made under that filter. Ours leaves the project
+        open once the filter is cleared.
+  - [ ] A project removed and added again starts with its Hidden section closed
+        and not collapsed under the filter (`projects::remove_project`).
+  - [ ] `config global set notifications.done true` asks for permission at once,
+        as the toggle does. Ours asks at the first banner.
+  - [ ] `preferredAgentID` and `preferredEditorID` set to `none`, and
+        `defaultShell` to `login`, read back as `null`.
+  - [ ] "No agent in this worktree" under a narrow panel has a tooltip with the
+        whole text (`handoff/send_foot.rs`).
+  - [ ] Not read this time: hook installation and the agents' own files, the
+        session state rules, word diffs, highlighting past its language tables,
+        dragging tabs, and the words of alerts and the helper's usage.
 
 </details>
 
