@@ -49,73 +49,6 @@ To run once:
 </details>
 
 <details open>
-<summary><b>Before the port is called done</b></summary>
-
-- The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670; since then lint and the tests near each change have, last at
-  fd3f70c4. On macOS the whole suite last ran after 17f; each merge since has
-  run only the tests near it, 1,597 at c048d76b.
-- Four tests that failed once on 2026-12-17 and passed when run again, with no
-  cause found for any:
-  - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
-    runs. Perhaps it pushes before FSEvents is live.
-  - `a_branch_whose_only_commit_is_a_merge_of_the_trunk_is_not_merged` got no
-    verdict, so a git read failed or did not start.
-  - `the_app_beside_the_helper_is_started_and_open_returns_once_it_answers` and
-    `each_command_asks_for_what_its_words_say` each timed out after 30 seconds.
-- The linker says the app's debug test binary holds more unwind data than its
-  compact table can index. Check the release build does not say so.
-- A code review and cleanup pass over the whole branch.
-- The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
-  would take from them have landed, but for 18c.
-
-</details>
-
-<details open>
-<summary><b>After everything else</b></summary>
-
-- [ ] A remote project's pull requests and CI read with this machine's `gh` and
-      `circleci`, as the owner asked on 2026-12-17. Today the project's host
-      runs them, so each host needs both installed and signed in, and neither
-      updates while its connection is down.
-  - [ ] Find how each tool is told its repository with no checkout here: `gh`
-        takes `--repo`; `circleci` is not checked.
-  - [ ] The host still sends what only it has: remotes, branches, upstreams,
-        tips, and whether a checkout has a CircleCI configuration. The last of
-        them are kept while it is away.
-  - [ ] Pushing a branch and asking git what came after a merge stay on the
-        host.
-- [ ] Crates taken out of the app's, which is 167,000 lines with its tests
-      and compiles whole at any edit (owner's yes, 2026-12-17). Time a rebuild
-      after a one-line edit first and again after each.
-  - [ ] The shared controls: `components` with `theme`, 10,700 lines, so the
-        compiler holds the rule that a control knows no feature. They use 11
-        other modules, such as text sizes and wording, which move along or are
-        passed in.
-  - [ ] `platform`, 2,900 lines: one crate with the macOS and Linux code side by
-        side, so each call has one signature (owner's yes, 2026-12-17). It holds
-        all the app's `unsafe`, which the app's crate can then forbid. Wording
-        and error logging are passed in. After the controls.
-  - [ ] The window's terminal whole, parsing and drawing (owner's wish): the
-        screen, selection, links, keys, fonts, Ghostty's settings and the grid's
-        painters, 21,800 lines. The app keeps what ties a pane to its session,
-        host, tab, alerts and menus, and passes in colours and sizes. After step
-        3 and the two above, which it uses.
-  - [ ] `multishell-git` out of the daemon's crate: the 8,000 lines that run git
-        and read its answers, which the daemon then uses (owner's yes,
-        2026-12-17). The wire protocol carries git's types, so git may not use
-        it back: `SessionExit` and `wire_path` move below both, and turning a
-        git failure into a `RequestFailure` moves to the protocol. Running a
-        program (`process`, `bounded_run`, `executable`, 950 lines) goes in a
-        crate under git and the daemon, which both need it. It waits for none of
-        the others.
-  - The daemon's own screen stays in the daemon: a host with no display runs it,
-    so it can link nothing that draws.
-  - `multishell-webview` stays a crate: it alone may reach the network.
-
-</details>
-
-<details open>
 <summary><b>Open issues</b></summary>
 
 None.
@@ -1059,5 +992,81 @@ capture.sh does.
   - [x] dependencies.md.
   - [x] The rest of Docs/develop, and the Docs/DEVELOP.md table.
   - [x] Docs/design, where Swift is named only as the reason for a choice.
+
+</details>
+
+<details open>
+<summary>[ ] 24. Last checks, before the port is called done</summary>
+
+- [ ] 24a. The full test suites once more. On Linux, all 5,573 tests passed on
+      2026-12-17 at abe53670; since then lint and the tests near each change
+      have, last at fd3f70c4. On macOS the whole suite last ran after 17f; each
+      merge since has run only the tests near it, 1,597 at c048d76b.
+- [ ] 24b. Four tests that failed once on 2026-12-17 and passed when run again,
+      with no cause found for any:
+  - [ ] `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once
+        in 15 runs. Perhaps it pushes before FSEvents is live.
+  - [ ] `a_branch_whose_only_commit_is_a_merge_of_the_trunk_is_not_merged` got
+        no verdict, so a git read failed or did not start.
+  - [ ] `the_app_beside_the_helper_is_started_and_open_returns_once_it_answers`
+        timed out after 30 seconds.
+  - [ ] `each_command_asks_for_what_its_words_say` timed out after 30 seconds.
+- [ ] 24c. The linker says the app's debug test binary holds more unwind data
+      than its compact table can index. Check the release build does not say so.
+- [ ] 24d. A code review and cleanup pass over the whole branch.
+- [ ] 24e. The parked code deleted: `.build/wip/` and `.build/reference/`. The
+      steps that would take from them have landed, but for 18c.
+
+</details>
+
+<details open>
+<summary>[ ] 25. After the port: remote pull requests and CI read from here</summary>
+
+A remote project's pull requests and CI read with this machine's `gh` and
+`circleci`, as the owner asked on 2026-12-17. Today the project's host runs
+them, so each host needs both installed and signed in, and neither updates while
+its connection is down.
+
+- [ ] 25a. Find how each tool is told its repository with no checkout here: `gh`
+      takes `--repo`; `circleci` is not checked.
+- [ ] 25b. The host still sends what only it has: remotes, branches, upstreams,
+      tips, and whether a checkout has a CircleCI configuration. The last of
+      them are kept while it is away.
+- [ ] 25c. Pushing a branch and asking git what came after a merge stay on the
+      host.
+
+</details>
+
+<details open>
+<summary>[ ] 26. After the port: crates split out</summary>
+
+The app's crate is 167,000 lines with its tests and compiles whole at any edit
+(owner's yes, 2026-12-17). Time a rebuild after a one-line edit first and again
+after each.
+
+- [ ] 26a. The shared controls: `components` with `theme`, 10,700 lines, so the
+      compiler holds the rule that a control knows no feature. They use 11 other
+      modules, such as text sizes and wording, which move along or are passed
+      in.
+- [ ] 26b. `platform`, 2,900 lines: one crate with the macOS and Linux code side
+      by side, so each call has one signature (owner's yes, 2026-12-17). It
+      holds all the app's `unsafe`, which the app's crate can then forbid.
+      Wording and error logging are passed in. After 26a.
+- [ ] 26c. The window's terminal whole, parsing and drawing (owner's wish): the
+      screen, selection, links, keys, fonts, Ghostty's settings and the grid's
+      painters, 21,800 lines. The app keeps what ties a pane to its session,
+      host, tab, alerts and menus, and passes in colours and sizes. After 26a
+      and 26b, which it uses.
+- [ ] 26d. `multishell-git` out of the daemon's crate: the 8,000 lines that run
+      git and read its answers, which the daemon then uses (owner's yes,
+      2026-12-17). The wire protocol carries git's types, so git may not use it
+      back: `SessionExit` and `wire_path` move below both, and turning a git
+      failure into a `RequestFailure` moves to the protocol. Running a program
+      (`process`, `bounded_run`, `executable`, 950 lines) goes in a crate under
+      git and the daemon, which both need it. It waits for none of the others.
+
+The daemon's own screen stays in the daemon: a host with no display runs it, so
+it can link nothing that draws. `multishell-webview` stays a crate: it alone may
+reach the network.
 
 </details>

@@ -32,17 +32,19 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, every one of TODO.md's 23 steps is done but 22. What is open:
+As of 2026-12-17, steps 1 to 21 and 23 of TODO.md are done. The port is done
+when 22 and 24 are; 25 and 26 come after it. What is open:
 
 - **22. Final comparison**. The parity sweep (22e) is done: it read the whole
   Swift app four times. Every Swift shot has been compared with ours; the
   dialogs, which have none, and Linux are left. Heavy terminal output is as fast
   as Swift's, for 1.4 times its CPU. An idle shell still costs more, 0.13% of a
   core against 0.05%, and scrolling and frame times are not measured (22f).
-- **Last checks**: the whole test suite on both systems, since each merge has
-  run only its own tests, then the final code review.
-- **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
-  run on this machine for remote projects, and the crates to split out.
+- **24. Last checks**: the whole test suite on both systems, since each merge
+  has run only its own tests, then the final code review.
+- **25. Remote pull requests and CI**: `gh` and `circleci` run on this machine
+  for remote projects.
+- **26. Crates** to take out of the app's and the daemon's.
 
 No work is in progress. The next is the idle shell's cost; 22f says what to try
 first. Nothing has been changed for it yet.
