@@ -1,6 +1,8 @@
 //! A whole terminal as bytes, which a session sends an app that attaches: both
 //! ends of the format. See Docs/design/terminals/reattaching.md.
 
+mod newest_pixels;
+
 use std::io::{self, Read, Write};
 
 use flate2::Compression;
@@ -14,6 +16,9 @@ use tokio::task::spawn_blocking;
 
 use crate::client::SessionUpdate;
 use crate::process_log::log_error;
+use crate::protocol::DEFAULT_IMAGE_STORAGE_LIMIT;
+
+use newest_pixels::NewestPixels;
 
 /// What libghostty writes ahead of the first record: its name and a version.
 const ENVELOPE_LENGTH: usize = 10;
@@ -22,7 +27,6 @@ const RECORD_HEADER_LENGTH: usize = 10;
 const PAGE_HEADER_LENGTH: usize = 20;
 const TERMINAL_TAG: u16 = 1;
 const PAGE_TAG: u16 = 3;
-const IMAGE_PIXELS_TAG: u16 = 9;
 const ZLIB_FIRST_BYTE: u8 = 0x78;
 /// Half the bytes of level 1 for twice its time; level 6 takes five times it.
 const COMPRESSION_LEVEL: u32 = 3;
@@ -30,6 +34,10 @@ const COMPRESSION_LEVEL: u32 = 3;
 /// libghostty's own limit on an image command, the longest sequence it holds.
 const LONGEST_UNFINISHED_SEQUENCE: usize = 65 * 1024 * 1024;
 const LONGEST_SNAPSHOT: u64 = 256 * 1024 * 1024;
+/// One 4K image and a few small ones.
+const PIXELS_IN_A_SNAPSHOT: usize = 40_000_000;
+/// No other pane of the host is answered while they cross: 6 s at 10 Mbit/s if none compress.
+const PIXELS_ACROSS_SSH: usize = 8_000_000;
 const MOST_MEMORY_CLAIMED: u64 = 1024 * 1024 * 1024;
 /// A snapshot of more could pass the two limits above, and the app would refuse it whole.
 pub(crate) const MOST_SCROLLBACK_BYTES: usize = 200_000_000;
@@ -53,11 +61,11 @@ pub(crate) fn allow_snapshots_of(terminal: &mut Terminal<'_>) -> Result<(), Erro
 }
 
 /// Both screens, the scrollback, the modes and any sequence left unfinished.
-/// Images keep their places and lose their pixels.
+/// Every image keeps its place, and the newest their pixels.
 pub fn taken_of(terminal: &mut Terminal<'_>) -> Result<Vec<u8>, Error> {
-    let mut records = RecordsWithoutPixels::default();
+    let mut records = NewestPixels::up_to(PIXELS_IN_A_SNAPSHOT);
     terminal.encode_snapshot(&mut records)?;
-    Ok(records.kept)
+    Ok(records.snapshot())
 }
 
 /// The bytes may come from another host, so what libghostty takes on their word
@@ -66,10 +74,11 @@ pub fn restored(snapshot: &[u8]) -> Result<Terminal<'static>, SnapshotError> {
     check_pages(snapshot)?;
     let mut decoder = Decoder::new_buf(snapshot)?;
     decoder.set_max_continuation_bytes(LONGEST_UNFINISHED_SEQUENCE)?;
+    decoder.set_kitty_image_storage_limit(DEFAULT_IMAGE_STORAGE_LIMIT.into())?;
     Ok(decoder.decode()?)
 }
 
-/// For a network between the two ends; `expanded` undoes it.
+/// For a network between the two ends, with fewer pixels; `expanded` undoes the rest.
 pub(crate) async fn compressed(snapshot: Vec<u8>) -> Vec<u8> {
     spawn_blocking(move || deflated(&snapshot).unwrap_or(snapshot))
         .await
@@ -93,8 +102,10 @@ pub(crate) async fn expanded(snapshot: Vec<u8>) -> Vec<u8> {
 }
 
 fn deflated(snapshot: &[u8]) -> io::Result<Vec<u8>> {
+    let mut records = NewestPixels::up_to(PIXELS_ACROSS_SSH);
+    records.write_all(snapshot)?;
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(COMPRESSION_LEVEL));
-    encoder.write_all(snapshot)?;
+    encoder.write_all(&records.snapshot())?;
     encoder.finish()
 }
 
@@ -120,74 +131,6 @@ impl RecordHeader {
             tag: u16::from_le_bytes([tag0, tag1]),
             payload_length: u32::from_le_bytes([a, b, c, d]) as usize,
         }
-    }
-}
-
-/// Holds an encoder's records back from a copy of every image's pixels.
-struct RecordsWithoutPixels {
-    kept: Vec<u8>,
-    header: Vec<u8>,
-    left_in_payload: usize,
-    drops_payload: bool,
-}
-
-impl Default for RecordsWithoutPixels {
-    fn default() -> Self {
-        RecordsWithoutPixels {
-            kept: Vec::new(),
-            header: Vec::with_capacity(RECORD_HEADER_LENGTH),
-            left_in_payload: ENVELOPE_LENGTH,
-            drops_payload: false,
-        }
-    }
-}
-
-impl RecordsWithoutPixels {
-    fn take_header(&mut self, piece: &[u8]) {
-        self.header.extend_from_slice(piece);
-        let Some(whole) = self.header.first_chunk() else {
-            return;
-        };
-        let header = RecordHeader::read(*whole);
-        self.left_in_payload = header.payload_length;
-        self.drops_payload = header.tag == IMAGE_PIXELS_TAG;
-        if !self.drops_payload {
-            self.kept.extend_from_slice(&self.header);
-        }
-        self.header.clear();
-    }
-
-    fn take_payload(&mut self, piece: &[u8]) {
-        self.left_in_payload -= piece.len();
-        if !self.drops_payload {
-            self.kept.extend_from_slice(piece);
-        }
-    }
-}
-
-impl Write for RecordsWithoutPixels {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let mut left = bytes;
-        while !left.is_empty() {
-            let is_header = self.left_in_payload == 0;
-            let wanted = if is_header {
-                RECORD_HEADER_LENGTH - self.header.len()
-            } else {
-                self.left_in_payload
-            };
-            let (piece, later) = left.split_at(wanted.min(left.len()));
-            if is_header {
-                self.take_header(piece);
-            } else {
-                self.take_payload(piece);
-            }
-            left = later;
-        }
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -324,30 +267,6 @@ mod tests {
         let mut again = restored(&snapshot_of(original)).unwrap();
         again.vt_write(b"1mb");
         assert_eq!(lines(&again).trim_end(), "ab");
-    }
-
-    #[test]
-    fn an_images_pixels_are_left_out() {
-        let pixels = [0x5a; 64 * 64 * 4];
-        let mut original = terminal();
-        original
-            .set_kitty_image_storage_limit(Some(1 << 20))
-            .unwrap();
-        original.resize(20, 4, 8, 16).unwrap();
-        original.vt_write(
-            &[
-                b"\x1b_Ga=T,f=32,s=64,v=64,i=7;".as_slice(),
-                base64::Engine::encode(&base64::prelude::BASE64_STANDARD, pixels).as_bytes(),
-                b"\x1b\\after",
-            ]
-            .concat(),
-        );
-        let mut whole = Vec::new();
-        original.encode_snapshot(&mut whole).unwrap();
-        let snapshot = snapshot_of(original);
-        assert!(whole.len() > pixels.len());
-        assert!(snapshot.len() + pixels.len() <= whole.len());
-        assert!(lines(&restored(&snapshot).unwrap()).contains("after"));
     }
 
     #[test]

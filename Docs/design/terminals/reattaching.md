@@ -12,8 +12,11 @@ crate.
 - **This app's colours and limits win over the host's.** The snapshot has the
   defaults of the terminal it was taken of, and the app sets its own again. A
   colour the program chose stays.
-- **An image keeps its place and loses its pixels**, so it is not drawn until
-  the program sends it again. One 4K picture is 33 MB.
+- **The newest images come back with their pixels**, up to 40 MB of them here
+  and 8 MB over ssh, before compression. One 4K picture is 33 MB, and no other
+  pane of a host is answered while a snapshot crosses: 8 MB that will not
+  compress takes 6 seconds at 10 Mbit/s. An older image keeps its place and is
+  drawn once the program sends it again.
 - **The format does not depend on the machine.** libghostty writes every number
   little-endian and turns its cells into a fixed layout where the machine's
   differs, so an x86 Linux host and an arm64 Mac read each other's. Its version

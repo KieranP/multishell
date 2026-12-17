@@ -22,9 +22,8 @@ says where each image goes; this app draws them. Newest at the bottom.
 - **Shared memory on a Mac is read by a libghostty terminal made for it.**
   Darwin only lets it be mapped, which no safe call does. A PNG in it reaches
   the app as decoded pixels. On Linux it is a file and is read as one.
-- **A reattach shows no images until the program sends them again**, as after
-  the app restarts. The snapshot the app gets has their places and no pixels
-  (reattaching.md).
+- **A reattach shows the newest images at once**, and the rest when the program
+  sends them again (reattaching.md).
 - **A PNG's size is read from its header first.** libghostty checks its limit of
   10,000 pixels a side only after decoding, so a small file claiming a huge size
   would get the memory before it was refused. One at the limit still takes 400
