@@ -37,15 +37,18 @@ As of 2026-12-17, every one of TODO.md's 23 steps is done but 22. What is open:
 - **22. Final comparison**. The parity sweep (22e) is done: it read the whole
   Swift app four times. Every Swift shot has been compared with ours; the
   dialogs, which have none, and Linux are left. Heavy terminal output is as fast
-  as Swift's, for 1.4 times its CPU. An idle shell still costs more (22f).
+  as Swift's, for 1.4 times its CPU. An idle shell still costs more, 0.13% of a
+  core against 0.05%, and scrolling and frame times are not measured (22f).
 - **Last checks**: the whole test suite on both systems, since each merge has
   run only its own tests, then the final code review.
 - **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
   run on this machine for remote projects, and the crates to split out.
 
-No work is in progress. The next is the rest of 22.
+No work is in progress. The next is the idle shell's cost; 22f says what to try
+first. Nothing has been changed for it yet.
 
-Before a final comparison, `git log rust..main` says what `main` has gained.
+Before a final comparison, `git log rust..main` says what `main` has gained. On
+2026-12-17 it lists only eda96a3d, which is ported.
 
 New work goes in a worktree made from `rust` under `.claude/worktrees/` of the
 main checkout, on a `port-*` branch, and is listed here while it is open.
@@ -116,7 +119,8 @@ shape the work:
 - **Crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
   binary (helper and `multishell daemon`), `multishell-core` (the state file's
   model and store, which the daemon and the app both read),
-  `multishell-highlight`, `multishell-packaging` and `multishell-test-support`.
+  `multishell-highlight`, `multishell-packaging`, `multishell-webview` (the
+  Mac's rendered page) and `multishell-test-support`.
 - **No panics outside tests, and `unsafe` only where nothing safe will do.**
   Lint denies `unsafe_code`, `unwrap_used`, `expect_used`, `panic` and
   `unreachable`; root `clippy.toml` allows the last four in tests. Reach for

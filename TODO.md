@@ -30,8 +30,8 @@ To look at on screen, as no test can show it:
   them a snap.
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
-- A log out with a shell open: it asks as the Dock's Quit does, which was seen on
-  2026-12-17, and Cancel calls the log out off.
+- A log out with a shell open: it asks as the Dock's Quit does, which was seen
+  on 2026-12-17, and Cancel calls the log out off.
 - A sixth mouse button in a program that tracks the mouse, if a mouse has one.
 - A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
   outside a test.
@@ -52,8 +52,8 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670; since then lint and the tests near each change have, 1,855 at
-  c048d76b. On macOS the whole suite last ran after 17f; each merge since has
+  at abe53670; since then lint and the tests near each change have, last at
+  fd3f70c4. On macOS the whole suite last ran after 17f; each merge since has
   run only the tests near it, 1,597 at c048d76b.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
@@ -972,8 +972,8 @@ capture.sh does.
   - [x] What is left of panes: an input method's window at the composed text,
         text composed over a hidden cursor, links and the pointer over a program
         holding the mouse, the Mac's double-click speed, joined emoji, colour
-        reports and the keyboard lock. Characters committed in two halves and
-        mouse buttons past forward stay lost, GPUI dropping both.
+        reports and the keyboard lock. Characters committed in two halves stay
+        lost, GPUI dropping them.
   - [x] Notifications, and which pane is seen while Settings or a field has the
         keyboard.
   - [x] The find bar's size and place, drawn over a pane's fade and ring, and
@@ -1033,8 +1033,12 @@ capture.sh does.
         289 MB/s and 6.3 ms of CPU a MB, where it was 144 and 14.3. Swift's is
         294 MB/s and 4.6 ms. The rest is mostly the second parse, the price of
         the daemon (design/terminals/output.md).
-  - [ ] One idle shell takes 0.13% of a core against 0.05%. Its cause is not
-        looked for yet.
+  - [ ] One idle shell takes 0.13% of a core against 0.05%. The cause is not
+        known; only the code has been read. Try first the daemon's look for a
+        password prompt, five times a second for each session in view
+        (`password_prompt.rs`). The cursor's blink stops while the window has no
+        keyboard, as in that run. Measure again on a fresh release build, as
+        that one is older than most of 2026-12-17's commits.
   - [ ] With the window in view: scrolling, frame times and the Files panel of a
         large repository, which Swift refuses to list while covered.
   - [ ] The static Linux helper against a glibc one on an idle machine, to
