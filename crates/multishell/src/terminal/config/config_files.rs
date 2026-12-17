@@ -45,12 +45,25 @@ pub(crate) fn settings(roots: &[PathBuf], home: &Path) -> Vec<Setting> {
         for setting in config_line::lines(text).filter_map(config_line::setting) {
             if setting.key == "config-file" {
                 queue.extend(included_path(&setting.value, directory, home));
+            } else if setting.key == "background-image" {
+                settings.push(with_absolute_path(setting, directory, home));
             } else {
                 settings.push(setting);
             }
         }
     }
     settings
+}
+
+/// An empty path stays so, which puts the key back to none.
+fn with_absolute_path(setting: Setting, directory: &Path, home: &Path) -> Setting {
+    match included_path(&setting.value, directory, home) {
+        Some(path) => Setting {
+            value: path.to_string_lossy().into_owned(),
+            ..setting
+        },
+        None => setting,
+    }
 }
 
 /// Ghostty unquotes the line before its path parser reads the `?` and

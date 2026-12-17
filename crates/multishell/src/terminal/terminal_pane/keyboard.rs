@@ -60,16 +60,17 @@ impl TerminalPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(input) = self.read_keystroke(&event.keystroke) else {
+        let Some(pressed) = self.read_keystroke(&event.keystroke) else {
             return;
         };
+        let input = self.remapped(&pressed);
         if self.run_bound_key(&input, InputSource::User, window, cx) {
             cx.stop_propagation();
             return;
         }
         let is_alt_meta = input.is_alt_meta(self.settings.option_as_alt);
         if is_left_to_input_handler(&input, is_alt_meta, event.is_held) {
-            self.keyboard.let_through = Some(input);
+            self.keyboard.let_through = Some(pressed);
             return;
         }
         cx.stop_propagation();
@@ -77,7 +78,7 @@ impl TerminalPane {
             true => Action::Repeat,
             false => Action::Press,
         };
-        self.keyboard.held.press(&input);
+        self.keyboard.held.press(&pressed);
         self.type_key(&input, action, self.settings.option_as_alt, cx);
     }
 
@@ -89,6 +90,17 @@ impl TerminalPane {
         })
     }
 
+    /// By `key-remap`. The keys held keep the modifiers that were pressed, which say how
+    /// each is let go.
+    fn remapped(&self, pressed: &KeyInput) -> KeyInput {
+        let held = &self.keyboard.held;
+        let remaps = &self.settings.key_remaps;
+        KeyInput {
+            modifiers: remaps.remapped(pressed.modifiers, |key| held.is_held(key)),
+            ..pressed.clone()
+        }
+    }
+
     /// A key a sequence begun or a key table active names, which comes here
     /// before the app's own shortcuts; whether it was one.
     pub(super) fn take_key_before_app(
@@ -98,14 +110,15 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) -> bool {
         let keybinds = &self.settings.keybinds;
-        let Some(input) = self
-            .read_keystroke(keystroke)
-            .filter(|input| self.keyboard.keybinds.takes_before_app(keybinds, input))
-        else {
+        let Some(pressed) = self.read_keystroke(keystroke) else {
             return false;
         };
+        let input = self.remapped(&pressed);
+        if !self.keyboard.keybinds.takes_before_app(keybinds, &input) {
+            return false;
+        }
         if !self.run_bound_key(&input, InputSource::User, window, cx) {
-            self.keyboard.held.press(&input);
+            self.keyboard.held.press(&pressed);
             self.type_key(&input, Action::Press, self.settings.option_as_alt, cx);
         }
         true
@@ -204,12 +217,13 @@ impl TerminalPane {
     /// Nothing but what the program asked to hear, so the selection and the
     /// place in the scrollback stay.
     pub(super) fn send_key_changes(&mut self, changes: &[KeyChange], option_as_alt: OptionAsAlt) {
+        let remapped: Vec<KeyInput> = changes.iter().map(|it| self.remapped(&it.input)).collect();
         let Some(screen) = &mut self.screen else {
             return;
         };
         let mut sent = Vec::new();
-        for change in changes {
-            match screen.encode_key(&change.input, change.action, option_as_alt) {
+        for (change, input) in changes.iter().zip(&remapped) {
+            match screen.encode_key(input, change.action, option_as_alt) {
                 Ok(bytes) => sent.extend(bytes),
                 Err(error) => log_error("encoding a key let go", &error),
             }
@@ -275,6 +289,7 @@ impl TerminalPane {
         if has_key {
             self.keyboard.held.press(&key);
         }
+        let key = self.remapped(&key);
         self.type_key(&key, Action::Press, self.settings.option_as_alt, cx);
     }
 

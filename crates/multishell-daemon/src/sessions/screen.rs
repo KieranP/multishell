@@ -49,6 +49,7 @@ struct Answers {
     /// `None` until the app says, and then no program is told any.
     color_scheme: Option<ColorScheme>,
     color_reports: ColorReports,
+    enquiry_answer: String,
     events: Vec<ScreenEvent>,
     clipboard: Option<ClipboardQuestion>,
     /// Shared, as libghostty writes a refusal from inside the call that makes it.
@@ -120,6 +121,15 @@ impl effect::OnClipboardWrite for Answers {
         let replied = write.reply(Err(ClipboardWriteError::Denied)).finish();
         is_refusing.set(false);
         replied
+    }
+}
+
+impl effect::OnEnquiry for Answers {
+    /// Queued here, as what is returned may not be borrowed from the answers.
+    fn on_enquiry<'t>(&mut self, _terminal: &'t Terminal<'_>) -> Option<&'t [u8]> {
+        self.replies
+            .extend_from_slice(self.enquiry_answer.as_bytes());
+        None
     }
 }
 
@@ -232,6 +242,7 @@ impl Screen {
                 size: report_size(size),
                 color_scheme: None,
                 color_reports: ColorReports::default(),
+                enquiry_answer: String::new(),
                 events: Vec::new(),
                 clipboard: None,
                 is_refusing: Rc::default(),
@@ -245,7 +256,8 @@ impl Screen {
             .with_on_program_status()?
             .with_on_clipboard_read()?
             .with_on_clipboard_write()?
-            .with_on_color_scheme()?;
+            .with_on_color_scheme()?
+            .with_on_enquiry()?;
         let mut screen = Screen {
             terminal,
             size,
@@ -324,7 +336,8 @@ impl Screen {
         self.terminal
             .set_scrollback_max_bytes(Some(rules.scrollback_bytes.min(MOST_SCROLLBACK_BYTES)))?
             .set_scrollback_max_lines(rules.scrollback_lines)?
-            .set_kitty_image_storage_limit(Some(rules.image_storage_limit.into()))?;
+            .set_kitty_image_storage_limit(Some(rules.image_storage_limit.into()))?
+            .set_title_report_enabled(rules.reports_title)?;
         // Only as it changes, since setting the default drops a program's own choice.
         if rules.joins_graphemes != self.joins_graphemes {
             self.terminal
@@ -333,6 +346,7 @@ impl Screen {
         }
         if let Some(answers) = self.answers() {
             answers.color_reports = rules.color_reports;
+            answers.enquiry_answer.clone_from(&rules.enquiry_answer);
         }
         Ok(())
     }
@@ -505,6 +519,23 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         let replies = screen.write(b"\x1b[6n\x1b]52;c;?\x07\x1b[5n");
         assert_eq!(replies, b"\x1b[1;1R\x1b[0n");
+    }
+
+    #[test]
+    fn a_program_hears_its_title_and_an_enquirys_answer_only_where_the_user_set_them() {
+        const ASKS: &[u8] = b"\x1b]2;name\x07\x1b[21t\x05";
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.set_rules(&TerminalRules::default()).unwrap();
+        assert!(screen.write(ASKS).is_empty());
+
+        let set = TerminalRules {
+            reports_title: true,
+            enquiry_answer: "here".to_owned(),
+            ..TerminalRules::default()
+        };
+        screen.set_rules(&set).unwrap();
+
+        assert_eq!(screen.write(ASKS), b"\x1b]lname\x1b\\here");
     }
 
     fn rows_kept(screen: &Screen) -> usize {

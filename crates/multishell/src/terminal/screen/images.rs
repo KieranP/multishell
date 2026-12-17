@@ -116,19 +116,21 @@ fn drawable(image: &Image<'_>, (width, height): (u32, u32)) -> Result<Option<Ren
     let Some(bytes) = blue_first(data, image.format()?) else {
         return Ok(None);
     };
-    Ok(RgbaImage::from_raw(width, height, bytes).map(|whole| {
-        let fitted = if width.max(height) > LONGEST_DRAWN_SIDE {
-            let fit = |side: u32| {
-                let shrunk =
-                    u64::from(side) * u64::from(LONGEST_DRAWN_SIDE) / u64::from(width.max(height));
-                (shrunk as u32).max(1)
-            };
-            imageops::thumbnail(&whole, fit(width), fit(height))
-        } else {
-            whole
-        };
-        RenderImage::new([Frame::new(bordered(&fitted))])
-    }))
+    Ok(RgbaImage::from_raw(width, height, bytes)
+        .map(|whole| RenderImage::new([Frame::new(bordered(&shrunk_to_draw(whole)))])))
+}
+
+pub(in crate::terminal) fn shrunk_to_draw(whole: RgbaImage) -> RgbaImage {
+    let (width, height) = whole.dimensions();
+    let longest = width.max(height);
+    if longest <= LONGEST_DRAWN_SIDE {
+        return whole;
+    }
+    let fit = |side: u32| {
+        let shrunk = u64::from(side) * u64::from(LONGEST_DRAWN_SIDE) / u64::from(longest);
+        (shrunk as u32).max(1)
+    };
+    imageops::thumbnail(&whole, fit(width), fit(height))
 }
 
 /// GPUI keeps small images side by side in one texture, so an enlarged one

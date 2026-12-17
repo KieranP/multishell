@@ -107,7 +107,13 @@ impl Screen {
                 is_wide: place.at_wide_tail
                     || under.is_some_and(|cell| cell.width == CellWidth::Wide),
                 color: colors.cursor.unwrap_or(theme.cursor),
-                text_color: theme.cursor_text.unwrap_or(colors.background),
+                text_color: theme.cursor_text.map_or(colors.background, |text| {
+                    let of_cell = |color: fn(&FrameCell) -> Option<Rgb>| under.and_then(color);
+                    text.of_cell(
+                        of_cell(|cell| Some(cell.foreground)).unwrap_or(colors.foreground),
+                        of_cell(|cell| cell.background).unwrap_or(colors.background),
+                    )
+                }),
             })
         });
     }
@@ -153,8 +159,12 @@ fn build_row(cells: &mut CellIteration<'_, '_>, look: &RowLook<'_>) -> FrameRow 
         }
         let is_selected = cell.is_selected().unwrap_or(false);
         if is_selected {
+            let behind = background.unwrap_or(look.colors.background);
+            foreground = look
+                .theme
+                .selection_foreground
+                .map_or(foreground, |text| text.of_cell(foreground, behind));
             background = Some(look.theme.selection_background);
-            foreground = look.theme.selection_foreground.unwrap_or(foreground);
         }
         let mut underline_color = match style.underline_color {
             StyleColor::None => None,
@@ -222,6 +232,7 @@ fn with_contrast(foreground: Rgb, background: Rgb, minimum: f64) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::config::CellColor;
     use crate::terminal::config::TerminalSettings;
     use crate::terminal::screen::tests::screen_of;
 
@@ -260,6 +271,23 @@ mod tests {
         assert_eq!(cells[0].background, None);
         assert_eq!(cells[1].background, Some(red));
         assert_eq!(cells[1].foreground, frame.background);
+    }
+
+    #[test]
+    fn text_selected_or_under_the_cursor_can_take_the_cells_own_colours() {
+        let settings = TerminalSettings {
+            selection_foreground: Some(CellColor::CellBackground),
+            cursor_text: Some(CellColor::CellForeground),
+            ..TerminalSettings::default()
+        };
+        let mut screen = screen_of(10, 2, &settings);
+        screen.write(b"\x1b[31;44mx\x1b[H");
+        let [red, blue] = [1, 4].map(|slot| screen.colors.palette[slot]);
+        assert_eq!(screen.frame().cursor.unwrap().text_color, red);
+
+        screen.select_all();
+
+        assert_eq!(screen.frame().rows[0].cells[0].foreground, blue);
     }
 
     #[test]

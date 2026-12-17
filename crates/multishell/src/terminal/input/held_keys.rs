@@ -56,7 +56,11 @@ impl HeldKeys {
 
     /// Whether the Option key held is the right-hand one, as far as was heard.
     pub(crate) fn is_right_option_held(&self) -> bool {
-        self.keys.iter().any(|held| held.key == Key::AltRight)
+        self.is_held(Key::AltRight)
+    }
+
+    pub(crate) fn is_held(&self, key: Key) -> bool {
+        self.keys.iter().any(|held| held.key == key)
     }
 
     /// The modifiers already down as the keyboard arrives, pressed elsewhere.

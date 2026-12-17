@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
+  <a href="CONFIG.md">Configuration</a> ·
   <a href="COMPAT.md">Compatibility</a> ·
   <a href="#contributing">Contributing</a>
 </p>

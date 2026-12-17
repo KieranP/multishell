@@ -48,6 +48,21 @@ pub(crate) fn background_spans(row: &FrameRow) -> Vec<BackgroundSpan> {
     spans
 }
 
+/// `window-padding-color = extend`: whether the space above or below a row takes its
+/// colours. A row with a cell of no colour, or a Powerline arrow, would smear.
+pub(crate) fn is_coloured_throughout(row: &FrameRow) -> bool {
+    row.cells.iter().all(|cell| {
+        let text = &row.text[cell.text.start as usize..cell.text.end as usize];
+        let is_arrow = |character| {
+            matches!(
+                character,
+                '\u{e0b0}'..='\u{e0c8}' | '\u{e0ca}' | '\u{e0cc}'..='\u{e0d2}' | '\u{e0d4}'
+            )
+        };
+        cell.background.is_some() && !text.chars().any(is_arrow)
+    })
+}
+
 /// The cell at `alone_at` is a span of its own, so a ligature comes apart
 /// under the cursor. So is each character `is_mapped` gives another font.
 pub(crate) fn text_spans(

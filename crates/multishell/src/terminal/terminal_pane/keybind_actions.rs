@@ -218,12 +218,20 @@ impl TerminalPane {
         true
     }
 
-    pub(super) fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn copy_selection(&mut self, cx: &mut Context<Self>) -> bool {
         let text = self
             .screen
             .as_ref()
             .and_then(|screen| screen.selected_text());
-        copy(text, cx)
+        let is_copied = copy(text, cx);
+        if is_copied
+            && self.settings.selection_clear_on_copy
+            && let Some(screen) = &mut self.screen
+        {
+            screen.clear_selection();
+            cx.notify();
+        }
+        is_copied
     }
 
     pub(super) fn paste_from_clipboard(

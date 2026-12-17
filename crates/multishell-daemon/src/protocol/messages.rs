@@ -117,6 +117,10 @@ pub struct TerminalRules {
     pub scrollback_bytes: usize,
     /// `None` is no limit.
     pub scrollback_lines: Option<usize>,
+    /// Off by default, as a program could have its own title typed as a command.
+    pub reports_title: bool,
+    /// What a program sending ENQ is told; nothing where empty.
+    pub enquiry_answer: String,
 }
 
 /// How a program asking for the terminal's colours (OSC 4, 10, 11 and 12) is
@@ -140,6 +144,8 @@ impl Default for TerminalRules {
             color_reports: ColorReports::default(),
             scrollback_bytes: DEFAULT_SCROLLBACK_BYTES,
             scrollback_lines: None,
+            reports_title: false,
+            enquiry_answer: String::new(),
         }
     }
 }

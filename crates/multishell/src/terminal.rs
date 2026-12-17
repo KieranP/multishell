@@ -2,6 +2,7 @@
 //! libghostty screen with the user's Ghostty configuration.
 
 mod active_keybinds;
+mod background_image;
 mod cell_sprites;
 mod composed_text;
 mod config;
@@ -108,6 +109,7 @@ fn load_settings(home: PathBuf, xdg_config_home: Option<PathBuf>, cx: &mut App) 
         home,
         xdg_config_home,
     });
+    background_image::follow_background_image(cx);
 }
 
 /// The file is edited in another app, so coming back to this one is when
@@ -129,6 +131,7 @@ fn reread_settings(cx: &mut App) {
     let settings = TerminalSettings::load(&loaded.home, loaded.xdg_config_home.as_deref());
     if settings != loaded.settings {
         cx.global_mut::<LoadedSettings>().settings = settings;
+        background_image::follow_background_image(cx);
     }
 }
 

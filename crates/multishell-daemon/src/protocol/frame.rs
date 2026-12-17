@@ -326,6 +326,8 @@ mod tests {
                         color_reports: ColorReports::EightBit,
                         scrollback_bytes: usize::MAX,
                         scrollback_lines: Some(9),
+                        reports_title: true,
+                        enquiry_answer: "here".to_owned(),
                     },
                 }),
             }),

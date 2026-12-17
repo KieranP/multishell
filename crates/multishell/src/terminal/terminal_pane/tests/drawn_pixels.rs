@@ -25,13 +25,17 @@ struct Pixels {
 
 impl Pixels {
     fn of(output: &str, scale: f32) -> Pixels {
+        Pixels::configured("", output, scale)
+    }
+
+    fn configured(ghostty_config: &str, output: &str, scale: f32) -> Pixels {
         let state_folder = tempfile::tempdir().unwrap();
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(()),
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
-        cx.update(|cx| set_up_app(state_folder.path(), "", (None, 13.0), cx));
+        cx.update(|cx| set_up_app(state_folder.path(), ghostty_config, (None, 13.0), cx));
         let window = cx
             .open_window(size(px(300.0), px(120.0)), |window, cx| {
                 cx.new(|cx| pane_of_its_own(window, cx))
@@ -73,6 +77,11 @@ impl Pixels {
         [red, green, blue]
     }
 
+    fn in_window(&self, x: u32, y: u32) -> [u8; 3] {
+        let [red, green, blue, _] = self.drawn.get_pixel(x, y).0;
+        [red, green, blue]
+    }
+
     fn middle_of(&self, column: u32) -> [u8; 3] {
         self.at(column * self.cell.0 + self.cell.0 / 2, self.cell.1 / 2)
     }
@@ -97,6 +106,57 @@ fn an_image_goes_under_the_backgrounds_under_the_text_or_over_it_by_its_depth() 
     let drawn: Vec<_> = (0..5).map(|column| pixels.middle_of(column)).collect();
 
     assert_eq!(drawn, [BLUE, GREEN, RED, GREEN, GREEN]);
+}
+
+#[test]
+fn the_users_background_image_shows_behind_every_cell_with_no_background_of_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("green.png");
+    RgbaImage::from_pixel(2, 2, image::Rgba([0, 0xff, 0, 0xff]))
+        .save(&path)
+        .unwrap();
+    let config = format!(
+        "background-image = {}\nbackground-image-fit = cover\n",
+        path.display()
+    );
+
+    let pixels = Pixels::configured(&config, &format!("\x1b[?25l{BLUE_CELL} \x1b[49m "), 2.0);
+
+    assert_eq!([0, 1].map(|column| pixels.middle_of(column)), [BLUE, GREEN]);
+    assert_eq!(pixels.in_window(0, 0), GREEN);
+}
+
+#[test]
+fn the_padding_takes_the_colour_of_the_cells_beside_it_where_the_user_says_so() {
+    let blue_cell = format!("\x1b[?25l{BLUE_CELL} ");
+    let beside_the_first_cell = |config: &str| {
+        let pixels = Pixels::configured(config, &blue_cell, 2.0);
+        let (left, top) = pixels.grid;
+        [
+            pixels.in_window(left / 2, top + 4),
+            pixels.in_window(left + 4, top / 2),
+        ]
+    };
+    let padded = |color: &str| {
+        beside_the_first_cell(&format!(
+            "window-padding-x = 10\nwindow-padding-y = 10\nwindow-padding-color = {color}\n"
+        ))
+    };
+
+    assert!(!padded("background").contains(&BLUE));
+    let [beside, above] = padded("extend");
+    assert_eq!(beside, BLUE);
+    assert_ne!(above, BLUE);
+    assert_eq!(padded("extend-always"), [BLUE, BLUE]);
+}
+
+#[test]
+fn a_see_through_background_lets_what_is_under_it_show() {
+    let past_the_cursor = |config: &str| Pixels::configured(config, "", 2.0).middle_of(3);
+    assert_ne!(
+        past_the_cursor(""),
+        past_the_cursor("background-opacity = 0")
+    );
 }
 
 #[test]

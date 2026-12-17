@@ -6,12 +6,13 @@ mod image_painter;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Hitbox, HitboxBehavior,
-    Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TransformationMatrix, Window, canvas,
-    fill, outline, point, prelude::*, px, size,
+    App, BorderStyle, Bounds, ContentMask, Corners, DispatchPhase, ElementInputHandler, Entity,
+    Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage, Rgba,
+    TransformationMatrix, Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::render::ImageLayer;
@@ -22,18 +23,22 @@ use self::image_painter::paint_images;
 use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
 use crate::icons::Icon;
+use crate::terminal::background_image::{background_image_pixels, placed};
 use crate::terminal::cell_sprites::CellSprites;
 use crate::terminal::composed_text::show_composed;
+use crate::terminal::config::PaddingColor;
 use crate::terminal::cursor_blink::shows_cursor;
 use crate::terminal::font_lines::font_lines;
-use crate::terminal::frame::{Frame, FrameCursorShape};
+use crate::terminal::frame::{Frame, FrameCursor, FrameCursorShape};
 use crate::terminal::grid_geometry::{
-    CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
+    CellMetrics, FaceMetrics, GridInsets, balanced_insets, grid_size, surface_size,
 };
 use crate::terminal::line_metrics::LineMetrics;
 use crate::terminal::links::underline;
 use crate::terminal::pointer_style::link_look;
-use crate::terminal::row_layout::{CursorPlace, CursorRect, background_spans, cursor_rect};
+use crate::terminal::row_layout::{
+    BackgroundSpan, CursorPlace, CursorRect, background_spans, cursor_rect, is_coloured_throughout,
+};
 use crate::terminal::screen::show_highlights;
 use crate::terminal::terminal_font::TerminalFonts;
 
@@ -57,6 +62,10 @@ struct PaintState {
     /// The font's own advance, which shaping spaces glyphs by.
     advance: f32,
     faint_opacity: f32,
+    cursor_opacity: f32,
+    cell_background_opacity: f32,
+    padding_color: PaddingColor,
+    background_image: Option<(Arc<RenderImage>, Vec<Bounds<Pixels>>)>,
     is_focused: bool,
     font_size: Pixels,
     lines: LineMetrics,
@@ -176,6 +185,9 @@ pub(super) fn laid_out(
     };
     let width = f32::from(bounds.size.width);
     let height = f32::from(bounds.size.height);
+    let size = grid_size(width, height, insets, cell);
+    let balance = pane.settings.padding_balance;
+    let insets = balanced_insets((width, height), insets, cell, size, balance);
     let layout = PaneLayout {
         bounds,
         insets,
@@ -184,7 +196,7 @@ pub(super) fn laid_out(
     };
     Some(LaidOutGrid {
         layout,
-        size: grid_size(width, height, insets, cell),
+        size,
         advance,
     })
 }
@@ -236,6 +248,19 @@ fn prepaint(
             breaks_at_cursor: pane.settings.font.breaks_at_cursor,
             advance,
             faint_opacity: pane.settings.faint_opacity,
+            cursor_opacity: pane.settings.cursor_opacity,
+            cell_background_opacity: match pane.settings.has_opacity_in_cells {
+                true => pane.settings.background_opacity,
+                false => 1.0,
+            },
+            padding_color: pane.settings.padding_color,
+            background_image: background_image_pixels(cx).map(|pixels| {
+                let unscaled = pixels
+                    .size(0)
+                    .map(|side| px(i32::from(side) as f32 / scale));
+                let places = placed(bounds, unscaled, &pane.settings.background_image);
+                (pixels, places)
+            }),
             is_focused,
             font_size,
             lines,
@@ -253,13 +278,17 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     );
     let cell_origin =
         |column: f32, row: f32| grid_origin + point(px(column * cell.width), px(row * cell.height));
+    paint_background_image(state, window);
     paint_images(state, ImageLayer::BelowBackground, grid_origin, window);
     window.paint_layer(|window| {
         for (row_index, row) in state.frame.rows.iter().enumerate() {
             for span in background_spans(row) {
                 let origin = cell_origin(f32::from(span.column), row_index as f32);
                 let extent = size(px(f32::from(span.width) * cell.width), px(cell.height));
-                window.paint_quad(fill(Bounds::new(origin, extent), hsla(span.color)));
+                let cells = Bounds::new(origin, extent);
+                let filled = over_padding(cells, &span, row_index, state);
+                let color = hsla(span.color).opacity(state.cell_background_opacity);
+                window.paint_quad(fill(filled, color));
             }
         }
     });
@@ -269,11 +298,18 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         let rect = cursor_rect(&cursor, cell, cursor_place, state.is_focused);
         (cursor, rect)
     });
+    let cursor_color = |cursor: &FrameCursor| match state.is_focused {
+        true => hsla(cursor.color).opacity(state.cursor_opacity),
+        false => hsla(cursor.color),
+    };
     let is_lock = cursor.is_some_and(|(cursor, _)| cursor.shape == FrameCursorShape::Lock);
     let filled_block =
         cursor.filter(|(cursor, rect)| cursor.shape == FrameCursorShape::Block && !rect.is_hollow);
     if let Some((cursor, rect)) = filled_block {
-        window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
+        window.paint_quad(fill(
+            cursor_bounds(grid_origin, rect),
+            cursor_color(&cursor),
+        ));
     }
     let mut sprites = state.sprites.borrow_mut();
     let mut painter = GridPainter {
@@ -289,7 +325,10 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         && !is_lock
         && filled_block.is_none()
     {
-        window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
+        window.paint_quad(fill(
+            cursor_bounds(grid_origin, rect),
+            cursor_color(&cursor),
+        ));
     }
     if let Some((cursor, rect)) = cursor
         && rect.is_hollow
@@ -309,6 +348,55 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         paint_lock(cursor_bounds(grid_origin, rect), cursor.color, window, cx);
     }
     paint_images(state, ImageLayer::AboveText, grid_origin, window);
+}
+
+/// Cut at the pane's edges, as one fitted over all of it runs past them.
+fn paint_background_image(state: &PaintState, window: &mut Window) {
+    let Some((pixels, places)) = &state.background_image else {
+        return;
+    };
+    let pane = ContentMask {
+        bounds: state.layout.bounds,
+    };
+    window.with_content_mask(Some(pane), |window| {
+        for place in places {
+            let (square, pixels) = (Corners::default(), Arc::clone(pixels));
+            if let Err(error) = window.paint_image(*place, *place, square, pixels, 0, false) {
+                log_error("painting a terminal's background image", &error);
+            }
+        }
+    });
+}
+
+/// Cells along the grid's edge, grown over the padding beside them by `window-padding-color`.
+fn over_padding(
+    cells: Bounds<Pixels>,
+    span: &BackgroundSpan,
+    row_index: usize,
+    state: &PaintState,
+) -> Bounds<Pixels> {
+    let rows = &state.frame.rows;
+    let row = &rows[row_index];
+    let grows_past_row = match state.padding_color {
+        PaddingColor::Background => return cells,
+        PaddingColor::Extend => is_coloured_throughout(row),
+        PaddingColor::ExtendAlways => true,
+    };
+    let pane = state.layout.bounds;
+    let (mut start, mut end) = (cells.origin, cells.bottom_right());
+    if span.column == 0 {
+        start.x = pane.left();
+    }
+    if usize::from(span.column + span.width) == row.cells.len() {
+        end.x = pane.right();
+    }
+    if row_index == 0 && grows_past_row {
+        start.y = pane.top();
+    }
+    if row_index + 1 == rows.len() && grows_past_row {
+        end.y = pane.bottom();
+    }
+    Bounds::from_corners(start, end)
 }
 
 /// Drawn as an icon, the glyph Ghostty uses being in no font this app ships.

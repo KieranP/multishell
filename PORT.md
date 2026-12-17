@@ -32,14 +32,11 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, steps 1, 2, 4 to 17, 20 and 21 of TODO.md's 23 are
+As of 2026-12-17, steps 1 to 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**. A reattach now brings back both screens and all of
-  `scrollback-limit`. What is left, in this order: images kept across a reattach
-  (3m); then 3n's colours, keys, links and search; then its background images
-  and opacity. None of it is begun.
-- **19. Packaging**: the banner's sound and click in the signed app.
+- **19. Packaging**: the banner's sound and click in the signed app, which takes
+  the owner at the Mac.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
   four times. Left of its findings: wording, a search while files move, tests
   still to write, and what needed `unsafe`. `main` has since gained a double
@@ -52,9 +49,7 @@ done. What is open:
 - **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
   run on this machine for remote projects, and the crates to split out.
 
-No work is in progress. The next is the double click on a divider (22e), being
-small, then 3m's images. The Mac's build cache was deleted on 2026-12-17, so the
-first build compiles everything.
+No work is in progress. The next is the double click on a divider (22e).
 
 Before a final comparison, `git log rust..main` says what `main` has gained.
 

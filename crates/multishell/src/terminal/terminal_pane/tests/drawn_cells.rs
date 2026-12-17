@@ -1,5 +1,6 @@
 use libghostty_vt::color::Rgb;
 
+use super::mouse_settings::configure;
 use super::pane_element::hsla;
 use super::*;
 
@@ -115,6 +116,28 @@ fn a_bar_cursor_is_drawn_over_the_character_it_touches_and_a_block_under_it() {
 
     assert_eq!(last_drawn("6"), BLUE);
     assert_eq!(last_drawn("2"), RED);
+}
+
+#[test]
+fn a_cursor_is_as_see_through_as_the_user_says_while_its_pane_has_the_keyboard() {
+    let mut pane = PointedPane::printing("\x1b]12;#0000ff\x07\x1b[2 q");
+    pane.focus();
+    assert_eq!(painted_in(&mut pane, BLUE).len(), 1);
+
+    configure(&mut pane, |settings| settings.cursor_opacity = 0.5);
+    pane.pane
+        .window
+        .update(&mut pane.pane.cx, |_, _, cx| cx.notify())
+        .unwrap();
+    pane.visual.run_until_parked();
+
+    assert_eq!(painted_in(&mut pane, BLUE), []);
+    let half = hsla(BLUE).opacity(0.5);
+    let is_half_drawn = pane.visual.update(|window, _| {
+        let quads = window.painted_quads();
+        quads.iter().any(|quad| quad.background == half.into())
+    });
+    assert!(is_half_drawn);
 }
 
 #[test]

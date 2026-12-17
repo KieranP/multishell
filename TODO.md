@@ -64,7 +64,7 @@ To run once:
 - A code review and cleanup pass over the whole branch. It starts with
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
-  would take from them have landed, but for 3m and 18c.
+  would take from them have landed, but for 18c.
 
 </details>
 
@@ -198,8 +198,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 3. Terminals through the daemon</summary>
+<details>
+<summary>[x] 3. Terminals through the daemon</summary>
 
 - [x] 3a. The in-process daemon, its sessions and the pty per tab.
 - [x] 3b. libghostty-vt on both sides, the daemon's copy as the truth.
@@ -251,7 +251,7 @@ capture.sh does.
 - [x] 3l. The helper's panes commands:
   - [x] `panes show`.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
-- [ ] 3m. The rest of what Ghostty draws:
+- [x] 3m. The rest of what Ghostty draws:
   - [x] Images a program sends in the command itself, by the Kitty graphics
         protocol.
   - [x] Images a program names by file, temporary file or shared memory, in a
@@ -261,21 +261,21 @@ capture.sh does.
         and compressed for a remote host.
   - [x] A reattach bringing back all of `scrollback-limit`, which the daemon
         keeps for each session and compresses.
-  - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
-        app fills them from its old screen or asks for the pixels in pieces.
+  - [x] Images kept across a reattach: the newest with their pixels, up to 40
+        MB here and 8 MB over ssh.
   - [x] Curly, double, dotted and dashed underlines, and overlines.
   - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
-- [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
+- [x] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
-  - [ ] Background images and opacity, padding balance and colour, and alpha
-        blending.
+  - [x] Background images and opacity, padding balance and colour. Alpha
+        blending has no GPUI call.
   - [x] Bold and italic families, named styles, code point maps,
         `font-shaping-break` and the `adjust-` keys. Variations, synthetic
         styles and thicken wait for a GPUI call; engine-and-config.md says which.
-  - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
-        `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
-        `search-` keys.
-  - [ ] `term`, `title-report` and `enquiry-response`.
+  - [x] `cursor-opacity`, `cell-foreground` and the like as colours,
+        `palette-generate`, `selection-clear-on-copy` and `key-remap`. `link`
+        and the `search-` keys do nothing; engine-and-config.md says why.
+  - [x] `term`, `title-report` and `enquiry-response`.
   - [x] `image-storage-limit`.
 - [x] 3o. The terminal font and size from Settings > Appearance reaching panes,
       which draw at 13 points.

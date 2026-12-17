@@ -29,6 +29,7 @@ use multishell_daemon::{TerminalSize, held_memory};
 
 pub(crate) use clipboard::{ClipboardOffer, PasteOrigin, SelectionOffer};
 pub(crate) use find::show_highlights;
+pub(super) use images::shrunk_to_draw;
 pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
 

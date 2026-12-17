@@ -3,7 +3,7 @@
 
 use multishell_daemon::TerminalSize;
 
-use super::config::{MetricAdjustments, adjusted};
+use super::config::{MetricAdjustments, PaddingBalance, adjusted};
 use super::screen::GridPoint;
 
 /// The font's own measurements at the pane's font size, in device pixels.
@@ -122,6 +122,37 @@ pub(crate) fn grid_size(
         rows: fit(height - insets.top - insets.bottom, cell.height),
         cell_width: cell.width_pixels(),
         cell_height: cell.height_pixels(),
+    }
+}
+
+/// The insets with what whole cells leave over shared out, as Ghostty does: in half pixels
+/// lost, and by default no more above than the sides could have.
+pub(crate) fn balanced_insets(
+    (width, height): (f32, f32),
+    insets: GridInsets,
+    cell: CellMetrics,
+    size: TerminalSize,
+    balance: PaddingBalance,
+) -> GridInsets {
+    if balance == PaddingBalance::Unbalanced {
+        return insets;
+    }
+    let half_left_over = |length: f32, cells: u16, cell_length: f32| {
+        let left_over = (length - f32::from(cells) * cell_length).max(0.0);
+        (left_over * cell.scale / 2.0).floor() / cell.scale
+    };
+    let side = half_left_over(width, size.columns, cell.width);
+    let end = half_left_over(height, size.rows, cell.height);
+    let most_above = match balance {
+        PaddingBalance::Equal => end,
+        _ => (insets.left + insets.right + cell.width) / 2.0,
+    };
+    let top = end.min((most_above * cell.scale).floor() / cell.scale);
+    GridInsets {
+        left: side,
+        right: side,
+        top,
+        bottom: end + (end - top),
     }
 }
 
@@ -248,6 +279,20 @@ mod tests {
         });
         assert_eq!(raised.baseline, 12.0);
         assert_eq!(raised.font_cell, cell().font_cell);
+    }
+
+    #[test]
+    fn space_left_over_goes_on_both_sides_with_no_more_above_than_a_side_could_have() {
+        let (width, height) = (820.0, 365.0);
+        let size = grid_size(width, height, INSETS, cell());
+        let balanced = |balance| balanced_insets((width, height), INSETS, cell(), size, balance);
+
+        assert_eq!(balanced(PaddingBalance::Unbalanced), INSETS);
+        let equal = balanced(PaddingBalance::Equal);
+        assert_eq!((equal.left, equal.right), (10.0, 10.0));
+        assert_eq!((equal.top, equal.bottom), (12.5, 12.5));
+        let capped = balanced(PaddingBalance::Balanced);
+        assert_eq!((capped.top, capped.bottom), (12.0, 13.0));
     }
 
     #[test]

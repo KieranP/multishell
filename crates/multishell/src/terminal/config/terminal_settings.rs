@@ -8,17 +8,21 @@ use multishell_daemon::{
 };
 
 use super::allow_list;
+use super::background_image::BackgroundImage;
 use super::bold_color::BoldColor;
+use super::cell_color::CellColor;
 use super::clipboard_access::ClipboardAccess;
 use super::config_files;
 use super::copy_on_select::CopyOnSelect;
 use super::cursor_shape::CursorShape;
 use super::font_settings::FontSettings;
+use super::key_remaps::KeyRemaps;
 use super::keybinds::Keybinds;
 use super::metric_adjustments::MetricAdjustments;
 use super::middle_click_action::MiddleClickAction;
 use super::mouse_shift_capture::MouseShiftCapture;
 use super::padding::Padding;
+use super::padding_balance::{PaddingBalance, PaddingColor};
 use super::right_click_action::RightClickAction;
 use super::scroll_multiplier::ScrollMultiplier;
 use super::scroll_to_bottom::ScrollToBottom;
@@ -33,18 +37,29 @@ pub(crate) struct TerminalSettings {
     pub(crate) cursor_shape: CursorShape,
     pub(crate) cursor_blinks: Option<bool>,
     pub(crate) cursor_color: Option<Rgb>,
-    pub(crate) cursor_text: Option<Rgb>,
+    pub(crate) cursor_text: Option<CellColor>,
+    pub(crate) cursor_opacity: f32,
     pub(crate) cursor_click_to_move: bool,
     pub(crate) background: Option<Rgb>,
     pub(crate) foreground: Option<Rgb>,
     pub(crate) palette: [Option<Rgb>; 256],
     pub(crate) selection_background: Option<Rgb>,
-    pub(crate) selection_foreground: Option<Rgb>,
+    pub(crate) selection_foreground: Option<CellColor>,
+    pub(crate) background_opacity: f32,
+    /// Whether a background a program sets is as see-through as the pane's.
+    pub(crate) has_opacity_in_cells: bool,
+    pub(crate) background_image: BackgroundImage,
+    /// The 240 colours past the theme's 16 are mixed from those.
+    pub(crate) generates_palette: bool,
+    /// Whether a light theme's mixed colours run light to dark.
+    pub(crate) is_palette_harmonious: bool,
     pub(crate) bold_color: Option<BoldColor>,
     pub(crate) faint_opacity: f32,
     pub(crate) minimum_contrast: f32,
     pub(crate) padding_x: Padding,
     pub(crate) padding_y: Padding,
+    pub(crate) padding_balance: PaddingBalance,
+    pub(crate) padding_color: PaddingColor,
     pub(crate) font: FontSettings,
     pub(crate) adjustments: MetricAdjustments,
     /// `usize::MAX` is no limit, as libghostty has it: its `None` is a default of one page.
@@ -75,6 +90,7 @@ pub(crate) struct TerminalSettings {
     pub(crate) focus_follows_mouse: bool,
     pub(crate) link_url: bool,
     pub(crate) selection_clear_on_typing: bool,
+    pub(crate) selection_clear_on_copy: bool,
     pub(crate) selection_word_chars: Option<Vec<char>>,
     pub(crate) shows_scrollbar: bool,
     pub(crate) scroll_to_bottom: ScrollToBottom,
@@ -83,6 +99,7 @@ pub(crate) struct TerminalSettings {
     /// `None` for the terminal's own name, which the session's host gives it.
     pub(crate) term: Option<String>,
     pub(crate) shell_integration_features: ShellIntegrationFeatures,
+    pub(crate) key_remaps: KeyRemaps,
     pub(crate) keybinds: Keybinds,
     /// A program failing within this of its start has its pane say so.
     pub(crate) abnormal_exit_runtime: Duration,
@@ -100,17 +117,25 @@ impl Default for TerminalSettings {
             cursor_blinks: Some(true),
             cursor_color: None,
             cursor_text: None,
+            cursor_opacity: 1.0,
             cursor_click_to_move: true,
             background: None,
             foreground: None,
             palette: [None; 256],
             selection_background: None,
             selection_foreground: None,
+            background_opacity: 1.0,
+            has_opacity_in_cells: false,
+            background_image: BackgroundImage::default(),
+            generates_palette: false,
+            is_palette_harmonious: false,
             bold_color: None,
             faint_opacity: 0.5,
             minimum_contrast: 1.0,
             padding_x: Padding::even(8.0),
             padding_y: Padding::even(6.0),
+            padding_balance: PaddingBalance::default(),
+            padding_color: PaddingColor::default(),
             font: FontSettings::default(),
             adjustments: MetricAdjustments::default(),
             scrollback_bytes: DEFAULT_SCROLLBACK_BYTES,
@@ -141,6 +166,7 @@ impl Default for TerminalSettings {
             focus_follows_mouse: false,
             link_url: true,
             selection_clear_on_typing: true,
+            selection_clear_on_copy: false,
             selection_word_chars: None,
             shows_scrollbar: true,
             scroll_to_bottom: ScrollToBottom::default(),
@@ -148,6 +174,7 @@ impl Default for TerminalSettings {
             enquiry_response: String::new(),
             term: None,
             shell_integration_features: ShellIntegrationFeatures::default(),
+            key_remaps: KeyRemaps::default(),
             keybinds: Keybinds::default(),
             abnormal_exit_runtime: DEFAULT_ABNORMAL_EXIT_RUNTIME,
         }
@@ -179,6 +206,8 @@ impl TerminalSettings {
             color_reports: self.color_reports,
             scrollback_bytes: self.scrollback_bytes,
             scrollback_lines: self.scrollback_lines,
+            reports_title: self.title_report,
+            enquiry_answer: self.enquiry_response.clone(),
         }
     }
 
@@ -195,9 +224,13 @@ impl TerminalSettings {
             "cursor-style" => set!(cursor_shape, CursorShape::parse(value)?),
             "cursor-style-blink" => set!(cursor_blinks, Some(parse_bool(value)?)),
             "cursor-color" => set!(cursor_color, Some(Rgb::parse(value).ok()?)),
-            "cursor-text" => set!(cursor_text, Some(Rgb::parse(value).ok()?)),
+            "cursor-text" => set!(cursor_text, Some(CellColor::parse(value)?)),
+            "cursor-opacity" => set!(cursor_opacity, unit_interval(value)?),
             "cursor-click-to-move" => set!(cursor_click_to_move, parse_bool(value)?),
             "background" => set!(background, Some(Rgb::parse(value).ok()?)),
+            "background-opacity" => set!(background_opacity, unit_interval(value)?),
+            "background-opacity-cells" => set!(has_opacity_in_cells, parse_bool(value)?),
+            _ if key.starts_with("background-image") => self.background_image.apply(key, value)?,
             "foreground" => set!(foreground, Some(Rgb::parse(value).ok()?)),
             "palette" => {
                 if empty {
@@ -207,13 +240,17 @@ impl TerminalSettings {
                     self.palette[usize::from(index.0)] = Some(color);
                 }
             }
+            "palette-generate" => set!(generates_palette, parse_bool(value)?),
+            "palette-harmonious" => set!(is_palette_harmonious, parse_bool(value)?),
             "selection-background" => set!(selection_background, Some(Rgb::parse(value).ok()?)),
-            "selection-foreground" => set!(selection_foreground, Some(Rgb::parse(value).ok()?)),
+            "selection-foreground" => set!(selection_foreground, Some(CellColor::parse(value)?)),
             "bold-color" => set!(bold_color, Some(BoldColor::parse(value)?)),
             "faint-opacity" => set!(faint_opacity, unit_interval(value)?),
             "minimum-contrast" => set!(minimum_contrast, contrast_ratio(value)?),
             "window-padding-x" => set!(padding_x, Padding::parse(value)?),
             "window-padding-y" => set!(padding_y, Padding::parse(value)?),
+            "window-padding-balance" => set!(padding_balance, PaddingBalance::parse(value)?),
+            "window-padding-color" => set!(padding_color, PaddingColor::parse(value)?),
             _ if key.starts_with("font-") => self.font.apply(key, value)?,
             _ if key.starts_with("adjust-") => self.adjustments.apply(key, value)?,
             "scrollback-limit" | "scrollback-limit-bytes" => {
@@ -262,6 +299,7 @@ impl TerminalSettings {
             "focus-follows-mouse" => set!(focus_follows_mouse, parse_bool(value)?),
             "link-url" => set!(link_url, parse_bool(value)?),
             "selection-clear-on-typing" => set!(selection_clear_on_typing, parse_bool(value)?),
+            "selection-clear-on-copy" => set!(selection_clear_on_copy, parse_bool(value)?),
             "selection-word-chars" => set!(selection_word_chars, Some(value.chars().collect())),
             "scrollbar" => set!(
                 shows_scrollbar,
@@ -286,6 +324,8 @@ impl TerminalSettings {
                 abnormal_exit_runtime,
                 Duration::from_millis(value.parse::<u32>().ok()?.into())
             ),
+            "key-remap" if empty => self.key_remaps = defaults.key_remaps,
+            "key-remap" => self.key_remaps.apply(value)?,
             "keybind" => {
                 if empty {
                     self.keybinds = defaults.keybinds;

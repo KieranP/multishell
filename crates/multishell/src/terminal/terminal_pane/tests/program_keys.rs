@@ -310,3 +310,16 @@ fn a_program_stops_the_keyboard_only_where_the_ghostty_file_lets_it() {
         "{allowed}"
     );
 }
+
+#[test]
+fn a_program_hears_a_remapped_modifier_as_the_one_it_is_taken_for() {
+    let mut program = ListeningProgram::printing("\x1b[>1u");
+    configure(&mut program.pane, |settings| {
+        settings.key_remaps.apply("ctrl=alt").unwrap();
+    });
+
+    program.key_down("ctrl-x", false);
+
+    let heard = program.heard();
+    assert!(heard.starts_with("ESC[120;3u"), "{heard}");
+}

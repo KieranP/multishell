@@ -175,6 +175,23 @@ fn a_right_click_selects_the_word_under_it_and_keeps_a_selection_it_lands_on() {
 }
 
 #[test]
+fn copying_clears_the_selection_only_where_the_user_says_so() {
+    let mut pane = PointedPane::printing(WORDS);
+    pane.pane.press(KeybindAction::SelectAll);
+    let copy_action = || KeybindAction::CopyToClipboard;
+    pane.pane.press(copy_action());
+    assert!(selected(&mut pane).is_some());
+
+    configure(&mut pane, |settings| {
+        settings.selection_clear_on_copy = true
+    });
+    pane.pane.press(copy_action());
+
+    assert_eq!(copied(&pane).as_deref(), Some(WORDS));
+    assert_eq!(selected(&mut pane), None);
+}
+
+#[test]
 fn a_word_a_right_click_selects_is_copied_where_selecting_copies() {
     let mut pane = PointedPane::printing(WORDS);
     configure(&mut pane, |settings| {

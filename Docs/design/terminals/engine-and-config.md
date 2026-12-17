@@ -154,3 +154,19 @@ it reads. Newest at the bottom.
 - **On a Mac `copy-on-select = true` copies to the clipboard**, as a Mac has no
   selection clipboard. Ghostty's default and a blank value copy nothing there,
   so a clipboard is never replaced by a user who did not ask.
+- **`background-opacity` shows the app's own background through a pane**, not
+  the desktop, as in the Swift app: the window itself is opaque. So
+  `background-blur` has nothing to blur and does nothing.
+- **A `background-image` is drawn behind each pane, not once across the window**,
+  as each of Ghostty's surfaces draws its own. It is read once for all of them,
+  and again only when the file names another, so an image changed in place is
+  seen after a restart.
+- **`cell-foreground` and `cell-background` work for `cursor-text` and
+  `selection-foreground` only.** Every theme sets the cursor's, the selection's
+  and the search colours, so there the user's file never counts.
+- **`key-remap` changes keys in a pane, not in the app's menus**, which AppKit
+  and GPUI match before a pane hears the key. A side named, `left_` or `right_`,
+  needs the modifier heard on its own, so on Linux each counts as the left.
+- **`link`, `alpha-blending`, `window-colorspace` and `window-vsync` do
+  nothing.** Ghostty's own parser takes no `link` line yet, and GPUI has no call
+  for the others.
