@@ -18,6 +18,9 @@ const HOOKS: &str = include_str!("behaviour_tests/hooks.mjs");
 const STUB: &str = include_str!("behaviour_tests/stub.mjs");
 const DRIVE: &str = include_str!("behaviour_tests/drive.mjs");
 
+/// Node before 22.7 reads a `.js` file as CommonJS without it.
+const IS_MODULE: &str = r#"{"type":"module"}"#;
+
 /// Where node is looked for before `PATH`, as a GUI-started test run may lack it.
 const FIXED_NODE_PATHS: [&str; 3] = [
     "/usr/local/bin/node",
@@ -302,6 +305,7 @@ impl Driver {
         let sessions = options.sessions.clone().unwrap_or_else(|| json!({}));
         for (name, text) in [
             ("multishell.js", source("$HOME/bin/multishell")),
+            ("package.json", IS_MODULE.to_owned()),
             ("register.mjs", REGISTER.to_owned()),
             ("hooks.mjs", HOOKS.to_owned()),
             ("stub.mjs", STUB.to_owned()),

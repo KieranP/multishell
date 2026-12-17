@@ -26,9 +26,10 @@ What can be dropped or pasted on a shell. Newest at the bottom.
 - **Promised files are not taken.** GPUI 0.3.0 registers its window for file
   names alone, so a drag holding only promises never reaches the app. Taking
   them would mean replacing the drag methods of GPUI's own window class while it
-  runs, which its next release could turn into a crash. Cost:
-  where macOS makes a copy for the drop, as for a screenshot's thumbnail, its
-  path is pasted though the pane's shell may not be let read it.
+  runs, which its next release could turn into a crash. Asked for in
+  <https://github.com/zed-industries/gpui/discussions/727>. Cost: where macOS
+  makes a copy for the drop, as for a screenshot's thumbnail, its path is pasted
+  though the pane's shell may not be let read it.
 - **Cost**: a file whose name a terminal would act on must be typed.
 - **Copied files paste as a drop words them**, less the space after. A program's
   clipboard read, and a paste key `panes key` presses, get the quoted paths

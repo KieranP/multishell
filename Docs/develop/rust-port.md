@@ -73,7 +73,8 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
     call is `unsafe` as nothing checks what its dictionary holds.
   - `platform/system_quit.rs`: `applicationShouldTerminate:` added to GPUI's
     delegate class, as the Dock and a log out ask nothing else. GPUI has no hook
-    for it, and a delegate of our own would take its menus and quit from it.
+    for it, and a delegate of our own would take its menus and quit from it. Drop
+    it if <https://github.com/zed-industries/gpui/discussions/455> lands.
   - `platform/unheard_input.rs`: an AppKit event monitor, for what no view is
     handed. Every call to add one is `unsafe`, as its block returns a pointer.
   - the daemon's `resource_usage/macos/own_memory.rs`: `task_info` and

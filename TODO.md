@@ -131,8 +131,8 @@ None.
   its own, which the helper cannot shoot (Scripts/screenshots/MISSING.md).
 - Promised files, as from Photos and Mail, are not taken on a drop. That would
   mean replacing methods of GPUI's own window class
-  (Docs/design/terminals/paste-and-drop.md). A search of Zed's tracker on
-  2026-12-17 found no issue for it.
+  (Docs/design/terminals/paste-and-drop.md). Asked for upstream on 2026-12-17:
+  <https://github.com/zed-industries/gpui/discussions/727>.
 - Linux writes dates in the app's English with the locale's 12 or 24 hours, and
   numbers by a table of separators. Swift never ran there. A locale data crate
   would do it with no `unsafe`, for a few MB; worth it once the app is
