@@ -38,17 +38,43 @@ extension AppModel {
     where targets.mayHaveChangedStatus(of: worktree)
       && isStatusWanted(worktree, onSidebar: onSidebar)
     {
-      if !targets.projectsWithGitChanges.contains(worktree.projectID) {
+      if targets.projectsWithGitChanges.contains(worktree.projectID) {
+        scheduleStatusRefresh(of: worktree.id)
+      } else {
         let changes = targets.fileChangesByWorktree[worktree.id] ?? []
-        guard await hasChangesGitDoesNotIgnore(changes, in: worktree) else { continue }
+        await scheduleStatusRefreshUnlessIgnored(changes, in: worktree)
       }
-      scheduleStatusRefresh(of: worktree.id)
     }
     for id in targets.projectsWithGitChanges { scheduleBranchScan(of: id) }
     for project in workspace.projects
     where targets.projectsWithSharedSettingsChanges.contains(project.id) {
       await refreshSharedSettingsIfChanged(project)
     }
+  }
+
+  /// One git a worktree at a time, what changes meanwhile pooled for the next: a tree being
+  /// deleted ran the app out of descriptors; see worktrees/watching-and-status-reads.md.
+  private func scheduleStatusRefreshUnlessIgnored(
+    _ paths: [String],
+    in worktree: Worktree,
+  ) async {
+    guard changesAwaitingIgnoreCheck[worktree.id] == nil else {
+      changesAwaitingIgnoreCheck[worktree.id]?.formUnion(paths)
+      return
+    }
+    var paths = paths
+    while !paths.isEmpty {
+      changesAwaitingIgnoreCheck[worktree.id] = []
+      if isBeingWritten(worktree.id) {
+        // Unasked, so what git said of the files being replaced may no longer hold.
+        forgetIgnoreVerdicts(of: [worktree.id])
+        scheduleStatusRefresh(of: worktree.id)
+      } else if await hasChangesGitDoesNotIgnore(paths, in: worktree) {
+        scheduleStatusRefresh(of: worktree.id)
+      }
+      paths = Array(changesAwaitingIgnoreCheck[worktree.id] ?? [])
+    }
+    changesAwaitingIgnoreCheck[worktree.id] = nil
   }
 
   func fileChangeTargets(_ changed: [URL]) -> FileChangeTargets {

@@ -224,4 +224,48 @@ extension AppModelFileChangesTests {
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
+
+  @Test func batchesArrivingWhileGitIsAskedWaitForOneMoreRunBetweenThem() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    let gate = harness.root.appendingPathComponent("go")
+    let fake = try harness.modelOnFakeGit(
+      """
+      case "$*" in *check-ignore*) \(harness.holdLine(until: gate)) ;; esac
+      exit 1
+      """
+    )
+    let ignoreChecks = { harness.gitCalls().filter { $0.contains("check-ignore") } }
+    let first = Task { await fake.noteFileChanges([main.folder.appending(path: "first")]) }
+    try await waitUntil { ignoreChecks().count == 1 }
+
+    var returned = 0
+    let later = (0..<20).map { index in
+      Task {
+        await fake.noteFileChanges([main.folder.appending(path: "later-\(index)")])
+        returned += 1
+      }
+    }
+    try await waitUntil { returned == later.count || ignoreChecks().count > later.count }
+    try Data().write(to: gate)
+    await first.value
+    for batch in later { await batch.value }
+
+    #expect(ignoreChecks().count == 2)
+    #expect((0..<20).allSatisfy { ignoreChecks().last?.contains("./later-\($0)") == true })
+    #expect(Set(fake.pendingStatusRefreshes.keys) == [main.id])
+  }
+
+  @Test func deletingAWorktreesFilesAsksGitNothingAboutThem() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    let fake = try harness.modelOnFakeGit("exit 1")
+    fake.worktreeOperations.begin(.removingWorktree, on: main.id)
+
+    await fake.noteFileChanges([main.folder.appending(path: "src")])
+
+    #expect(!harness.gitCalls().contains { $0.contains("check-ignore") })
+  }
 }

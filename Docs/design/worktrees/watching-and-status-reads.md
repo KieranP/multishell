@@ -184,6 +184,14 @@ that write nothing. Newest at the bottom.
   against nothing while the directory is gone, as between `npm ci` removing it
   and the install, and that answer kept read the whole install. A negated
   `!/gen/` goes wrong the other way, reading ignored.
+- **One `check-ignore` runs per worktree at a time**, changes seen meanwhile
+  pooled into the next, and none for a worktree a stage is writing, whose read
+  would be refused. Each batch of events started its own, and no answer is kept
+  for a folder already gone, so deleting several worktrees at once had 1,500
+  running. They held 10,900 descriptors, and `posix_spawn` takes none numbered
+  `OPEN_MAX`, 10,240, or up: `git worktree remove` failed with "Bad file
+  descriptor" after the files had gone, leaving the record and the branch. The
+  Search page's check pools the same way, apart from this one.
 - **The Files panel's worktree is read on its events while the window shows**,
   front or not, so coming back never shows a stale list (files/panel.md). A
   worktree whose All changes tab is shown is read the same way. Other rows keep

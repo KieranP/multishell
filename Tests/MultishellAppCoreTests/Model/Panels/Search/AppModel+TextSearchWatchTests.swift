@@ -316,6 +316,43 @@ struct AppModelTextSearchWatchTests {
     await round.value
   }
 
+  @Test func batchesArrivingWhileTheSearchAsksGitWaitForOneMoreRunBetweenThem() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    let gate = harness.root.appending(path: "go")
+    let held = try harness.modelOnFakeGit(
+      """
+      case "$*" in *check-ignore*) \(harness.holdLine(until: gate)) ;; esac
+      for asked; do case "$asked" in ./*) echo "$asked" ;; esac; done
+      """
+    )
+    held.updateTextSearch(of: main.id) { $0.query = TextSearchQuery(text: "foo") }
+    let ignoreChecks = { harness.gitCalls().filter { $0.contains("check-ignore") } }
+    let note = { (path: String) in
+      await held.noteTextSearchChanges(
+        held.fileChangeTargets([main.folder.appending(path: path)])
+      )
+    }
+    let first = Task { await note("first") }
+    try await waitUntil { ignoreChecks().count == 1 }
+
+    var returned = 0
+    let later = (0..<20).map { index in
+      Task {
+        await note("later-\(index)")
+        returned += 1
+      }
+    }
+    try await waitUntil { returned == later.count || ignoreChecks().count > later.count }
+    try Data().write(to: gate)
+    await first.value
+    for batch in later { await batch.value }
+
+    #expect(ignoreChecks().count == 2)
+    #expect(held.ignoredChangesSinceTextSearch[main.id]?.count == 21)
+  }
+
   @Test func aListedFileRemovedFromAFolderGitIgnoresIsSearchedAgain() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

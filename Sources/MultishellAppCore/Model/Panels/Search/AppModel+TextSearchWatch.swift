@@ -24,21 +24,56 @@ extension AppModel {
         rerunTextSearchOrMarkItStale(of: id)
         continue
       }
-      let begun = textSearchesBegun[id]
-      let searched =
-        changed.isEmpty ? [] : await changesOutsideNestedRepositories(changed, in: worktree)
-      let gitMoved = targets.projectsWithGitChanges.contains(worktree.projectID)
-      let ignoredBefore = gitMoved ? await pruneKeptIgnoredChanges(in: worktree) : []
-      guard !searched.isEmpty || !ignoredBefore.isEmpty else { continue }
-      // A file forced in under an ignored folder reads as not ignored: the
-      // verdicts were dropped when git moved, and check-ignore skips tracked files.
-      let isAllIgnored = await !hasChangesGitDoesNotIgnore(searched + ignoredBefore, in: worktree)
-      guard workspace.worktree(id) != nil, textSearchesBegun[id] == begun else { continue }
-      if isAllIgnored {
-        keepIgnoredChanges(searched, of: id)
-      } else {
-        rerunTextSearchOrMarkItStale(of: id)
-      }
+      let changes = TextSearchChanges(
+        paths: Set(changed),
+        hasGitMoved: targets.projectsWithGitChanges.contains(worktree.projectID),
+        begunSearch: textSearchesBegun[id],
+      )
+      await searchAgainUnlessIgnored(changes, in: worktree)
+    }
+  }
+
+  /// One check a worktree at a time, as the status read's; see
+  /// Docs/design/worktrees/watching-and-status-reads.md.
+  private func searchAgainUnlessIgnored(
+    _ changes: TextSearchChanges,
+    in worktree: Worktree,
+  ) async {
+    let id = worktree.id
+    guard textSearchChangesAwaitingCheck[id] == nil else {
+      textSearchChangesAwaitingCheck[id]?.add(changes)
+      return
+    }
+    var changes = changes
+    while !changes.paths.isEmpty || changes.hasGitMoved {
+      let begun = changes.begunSearch
+      textSearchChangesAwaitingCheck[id] = TextSearchChanges(begunSearch: begun)
+      await weigh(changes, in: worktree)
+      let waiting = textSearchChangesAwaitingCheck[id] ?? TextSearchChanges()
+      guard waiting.begunSearch == textSearchesBegun[id],
+        isTextSearchOnScreen(id) || !staleTextSearches.contains(id)
+      else { break }
+      changes = waiting
+    }
+    textSearchChangesAwaitingCheck[id] = nil
+  }
+
+  private func weigh(_ changes: TextSearchChanges, in worktree: Worktree) async {
+    let id = worktree.id
+    let changed = Array(changes.paths)
+    let searched =
+      changed.isEmpty ? [] : await changesOutsideNestedRepositories(changed, in: worktree)
+    let ignoredBefore = changes.hasGitMoved ? await pruneKeptIgnoredChanges(in: worktree) : []
+    guard !searched.isEmpty || !ignoredBefore.isEmpty else { return }
+    // A file forced in under an ignored folder reads as not ignored: the
+    // verdicts were dropped when git moved, and check-ignore skips tracked files.
+    let isAllIgnored = await !hasChangesGitDoesNotIgnore(searched + ignoredBefore, in: worktree)
+    guard workspace.worktree(id) != nil, textSearchesBegun[id] == changes.begunSearch
+    else { return }
+    if isAllIgnored {
+      keepIgnoredChanges(searched, of: id)
+    } else {
+      rerunTextSearchOrMarkItStale(of: id)
     }
   }
 

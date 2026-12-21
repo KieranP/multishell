@@ -159,6 +159,8 @@ public final class AppModel<Surface> {
   /// How many searches each worktree has begun, so a change weighed across an
   /// await can tell one began meanwhile and read it already.
   @ObservationIgnored var textSearchesBegun: [Worktree.ID: Int] = [:]
+  /// Changes seen while git was asked about earlier ones, by the worktrees being asked about.
+  @ObservationIgnored var textSearchChangesAwaitingCheck: [Worktree.ID: TextSearchChanges] = [:]
   /// What each worktree's index tracks, read while its panel is shown.
   var trackedFiles: [Worktree.ID: TrackedFiles] = [:]
   /// What git ignores in each worktree, a whole folder as one entry, read
@@ -474,6 +476,8 @@ public final class AppModel<Surface> {
   @ObservationIgnored var pendingBranchScans: [Project.ID: Task<Void, Never>] = [:]
   /// What git ignores in each worktree, as far as file changes have asked it.
   @ObservationIgnored var ignoreVerdicts: [Worktree.ID: IgnoreVerdicts] = [:]
+  /// Changes seen while git was asked about earlier ones, by the worktrees being asked about.
+  @ObservationIgnored var changesAwaitingIgnoreCheck: [Worktree.ID: Set<String>] = [:]
   /// Bumped as a worktree's rules change: an answer git gave across one is the
   /// old rules', and recorded it would put back the verdicts just forgotten.
   @ObservationIgnored var ignoreRuleChanges: [Worktree.ID: Int] = [:]
