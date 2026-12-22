@@ -70,7 +70,7 @@ extension WorktreeFilesTests {
       try "x".write(to: cache.appending(path: "f\(index)"), atomically: true, encoding: .utf8)
     }
     try "two".write(to: repository.appending(path: "later.txt"), atomically: true, encoding: .utf8)
-    let asked = CallCounter()
+    let cloned = worktree.appending(path: "cache")
 
     #expect(throws: WorktreeFileStopped.self) {
       try WorktreeFiles.place(
@@ -78,13 +78,11 @@ extension WorktreeFilesTests {
         as: .copy,
         from: repository,
         to: worktree,
-        isStopRequested: { asked.next() > 0 },
+        isStopRequested: { FileManager.default.fileExists(atPath: cloned.path) },
       )
     }
 
-    let copied = try FileManager.default.contentsOfDirectory(
-      atPath: worktree.appending(path: "cache").path
-    )
+    let copied = try FileManager.default.contentsOfDirectory(atPath: cloned.path)
     #expect(copied.count == 200)
     #expect(!FileManager.default.fileExists(atPath: worktree.appending(path: "later.txt").path))
   }

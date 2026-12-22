@@ -54,6 +54,8 @@ worktrees, status reads, services and debug sampling. Why each rule holds is in
 - **A repository's file lists stay inside the worktree**: WorktreeFilesTests,
   the worktree nested so the mirrored destination of a parent path is genuinely
   elsewhere.
+- **A large copied directory is never one clone**: WorktreeFileCopyTests, with a
+  small piece limit.
 - **git's own children are looked up on the login PATH**: GitRunnerTests,
   through an alias that runs a helper on a PATH of the test's own; the same
   runner without it fails, which is what makes the pass mean something.

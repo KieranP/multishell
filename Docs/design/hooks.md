@@ -84,19 +84,42 @@
   file gives a port it has not. A set port is not pinned the same way: the
   prologue would carry it as shell text, which no value ever is
   (agents/launch-arguments.md).
-- **A copied directory is one APFS clone** (`clonefile`), the walk only its
+- **A copied directory is APFS clones** (`clonefile`), the walk only their
   fallback: another volume, a disk not APFS, or something unreadable, where the
   walk names the failure. A 60,304-entry `node_modules` took 12.9s walked and
-  1.3s cloned. Cost: one syscall takes no Cancel, so Cancel waits for the clone,
-  as it waits for any file in flight. Blocks are shared until written.
-- **The clone is all or nothing**, per `man 2 clonefile`, so a failed one leaves
+  1.3s cloned. Blocks are shared until written.
+- **A clone is all or nothing**, per `man 2 clonefile`, so a failed one leaves
   nothing for the walk to trip over.
+- **A large one is cloned in pieces of up to 2,000 entries, never whole.** Until
+  a clone ends, any create, rename or delete on the same volume waits, in every
+  app, so the Mac stuttered for as long as the one clone took. On 61,000 entries
+  in small packages the longest wait went from 500 ms to about 15 ms, 68 ms in
+  one run of the app. Cost: 80 ms on a 500 ms clone there, about 190 ms on 650
+  ms for a `.build`, comparing best runs.
+- **Two pieces are cloned at a time.** One alone is slower, and three starved
+  other writers for 360 ms and up, much as the whole clone does.
+- **A folder with over 2,000 files of its own still goes as one clone**: files
+  cloned singly cost about ten times as much. Cost: a wait of up to 340 ms was
+  seen on a `.build`, whose largest such folder holds 5,770. So does one holding
+  a socket or a pipe, which `clonefile` takes only inside a folder.
+- **A listed folder that holds the new worktree is not split**, or its pieces
+  would include what was being written.
+- **An entry deleted between listing and cloning is passed over**, as one clone
+  begun a moment later would not have had it. Cost of pieces: the copy is not
+  the folder at one instant.
+- **A folder made by hand is 0700 until its files are in**, the walk's too: made
+  with the default mode, a private folder's files were open to other accounts
+  for as long as the copy took.
+- **A folder swapped for a link once listed is copied as the link**, or a
+  repository's list could be led out of the checkout. Cost: only the folder
+  itself is checked, not one above it swapped at that moment.
+- **Cancel lands between pieces**, and what was cloned is taken away, read-only
+  folders made writable and locked files unlocked first. One small enough for a
+  single clone is kept, as any file in flight is.
 - **`clonefile` over the `copyfile(3)` its man page asks for on a directory.**
   `COPYFILE_RECURSIVE | COPYFILE_CLONE` clones file by file and took 12.3s on
-  the same `node_modules`, no faster than the walk. Cost, per Apple DTS: the
-  kernel holds every write to the source tree until the clone ends, so a dev
-  server or `npm install` in the checkout waits. The tree is one the user listed
-  inside their repository, never a system folder.
+  the same `node_modules`, no faster than the walk. The tree is one the user
+  listed inside their repository, never a system folder.
 - **A clone drops a nested file's ACL**, with or without `CLONE_ACL`, where the
   walk's `copyItem` kept it. Checking for one would cost the walk's time, and
   the walk already dropped a folder's.
