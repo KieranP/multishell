@@ -1,0 +1,33 @@
+direction: down
+
+app: "App" {
+  label.near: outside-top-left
+  askers: "Views, settings window,\nwindow_requests"
+  change: "workspace_state::change"
+  store: "WorkspaceStore\nprojects, tabs, settings"
+  save: "WorkspaceSave\noff the UI thread,\nin the order changes came"
+  shared: "shared_settings\nproject_in_force"
+  small: "panel_widths, window_frame,\nreview_comments"
+
+  askers -> change: "1. a change"
+  change -> store: "2. applied,\nwindows redrawn"
+  store -> save: "3. a copy, once 300 ms\npass with no change"
+  store -> shared: "the user's own settings\nand trust answers"
+}
+
+daemon: "Daemon" {
+  label.near: outside-top-left
+  reading: "git_watch::shared_settings\nand worktree_requests"
+}
+
+state: "state.json" {shape: cylinder}
+broken: "state.<time>.broken.json" {shape: cylinder}
+others: "panel-widths.json,\nwindow-frame.json,\nreviews/" {shape: cylinder}
+file: "The repository's\n.multishell.json" {shape: cylinder}
+
+app.save -> state: "4. atomic write"
+state -> app.store: "read at launch"
+state -> broken: "set aside when\nit will not read"
+app.small <-> others: "each read and\nsaved on its own"
+app.shared <-> daemon.reading: "GitState::SharedSettings as it moves,\nReadSharedSettings before a create,\nWriteSharedSettings on Export"
+daemon.reading <-> file

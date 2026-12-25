@@ -1,0 +1,33 @@
+direction: down
+
+branch: "A linked worktree's branch,\nother than the default" {shape: oval}
+reachable: "Every commit is on\nthe default branch?" {shape: diamond}
+own: "Its reflog shows\nwork of its own?" {shape: diamond}
+patches: "The default branch has a patch\nequal to each of its commits?" {shape: diamond}
+gone: "Its upstream was deleted, the default\nbranch moved on, and its changes\nread the same there?" {shape: diamond}
+request: "A merged pull request into the\ndefault branch, headed by its tip?" {shape: diamond}
+guess: "A merged pull request into the\ndefault branch, headed by its tip?" {shape: diamond}
+proven: "Merged, proven"
+inferred: "Merged, inferred\nas a squash merge leaves it"
+unmerged: "Not merged, no badge" {shape: oval}
+clean: "Uncommitted or\nunpushed work?" {shape: diamond}
+hidden: "No badge" {shape: oval}
+badge: "Merged badge\nremoval leads with deleting the\nbranch only where proven" {shape: oval}
+
+branch -> reachable
+reachable -> own: "yes"
+reachable -> patches: "no"
+own -> proven: "yes"
+own -> request: "no: never began,\nor only caught up"
+patches -> proven: "yes"
+patches -> gone: "no"
+gone -> guess: "yes"
+gone -> request: "no"
+request -> proven: "yes"
+request -> unmerged: "no"
+guess -> proven: "yes"
+guess -> inferred: "no"
+proven -> clean
+inferred -> clean
+clean -> hidden: "yes"
+clean -> badge: "no"

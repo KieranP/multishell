@@ -1,0 +1,44 @@
+direction: down
+
+asked: "Remove Worktree…" {shape: oval}
+settled: "Settings leave\nnothing to ask?" {shape: diamond}
+read: "Read the worktree, 3 s at most\nchanged files, default branch,\ncommits on no branch"
+question: "Ask, with what would be lost:\nfolder only, or folder and branch"
+kept: "The worktree stays" {shape: oval}
+judge: "What is at the path?" {shape: diamond}
+stale: "Another folder: forget git's\nrecord, touch nothing there"
+held: "It holds another worktree, or a\nsubmodule with work of its own?" {shape: diamond}
+pre: "Pre-delete hook"
+dispose: "Folder to the Trash, or deleted\nby the setting or if the Trash refuses"
+record: "Remove git's record"
+orphan: "Say the folder is gone\nbut git still lists it"
+post: "Post-delete hook"
+protected: "Branch to go too, and neither the\ndefault nor the project's own?" {shape: diamond}
+delete: "git branch -d, or -D while still\nat a merged pull request's head"
+force: "Say why, and offer\nForce Deletion"
+done: "Gone" {shape: oval}
+
+asked -> settled
+settled -> judge: "yes"
+settled -> read: "no"
+read -> question
+question -> judge: "Remove"
+question -> kept: "Cancel"
+judge -> held: "its checkout"
+judge -> pre: "nothing"
+judge -> stale: "another folder"
+held -> pre: "no"
+held -> kept: "yes: refused"
+pre -> dispose: "passed, or none set"
+pre -> kept: "failed or stopped"
+dispose -> record: "folder gone"
+dispose -> kept: "it could not go"
+record -> post: "removed"
+record -> orphan: "git refused"
+post -> protected: "passed, or none set"
+post -> done: "failed or stopped:\nthe branch is kept"
+stale -> protected
+protected -> delete: "yes"
+protected -> done: "no"
+delete -> done: "deleted"
+delete -> force: "git refused"

@@ -1,0 +1,43 @@
+[package]
+name = "multishell-terminal"
+description = "The window's terminal, parsing and drawing, with the user's Ghostty settings."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+# Settings read from a test's own home. Only a dev-dependency turns it on.
+test-support = []
+
+[dependencies]
+gpui.workspace = true
+# Which characters are emoji by default, which std does not say; url links this version already.
+icu_properties.workspace = true
+image = { workspace = true, features = ["png"] }
+libghostty-vt.workspace = true
+memchr.workspace = true
+multishell-core.workspace = true
+multishell-platform.workspace = true
+multishell-ui.workspace = true
+regex.workspace = true
+# A font's lines, named faces and glyph shapes, which GPUI does not hand on.
+skrifa.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+# Faces of chosen weights, to look one up among.
+fontdb.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+# Takes the snapshots a screen is reattached from.
+multishell-daemon.workspace = true
+tempfile.workspace = true
+
+# The Mac's text with no window, to look faces up by name.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { workspace = true, features = ["font-kit", "test-support"] }
+
+[lints]
+workspace = true

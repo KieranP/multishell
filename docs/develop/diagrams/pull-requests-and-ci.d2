@@ -1,0 +1,37 @@
+direction: down
+
+daemon: "Daemon of the project's machine" {
+  label.near: outside-top-left
+  scan: "git_watch\nthe trunk, each branch's\nupstream and tip"
+  checkout: "RepositoryFacts\nwhich repository it is,\nand whether it has a CI file"
+}
+
+app: "App, on this machine" {
+  label.near: outside-top-right
+  order: "git_state\nrows in view, integrations,\nwhich page shows"
+  watch: "multishell-services: watch\npace: 120 s, 60 s while\na run is under way"
+  project: "multishell-services:\nproject_read"
+  pages: "multishell-services:\nwatch::page_reads\nonly while the page shows"
+  services: "services\nlast reading per project"
+  readings: "services::page_readings"
+  marks: "services::marks\nglyphs on worktree rows"
+  page: "files_panel::pull_request_page\ncard, merge path, checks, threads"
+
+  order -> watch: "1. ServiceOrder"
+  watch -> project: "3. a project due"
+  watch -> services: "5. ServiceEvent::\nServices"
+  watch -> pages: "6. the branch's\npull request"
+  pages -> readings: "7. ServiceEvent::\nPullRequestPage"
+  services -> marks: "by branch"
+  services -> page: "the branch's\npull request"
+  readings -> page: "checks and threads"
+}
+
+gh: "gh, on this machine" {shape: hexagon}
+circleci: "circleci, on this machine" {shape: hexagon}
+
+daemon.scan -> app.watch: "2. GitState::ServiceBranches"
+app.project -> daemon.checkout: "4. ReadRepository, answered by\nits last facts while it is away"
+app.project -> gh: "pr list"
+app.project -> circleci: "run list"
+app.pages -> gh: "pr checks, pr view,\napi graphql"

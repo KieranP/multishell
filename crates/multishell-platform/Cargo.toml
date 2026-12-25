@@ -1,0 +1,72 @@
+[package]
+name = "multishell-platform"
+description = "The desktop where GPUI does not reach it, macOS and Linux side by side."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+# Stand-ins for the desktop, which record what is asked and touch nothing. Only
+# a dev-dependency turns it on, this crate's own among them.
+test-support = []
+
+[dependencies]
+gpui.workspace = true
+image.workspace = true
+jiff.workspace = true
+multishell-subprocess.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Window::render_to_image, which a shot reads.
+gpui = { workspace = true, features = ["test-support"] }
+image = { workspace = true, features = ["png", "tiff"] }
+# Banners with a sound, which GPUI's play without, and their permission.
+mac-usernotifications = { version = "0.3", default-features = false }
+multishell-webview.workspace = true
+# What GPUI has no call for, such as the Dock icon's badge and a quit from the Dock.
+block2.workspace = true
+# macOS's main queue, to act once the current event is done.
+dispatch2 = "0.3"
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["std", "block2", "NSAccessibility", "NSAppearance", "NSApplication", "NSBezierPath", "NSButton", "NSColor", "NSColorSpace", "NSControl", "NSDockTile", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core"] }
+objc2-core-foundation = { workspace = true, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+# Core Graphics: bitmaps, colours and images on the Mac.
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGImage"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSEnumerator", "NSFormatter", "NSGeometry", "NSLocale", "NSString", "NSURL", "NSValue"] }
+# Image I/O: decodes the picture formats macOS knows and `image` does not.
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageSource", "objc2-core-graphics"] }
+# Core Animation: layers and animations the Mac draws without the app.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CAAnimation", "CABase", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAMetalLayer", "CAShapeLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
+# What this process holds and spends, for the debug tools.
+libc.workspace = true
+libproc.workspace = true
+# The system's own window behind a GPUI one.
+raw-window-handle = "0.6"
+rustix.workspace = true
+sysctl.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The system's own window behind a GPUI one.
+raw-window-handle = { version = "0.6", features = ["std"] }
+# Speaks to an X11 server, to capture a window.
+x11rb = "0.13"
+# The launcher entry's badge and the settings portal's Reduce Motion; GPUI's
+# Linux platform links this version already.
+zbus = { version = "6.6", default-features = false, features = ["default-rt"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+multishell-platform = { workspace = true, features = ["test-support"] }
+multishell-test-support.workspace = true
+tempfile.workspace = true
+
+# GPUI's own application delegate, which a quit from the Dock is asked of.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform = { workspace = true, features = ["font-kit", "test-support"] }
+
+[lints]
+workspace = true

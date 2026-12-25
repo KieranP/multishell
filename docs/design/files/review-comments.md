@@ -1,0 +1,232 @@
+# Review comments
+
+Comments on a file tab's lines, sent to the worktree's agent from the Files
+panel's Review page (issue #6).
+
+## The cards and the Review page
+
+- **Comments sit inline in the file tab, as cards under their lines.** A popover
+  per comment and a tray under the file were tried in mockups and dropped:
+  neither showed a comment beside the code it is about.
+- **Sending lives on a Review page of its own, between Changes and PR.** A dot
+  on Review's glyph says a comment waits, files/panel.md having ruled out counts
+  on the switch; the count is on each file tab's title and on the file's row in
+  Files and Changes (owner's choice, 2026-11-13).
+- **Every part of Review is in the theme** (owner's choice, 2026-11-13), its
+  buttons included, not in the system's accent.
+- **A Review row's menu deletes or dismisses its comment**, as its card does, so
+  a comment on a file that no longer opens can still be removed.
+- **A card's Edit, Delete and Dismiss are drawn on the glyph grid**, not SF
+  Symbols (owner's choice, 2026-11-29): a symbol's ink height changes with the
+  macOS release and point size, so a pencil scaled to meet the trash can on
+  macOS 27.2 missed its top by up to 1.5 pt on 27.0. Drawn, the two share a top
+  and a foot.
+- **No hints in the composer or under the picker**, and Send's label carries no
+  count (owner's choice, 2026-11-13): ⌘↩ submits a multi-line field anywhere,
+  and the chips already say what Send carries.
+- **Cards show in the All changes tab too** (files/all-changes-tab.md). The
+  composer carries its file's path, that tab holding several, and the tables a
+  composer and its draft live in are keyed by the tab hosting cards.
+- **A click on a Review row shows its card, outlined, in the tab at hand**: All
+  changes where that is in front and has the file's rows, else the file's own
+  tab. Its lines land three rows from the top, less far down where its card
+  would not fit under them. A file not read yet is brought near and the card
+  shown once it is; a card its scope hides is let go, or a later scope switch
+  would scroll the tab.
+- **Review's foot and picker are shared with the PR and CI pages**, through one
+  handoff type so all three send alike (#34); see
+  [services/send-feedback.md](../services/send-feedback.md).
+- **Review has no heading, and a file in it shows a count only past one
+  comment** (owner's choice, 2026-11-29). A heading's "1 to send", the file's
+  and the chip's would say one thing three times, and no other page has a title.
+  Clear sent sits over the list's top while a sent comment is listed.
+- **A card in a narrow tab drops its chip, then its lines, never its buttons**,
+  and the text wraps. With the lines' label at its full width, a card in a
+  narrow group ran wider than its pane and lost Delete. The label can go, as the
+  card sits under its lines already.
+
+## Sending
+
+- **One review per worktree.** Comments from every file collect until Send, and
+  one Send carries them all.
+- **A file, then a mention.** Send writes the comments to a Markdown file in the
+  drops directory and pastes a mention of it into the agent's prompt: Claude
+  Code folds a long paste to a placeholder. Code in the file is indented, not
+  fenced, so a quoted line holding a fence cannot end the block.
+- **A comment edited while its file is being written stays waiting**: the agent
+  was told its earlier text.
+- **The mention lands where the cursor is and Return is the user's**, as a
+  drop's does, so a half-typed prompt keeps its text. Clearing the line was
+  rejected. A working agent can still be picked: the paste waits in its input
+  and Return queues it, as typed text would.
+- **The picker defaults to the agent pane focused last in the worktree**, then
+  the first the board lists. With no agent there, Send is off; starting one from
+  Review was left out (owner's choice, 2026-11-12).
+- **An agent whose prompt reads no mentions gets a sentence around the path**, a
+  bare path saying nothing: every catalogued agent but Claude Code, and one from
+  a custom command, which has no catalogue entry.
+- **Send goes to the pane the picker showed, or nowhere.** Working the recipient
+  out again at the click would send to another agent, unannounced, when the
+  picked pane closed in between.
+- **`review send` on the command line leaves the shown tab and the keyboard
+  alone**, as `panes paste` does: a script runs while the user types elsewhere.
+  Review's Send takes both, so Return is one key away.
+
+## Kept on disk
+
+- **Each worktree's comments are a file of their own**, not in `state.json`
+  (owner's choice, 2026-11-12): a review is written over a while and a crash
+  should not lose it, and a worktree's removal deletes one file. The file
+  records the worktree's path, so a digest's collision would read as no comments
+  rather than another's.
+- **A worktree's file is read when the worktree is first listed**, so a worktree
+  added again shows what was saved for its path rather than writing over it.
+- **Taking a project off the sidebar keeps its worktrees' review files**, the
+  worktrees staying on disk, so the project added again shows its comments.
+- **A file that will not read or decode is moved aside and said at launch**, as
+  the state file is, and one comment this build cannot read costs that comment
+  alone.
+- **A sent comment is dropped at launch once a week old**, the drops sweep
+  having removed the file it went in. Pending comments never age out.
+
+## Following the text
+
+- **Held by the text it quotes, not by row.** Each read of a tab looks for the
+  quote at its lines, then nearest them; lines added above are the common case.
+  Rows move with every change above, and Unified and Split number them
+  differently.
+- **A missed quote keeps the comment's lines**, so the next read searches near
+  them: a read landing mid-save sees a cut file.
+- **The quote is found in one pass over the side's text** (Knuth-Morris-Pratt),
+  on the window's thread at every read. Comparing the whole quote at each start
+  took 78 s in a debug probe for a 5,000-line quote missing from 200,000
+  repeated lines.
+- **A sent comment whose lines changed is Outdated** and can only be dismissed:
+  it is what the agent read. A read that finds its quote again makes it Sent, a
+  read landing mid-save having missed it. **A pending one is kept, marked Lines
+  changed, and sent with its quote** (owner's choice, 2026-11-12), the file
+  saying the lines have moved on. Dropping it, or holding it out of Send, lost a
+  comment the user still meant. Once sent it stays Sent: its quote was already
+  missing, so a missing quote says nothing of the agent.
+- **Only a shown tab re-anchors.** A hidden tab holds no rows
+  (files/file-tabs.md), so a comment on a file not shown keeps its lines until
+  the file is shown. Cost: Review can list a stale line number for a file nobody
+  has open.
+- **A comment on removed lines shows only under the scope it was written in**,
+  `HEAD` and the merge base holding different text. Review lists it either way,
+  marked "(Branch)" or "(Modified)". Cost: switching scope hides those cards.
+
+## Cards among the rows
+
+- **A range never mixes sides**, the row a drag starts on picking the side, so
+  its numbers are one file's.
+- **A gap is whole blank rows of the list**, whose rows are all one height. A
+  card's margins of 6 give up to half of theirs where that saves a row, and
+  share what is left over where it does not. Find, the change steps and the
+  selection keep counting the file's rows, and `row_gaps` converts where the
+  list is scrolled or a click is placed.
+- **A split opens each gap in both columns at the taller column's height**, so
+  one offset is still the same row on both sides. Cost: a comment inside a
+  change sits between that change's removed and added rows.
+- **Cards are drawn over the list, not rows of it**, so copy and find see rows
+  only. The first draw of a tab has no width to measure them at, so they come
+  one frame later.
+- **The row at the top stays put as a card opens or closes**, so adding a
+  comment above the view moves nothing in it.
+
+## Writing one
+
+- **Comment on Lines is in the text's own menu**: the gutter's + is reachable by
+  neither the keyboard nor VoiceOver. No shortcut (owner's choice, 2026-11-12).
+- **The composer's draft is the tab's, not the card's**, so hiding the tab or
+  switching layout keeps what was typed. The tab redraws on a key only when the
+  text becomes empty or stops being so.
+- **Closing a tab whose composer holds text asks first**, as a close over a
+  working agent does: the draft goes with the tab. `tabs close` on the command
+  line does not ask, a script having named the tab.
+- **A + refused over unsaved text scrolls to the composer holding it**,
+  expanding its file in All changes: the press looked broken with the composer
+  off the screen.
+- **The composer quotes its lines when it opens.** A read landing while the user
+  types would otherwise quote whatever moved onto those line numbers. An Edit
+  whose comment was sent or removed meanwhile saves as a new comment, so the
+  text typed is not lost.
+- **The composer is plain text**, as a hook script's field is: curled quotes and
+  dashes would change code quoted to the agent.
+- **A composer its scope hides gives the keyboard to the tab**, its text kept: a
+  field not drawn would swallow the tab's own keys.
+- **`review add` on the command line needs the file's tab shown**, the quote
+  coming from its rows as a comment written in the tab does. A hidden tab holds
+  none, so it is refused rather than quoting nothing. It never quotes through
+  the All changes tab (owner's pick).
+
+## Reviewed and left as is
+
+- **The nearest match wins, however far.** A short quote such as `}` can match
+  unrelated code. A distance limit would drop the comment when a long block is
+  added above it, the case anchoring is for.
+- **An agent waiting on a question can be picked**, as a working one can. What
+  its menu does with the paste is unchecked.
+- **Between a scope switch and the re-read**, cards are placed, and comments
+  written, by the new scope over rows read under the old. The switch re-reads at
+  once.
+- **Any comment change redraws every shown file tab**, all reading one table.
+  Comments change on an action or a read that moved one, never per keystroke.
+- **A live resize re-measures each card** at every new width. Unmeasured; a file
+  holds few cards.
+- **A Review Send that sends nothing says why over its foot**, as the PR and CI
+  pages do: an agent on another host can be away for as long as the network is.
+  The comments stay pending.
+- **Placing cards walks the tab's rows on each update**, but only for a file
+  with comments; any other tab returns before the walk.
+- **Launch tries each worktree's review file**, one failed open where none
+  exists, rather than listing the directory first.
+- **The composer's label and a comment's line label each switch on side and
+  count.** The words differ, and a helper taking four keys is longer than both.
+- **`review send` answers a failed handoff write with the words of the alert**
+  the page's Send would raise, and no window shows it (agents/command-line.md).
+- **A tab hidden while its top cuts a card shows the row after the card** when
+  shown again: the saved scroll is a row. Counting a point in a gap as its own
+  row would move find, the change steps and the drift tests with it.
+- **`review add` and the composer each build their comment**, refusing in their
+  own words: the command line says which check failed.
+- **A worktree removed outside the app keeps its review file only until the next
+  git read**: the file is known from launch, so forgetting the worktree deletes
+  it.
+- **Review and the handoff order a file's comments by line number, either
+  side's.** A removed line's number is the committed file's, so it can sort away
+  from where it sits in the diff; placing it needs the tab's rows, which a
+  hidden tab does not hold.
+- **One flag stops repeat alerts for every worktree's review file.** They share
+  a directory, so a failure that hits one and not the others has not been found.
+- **The picker says "at its prompt" for an idle or finished agent.** That is the
+  agent's state, not a condition: a working one can be picked too.
+- **Under Branch the handoff says removed lines are the base branch's** even
+  where the tab fell back to `HEAD`: a submodule's file, a file the branch added
+  and deleted, a branch with no history in common. The reading does not record
+  which it compared against.
+- **A review file that will not read and cannot be moved aside is not guarded
+  against a save.** An atomic save renames into the same folder a move would
+  need, so a file that could not be moved cannot be written over either.
+- **A comment's text goes to the agent as typed**, its own Markdown: a heading
+  or a `---` in it is the user's. Escaping it changed code the text quoted.
+- **A worktree git stops listing and lists again at once can lose its
+  comments**: the forget's delete, still in flight, lands after the new read. A
+  list read takes a second or more, the delete milliseconds.
+- **Every count of comments to send redraws on any comment change**, tab faces
+  and the Files and Changes lists all reading one table. Comments change on an
+  action or a read that moved one, never per keystroke.
+- **A link's row in Files carries no count**: its comments are its target's, as
+  its tab is, and the target's row counts them. Matching the link would mean
+  reading each listed link.
+- **Send writes its one file on the window's thread**, where the agent is on
+  this machine. It is a few kilobytes on a click, where the state file's save
+  follows every burst of changes.
+- **`review add` asks the worktree's host where a link leads**, as
+  `tabs open-file` does: one more question per command, the file being the
+  host's. A host that cannot say leaves the path as named.
+- **A `review add` the command line gave up on may still add its comment**, so a
+  retry adds it twice. It waits on one read of one file, which would have to run
+  past the 30 s ask timeout.
+- **The handoff's mention is absolute, a drop's relative**, the drops directory
+  being outside every worktree.

@@ -1,0 +1,58 @@
+[package]
+name = "multishell-daemon"
+description = "What runs on the machine a worktree lives on: its ptys and sessions, and the protocol the app speaks to them."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+# What the suites of this crate and those over it launch and read a session by, a link to cut and a
+# git watch of its own.
+test-support = ["dep:multishell-test-support"]
+
+[dependencies]
+base64.workspace = true
+# The user's home, data, cache and downloads folders.
+dirs = "6"
+# Reads text files that are not UTF-8.
+encoding_rs = "0.8"
+# Compresses what goes to an app on another machine.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+libc.workspace = true
+libghostty-vt.workspace = true
+memchr.workspace = true
+multishell-core.workspace = true
+multishell-git.workspace = true
+multishell-subprocess.workspace = true
+multishell-test-support = { workspace = true, optional = true }
+# Tells of files changing, through FSEvents or inotify.
+notify = "9"
+percent-encoding.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+strum.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDictionary", "NSError", "NSFileManager", "NSLocale", "NSString", "NSURL", "NSValue"] }
+# The account's name and home, which `login` is given; rustix and std read neither.
+nix = { version = "0.32", default-features = false, features = ["user"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+jiff.workspace = true
+
+[dev-dependencies]
+multishell-daemon = { workspace = true, features = ["test-support"] }
+multishell-git = { workspace = true, features = ["test-support"] }
+multishell-test-support.workspace = true
+
+[lints]
+workspace = true

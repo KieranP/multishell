@@ -1,0 +1,15 @@
+direction: down
+
+none: "No daemon runs\nnothing starts one on boot" {shape: oval}
+serving: "Serving\nshells, agents, git, files,\nthe helper's socket"
+alone: "No app connected\nshells and agents run on"
+idle: "Idle\nno app and no running shell"
+ended: "Ends by itself\nuntil an app connects again" {shape: oval}
+
+none -> serving: "an app connects over ssh"
+serving -> alone: "the app quits,\nor the connection drops"
+serving <- alone: "an app connects: panes redraw\nfrom the host's screens"
+alone -> idle: "the last shell exits"
+serving <- idle: "an app connects"
+idle -> ended: "after 10 minutes"
+none <- serving: "the host reboots:\nits shells are lost"

@@ -1,98 +1,79 @@
-# Day-to-day entry points. Each is a thin wrapper; the real work is in
-# SwiftPM and Scripts/, which CI calls too.
+# Day-to-day entry points, the same on macOS and Linux; docs/develop/build/building-locally.md.
+# From a Mac, `scripts/linux-run.sh make test` runs the suite on Linux too.
 
-CONFIG ?= debug
-APP     = build/Multishell.app
-INSTALL_DIR ?= /Applications
-
-# Queues a second worktree's suites behind the first, whose wall-clock bounds
-# it would break. Why, and why -k: Docs/develop/build/building-locally.md.
-TEST_LOCK_FILE ?= $(HOME)/Library/Caches/multishell-test.lock
-LOCKF := $(shell command -v lockf 2>/dev/null)
-ifneq ($(LOCKF),)
-LOCK = $(LOCKF) -k "$(TEST_LOCK_FILE)"
-endif
-
-# Tests may write only the build tree, SwiftPM's caches and the temporary directories. Why
-# --disable-sandbox, and where it runs unconfined: Docs/develop/build/building-locally.md.
+# Holds the tests to what docs/develop/tests/conventions.md says they may write and
+# connect to. Only macOS has one.
 SANDBOX_EXEC := $(shell command -v sandbox-exec 2>/dev/null)
 ifneq ($(SANDBOX_EXEC),)
-SWIFT_TEST = Scripts/without-login-shell.sh $(SANDBOX_EXEC) -D REPO="$(CURDIR)" -D HOME="$(HOME)" -f Scripts/test-sandbox.sb swift test --skip-build --disable-sandbox
-else
-SWIFT_TEST = Scripts/without-login-shell.sh swift test --skip-build
+SANDBOX = $(SANDBOX_EXEC) -D REPO="$(ROOT)" -D HOME="$(HOME)" -f "$(ROOT)/scripts/test-sandbox.sb"
 endif
 
-.PHONY: libghostty grammars build release test test-timings theme-audit compile-app lint format require-prettier install run clean signing-identity
+# Where this file is, whatever folder make was started in. Through the shell, as
+# make's own functions cut a path at its spaces.
+ROOT := $(shell cd "$$(dirname "$$(echo '$(MAKEFILE_LIST)' | sed 's/^ //')")" && pwd)
 
-## Once per machine: the certificate that keeps the app's privacy permissions.
+SYSTEM := $(shell uname -s)
+ifeq ($(SYSTEM),Darwin)
+INSTALL_DIR ?= /Applications
+INSTALLED_INTO = $(INSTALL_DIR)
+else
+PREFIX ?= $(HOME)/.local
+INSTALLED_INTO = $(PREFIX)
+endif
+
+.PHONY: build run app release helpers install signing-identity clean test lint format
+
+build:
+	cargo build --workspace
+
+# The app hands its shells the helper Cargo builds beside it.
+run:
+	cargo build -p multishell-cli
+	cargo run -p multishell --bin Multishell
+
+# The app under target/bundle/debug, with an id, state files and socket of its
+# own worktree's.
+app:
+	"$(ROOT)/scripts/make-app.sh" debug
+
+release:
+	"$(ROOT)/scripts/make-app.sh" release
+
+# `multishell` for every system a remote host may run, which a release also takes
+# as far as the Rust targets installed allow.
+helpers:
+	"$(ROOT)/scripts/make-helpers.sh"
+
+install:
+	"$(ROOT)/scripts/make-app.sh" release "$(INSTALLED_INTO)"
+
+# Once per Mac: the certificate that keeps the app's privacy permissions across
+# builds; docs/design/signing.md.
 signing-identity:
-	Scripts/make-signing-identity.sh
+	"$(ROOT)/scripts/make-signing-identity.sh"
 
-## Build libghostty from the submodule; a no-op while nothing it reads changed.
-libghostty:
-	Scripts/build-ghostty.sh
-
-## Download the tree-sitter grammars at their pins; a no-op once they are there.
-grammars:
-	Scripts/fetch-grammars.sh
-
-## Build the app bundle (debug). `make build CONFIG=release` for optimised.
-build: libghostty grammars
-	Scripts/make-app.sh $(CONFIG)
-
-## Build an optimised bundle.
-release: libghostty grammars
-	Scripts/make-app.sh release
-
-## Test everything but the theme audit. Built before the lock and run under it; why in
-## Docs/develop/build/building-locally.md.
-test: libghostty grammars
-	swift build --build-tests
-	$(LOCK) Scripts/one-test-per-core.sh $(SWIFT_TEST)
-
-## Time every test suite into Tests/suite-timings.tsv, which CI splits its test
-## runners by. Serial, so a test's time is its own; continuous-integration.md.
-test-timings: libghostty grammars
-	swift build --build-tests
-	rm -rf .build/test-timings
-	mkdir -p .build/test-timings
-	$(LOCK) $(SWIFT_TEST) --no-parallel --xunit-output .build/test-timings/results.xml
-	Scripts/suite-timings.sh .build/test-timings/*.xml > .build/test-timings/suite-timings.tsv
-	mv .build/test-timings/suite-timings.tsv Tests/suite-timings.tsv
-
-## Draw the window in an all-white and an all-black theme and fail on any part the
-## theme does not reach. Left out of `test`; why in Docs/design/appearance/themes.md.
-theme-audit: libghostty grammars
-	swift build --build-tests
-	MULTISHELL_THEME_AUDIT=1 $(LOCK) $(SWIFT_TEST) --filter MonochromeThemeTests
-
-## Compile the macOS app without bundling; catches SwiftUI errors fast.
-compile-app: libghostty grammars
-	swift build --target MultishellAppUI
-
-## Build release and copy into /Applications (or INSTALL_DIR=...).
-install: libghostty grammars
-	Scripts/make-app.sh release "$(INSTALL_DIR)"
-
-## Report style and correctness violations. Same commands CI runs; fails on
-## any finding.
-lint:
-	swift format lint --strict --recursive --parallel Sources Tests Package.swift
-	swiftlint lint --quiet
-
-## Rewrite files in place to the project style (.swift-format, .prettierrc).
-format: require-prettier
-	swift format --in-place --recursive --parallel Sources Tests Package.swift
-	prettier --write --log-level warn '**/*.md'
-
-## Markdown goes through prettier, which the toolchain does not ship and CI
-## does not run.
-require-prettier:
-	@command -v prettier >/dev/null || { echo "prettier not found: brew install prettier"; exit 1; }
-
-## Build and launch the debug bundle.
-run: build
-	open "$(APP)"
-
+# Not by --target-dir: cargo then wants its tag there, which it leaves only in a
+# folder it made itself, and make-app.sh's lock may have made this one.
 clean:
-	rm -rf build .build
+	env -u CARGO_TARGET_DIR cargo clean --manifest-path "$(ROOT)/Cargo.toml"
+
+# TESTS="name other_name" runs only the tests whose names contain one of them.
+test:
+	cargo test --manifest-path "$(ROOT)/Cargo.toml" --workspace --no-run
+	"$(ROOT)/scripts/without-login-shell.sh" $(SANDBOX) cargo test --manifest-path "$(ROOT)/Cargo.toml" --workspace --offline --no-fail-fast -- $(TESTS)
+
+# CI's Linux image has shellcheck. A Mac without it leaves the scripts to CI.
+SHELLCHECK := $(shell command -v shellcheck 2>/dev/null)
+
+lint:
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace -- -D warnings
+ifneq ($(SHELLCHECK),)
+	"$(SHELLCHECK)" "$(ROOT)"/scripts/*.sh "$(ROOT)"/scripts/*/*.sh
+else
+	@echo "shellcheck is not installed: scripts/ was not checked"
+endif
+
+format:
+	cargo fmt --all

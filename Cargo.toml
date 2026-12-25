@@ -1,0 +1,153 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/multishell",
+  "crates/multishell-cli",
+  "crates/multishell-core",
+  "crates/multishell-daemon",
+  "crates/multishell-git",
+  "crates/multishell-highlight",
+  "crates/multishell-packaging",
+  "crates/multishell-platform",
+  "crates/multishell-services",
+  "crates/multishell-subprocess",
+  "crates/multishell-terminal",
+  "crates/multishell-test-support",
+  "crates/multishell-ui",
+  "crates/multishell-webview",
+]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+rust-version = "1.96"
+version = "0.1.0"
+
+# What each is used for. A crate only one of ours uses is described in that one's Cargo.toml.
+[workspace.dependencies]
+# Binary data inside text: images a program draws, inline page images, screenshots.
+base64 = "0.23"
+# Objective-C blocks, which macOS calls back through.
+block2 = "0.6"
+# The installed fonts, by family and style.
+fontdb = "0.24"
+# The window: layout, text, drawing, input and its test support. Zed's UI framework.
+gpui = "0.3.0"
+# Runs GPUI on the system it was built for, macOS or Linux.
+gpui_platform = "0.3.0"
+# GPUI's Mac text and Metal with no window, for tests and timings.
+gpui_platform_apple = "0.3.0"
+# Unicode's own tables: which characters are emoji, or extend the one before.
+icu_properties = "2"
+# Decodes, crops and encodes pictures: PNG, TIFF and raw pixels.
+image = { version = "0.25", default-features = false }
+# Dates and time zones.
+jiff = "0.2"
+# C's error numbers, socket addresses and the Mac's memory calls, where rustix has none.
+libc = "0.2.191"
+# The terminal itself, Ghostty's engine: parses output, holds the screen, encodes keys.
+# Main at this rev builds Ghostty's vt-1.1.0 (58deb5fb) from source with Zig 0.17.
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "2ebb50de3415da4fe3c473f3a10951347a268c87", features = ["png", "vendored"] }
+# What macOS knows of a process: its CPU, memory, threads and open files.
+libproc = "0.15"
+# Fast byte search, for the few escape sequences looked for in all terminal output.
+memchr = "2.8"
+# The workspace, its settings and its state file.
+multishell-core = { path = "crates/multishell-core" }
+# Ptys and sessions on the machine a worktree is on, and the protocol to reach them.
+multishell-daemon = { path = "crates/multishell-daemon" }
+# Runs git and reads its answers.
+multishell-git = { path = "crates/multishell-git" }
+# Syntax highlighting.
+multishell-highlight = { path = "crates/multishell-highlight" }
+# What the desktop offers and GPUI does not reach, on macOS and Linux.
+multishell-platform = { path = "crates/multishell-platform" }
+# Pull requests and CI runs, through `gh` and `circleci`.
+multishell-services = { path = "crates/multishell-services" }
+# Finds, runs, bounds and stops other programs.
+multishell-subprocess = { path = "crates/multishell-subprocess" }
+# The pane: draws a terminal's screen and reads the user's Ghostty settings.
+multishell-terminal = { path = "crates/multishell-terminal" }
+# Scratch folders, shells and waits that tests share.
+multishell-test-support = { path = "crates/multishell-test-support" }
+# The theme, icons and controls every part of the window is drawn with.
+multishell-ui = { path = "crates/multishell-ui" }
+# Markdown and SVG files as pages, and the Mac web view that shows them.
+multishell-webview = { path = "crates/multishell-webview" }
+# Calls Objective-C, which macOS's own frameworks are written in.
+objc2 = "0.6"
+# AppKit: the Mac's windows, views, menus, events, pasteboard and Dock.
+objc2-app-kit = { version = "0.3", default-features = false }
+# Core Foundation: the C types that Apple's picture and time zone calls take.
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+# Foundation: the Mac's strings, dates, locale, file manager and URLs.
+objc2-foundation = { version = "0.3.2", default-features = false }
+# The `%20` escapes in a URL.
+percent-encoding = "2.3"
+# std's setsid is unstable: this gives a program a session or group of its own.
+process-wrap = { version = "11.1", default-features = false, features = ["process-session", "std", "tokio1"] }
+# Regular expressions.
+regex = "1.13"
+# Safe system calls: files, sockets, signals, polling, process ids and clocks.
+rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "shm", "system", "termios", "time"] }
+# Turns our types into saved or sent data, and back.
+serde = { version = "1", features = ["derive"] }
+# JSON, for the state file, the daemon's protocol and what other tools print.
+serde_json = "1"
+# Reads font files: line metrics and glyph shapes. The version GPUI's SVG renderer links.
+skrifa = "0.44"
+# Lists every case of an enum.
+strum = { version = "0.28", features = ["derive"] }
+# Reads the macOS kernel's settings and counters by name.
+sysctl = "0.7"
+# The Mac's process table: each one's name, parent and arguments.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Scratch files, for a write that replaces a file whole, and for tests.
+tempfile = "3"
+# Writes the `Error` code of our error types.
+thiserror = "2"
+# The async runtime: tasks, timers, channels, sockets and running programs.
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+# One spelling for text that Unicode can write in several, as an accented letter.
+unicode-normalization = "0.1"
+# A character's general category, such as letter, mark or punctuation.
+unicode-properties = "0.1.3"
+# Splits text into the characters a reader sees, and into words.
+unicode-segmentation = "1"
+# Parses web addresses.
+url = "2.5"
+# Random ids for tabs, panes and requests.
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Debug info would have Zig build Ghostty unoptimized: docs/develop/build/building-locally.md.
+[profile.dev.package."*"]
+debug = false
+
+# The builds for remote hosts, each copied over ssh once per app version:
+# docs/develop/build/helper-builds.md has the sizes.
+[profile.helper]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+strip = true
+
+[workspace.lints.rust]
+unreachable_pub = "deny"
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"

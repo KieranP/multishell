@@ -1,0 +1,33 @@
+shape: sequence-diagram
+
+press: "App: files_panel,\nquick_switcher"
+opening: "App: workspace::\nfile_opening"
+tab: "App: FileTab"
+daemon: "Daemon of the\nfile's host"
+disk: "Disk and git"
+
+open: "A row is chosen" {
+  shape: edge-group
+  press -> opening: "FileOpening {worktree, path, line}"
+  opening -> daemon: "OpenFile"
+  daemon -> disk: "the first 8 KB"
+  daemon -> opening: "Text, Image, DefaultApplication or Refused"
+  opening -> tab: "open_file_tab in the store,\nthen TabArea makes the tab"
+}
+
+read: "The tab reads its file" {
+  shape: edge-group
+  tab -> daemon: "ReadFile"
+  daemon -> disk: "the file, its committed side, git diff"
+  daemon -> tab: "FileRead {content}"
+  tab -> tab: "off the UI thread: multishell-highlight\ncolours, diff_rows builds the rows"
+  tab -> tab: "file_tab_view draws them"
+}
+
+change: "The file changes on disk" {
+  shape: edge-group
+  disk -> daemon: "FSEvents or inotify, to git_watch"
+  daemon -> tab: "FilesChanged, through file_changes"
+  tab -> daemon: "ReadFile"
+  daemon -> tab: "FileRead {content}"
+}

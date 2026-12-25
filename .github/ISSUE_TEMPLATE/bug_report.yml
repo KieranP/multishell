@@ -13,15 +13,16 @@ body:
     id: version
     attributes:
       label: Version
-      description: Multishell, About Multishell. It names the commit.
-      placeholder: 2026.09.19-a0393d1
+      description: About Multishell, in the Mac's Multishell menu or the quick switcher's Commands on Linux. It names the commit.
+      placeholder: 2026.12.25 (a1b2c3d)
     validations:
       required: true
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS and hardware
-      placeholder: 15.6, Apple silicon
+      label: System and hardware
+      description: On Linux, the distribution and whether it runs X11 or Wayland.
+      placeholder: macOS 26.1, Apple silicon
     validations:
       required: true
   - type: input
@@ -36,4 +37,4 @@ body:
       label: Anything else
       description: >
         Console output, a screenshot, or the state on disk if it is about
-        projects or worktrees going missing. See Docs/develop/state-on-disk.md.
+        projects or worktrees going missing. See docs/develop/state-on-disk.md.

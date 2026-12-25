@@ -1,0 +1,3 @@
+# A script is read with what it sources, found from its own folder.
+external-sources=true
+source-path=SCRIPTDIR

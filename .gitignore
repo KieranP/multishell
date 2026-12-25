@@ -1,8 +1,6 @@
-*.xcuserdatad
 .build/
 .claude/settings.local.json
 .DS_Store
-.swiftpm/
 .worktrees/
-/build/
-xcuserdata/
+/target/
+__pycache__/

@@ -1,0 +1,46 @@
+direction: down
+
+app: "multishell\nthe app and all it shows"
+cli: "multishell-cli\nthe multishell command"
+
+services: "multishell-services\nruns gh and circleci"
+
+window: "Links GPUI" {
+  terminal: "multishell-terminal\na pane's screen and painting"
+  ui: "multishell-ui\ntheme, icons, controls"
+  platform: "multishell-platform\nmacOS and Linux past GPUI"
+}
+
+pages: "Files as pages" {
+  webview: "multishell-webview\nMarkdown and SVG"
+  highlight: "multishell-highlight\nsyntax colours"
+}
+
+host: "Runs on a host with no display" {
+  daemon: "multishell-daemon\nsessions, worktrees, agents,\nand the protocol"
+  git: "multishell-git\ngit's questions and answers"
+  subprocess: "multishell-subprocess\nruns a program"
+  core: "multishell-core\nthe saved workspace and settings"
+
+  daemon -> git
+  git -> subprocess
+  git -> core
+}
+
+never: "Never ships" {
+  packaging: "multishell-packaging\nlicences and build scripts"
+  support: "multishell-test-support\nused by the others' tests"
+}
+
+app -> window.terminal
+app -> host.daemon
+app -> services
+services -> host.daemon
+app -> pages.webview
+cli -> host.daemon
+window.terminal -> window.ui
+window.ui -> window.platform
+window.ui -> host.core
+window.platform -> pages.webview: "on a Mac"
+window.platform -> host.subprocess
+pages.webview -> pages.highlight
