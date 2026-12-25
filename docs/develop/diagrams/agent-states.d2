@@ -1,0 +1,29 @@
+direction: down
+
+believed: "Whose word counts, strongest first" {
+  grid-columns: 4
+  ended: "1. The shell\nits command returned"
+  program: "2. The program itself\nOSC 7501"
+  hooks: "3. The agent's hooks\nthe multishell helper"
+  terminal: "4. The terminal\na bell or a title"
+}
+
+states: "A pane's state" {
+  idle: "Idle\nno dot" {shape: oval}
+  working: "Working"
+  waiting: "Waiting on you"
+  done: "Done"
+  failed: "Failed"
+
+  idle -> working: "a prompt sent,\na command starts"
+  working -> waiting: "asks for permission\nor an answer"
+  working <- waiting: "answered"
+  working -> done: "the turn has ended and no\nworker or task is left"
+  working -> failed: "an error, or the command\nexits other than 0"
+  idle <- done: "you look at the pane"
+  idle -> done: "a bell or a title,\nwhile you look elsewhere"
+  idle <- working: "its process is gone"
+  working <- failed: "the next prompt\nor command"
+}
+
+believed -> states: "sets"

@@ -1,0 +1,80 @@
+[package]
+name = "multishell"
+description = "Terminals, agents and git worktrees in one window."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "Multishell"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+# The app's words, one Fluent catalogue a language.
+fluent-bundle = "0.16"
+# Picks the catalogue nearest the user's languages.
+fluent-langneg = "0.13"
+gpui.workspace = true
+gpui_platform.workspace = true
+# Which characters extend a grapheme, which std does not say; url links this version already.
+icu_properties.workspace = true
+image = { workspace = true, features = ["png", "tiff"] }
+jiff.workspace = true
+libghostty-vt.workspace = true
+multishell-core.workspace = true
+multishell-daemon.workspace = true
+multishell-git.workspace = true
+multishell-highlight.workspace = true
+multishell-platform.workspace = true
+multishell-services.workspace = true
+multishell-subprocess.workspace = true
+multishell-terminal.workspace = true
+multishell-ui.workspace = true
+multishell-webview.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+strum.workspace = true
+# The languages the user asked their system for.
+sys-locale = "0.3"
+thiserror.workspace = true
+tokio.workspace = true
+# A language's name, such as `en-GB`.
+unic-langid = "0.9"
+unicode-normalization.workspace = true
+unicode-properties.workspace = true
+unicode-segmentation.workspace = true
+uuid.workspace = true
+
+# Without font-kit, GPUI's macOS text system is a no-op and draws no text.
+# test-support compiles in Window::render_to_image, which the screenshot reads.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { workspace = true, features = ["font-kit", "test-support"] }
+
+# Without a display backend, gpui_platform_linux runs headless and opens no window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+
+[dev-dependencies]
+# Parses the catalogues, for the test that audits them.
+fluent-syntax = "0.12"
+# TestAppContext; macOS has it through gpui_platform's test-support already.
+gpui = { workspace = true, features = ["test-support"] }
+multishell-daemon = { workspace = true, features = ["test-support"] }
+multishell-git = { workspace = true, features = ["test-support"] }
+multishell-platform = { workspace = true, features = ["test-support"] }
+multishell-terminal = { workspace = true, features = ["test-support"] }
+multishell-test-support.workspace = true
+multishell-ui = { workspace = true, features = ["test-support"] }
+skrifa.workspace = true
+tempfile.workspace = true
+url.workspace = true
+
+# The Mac's text and Metal with no window, to time a pane's painting and read its pixels.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { workspace = true, features = ["font-kit", "test-support"] }
+
+[lints]
+workspace = true

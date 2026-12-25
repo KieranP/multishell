@@ -1,0 +1,36 @@
+[package]
+name = "multishell-core"
+description = "The workspace and its state file, and the JSON they and the helper's socket are written in."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+# Case folding, for text compared without regard to case.
+caseless = "0.2"
+jiff.workspace = true
+memchr.workspace = true
+percent-encoding.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# SHA-256: marks the settings file a user trusted, and names a review's file.
+sha2 = "0.11"
+strum.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+multishell-test-support.workspace = true
+# Random steps for the store's test.
+rand = "0.10"
+# A generator whose seed repeats a failing run of that test.
+rand_chacha = "0.10"
+
+[lints]
+workspace = true

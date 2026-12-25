@@ -1,0 +1,62 @@
+//! Controls GPUI lacks, drawn in the app's theme and reused across features.
+
+pub mod activating_click;
+pub mod block_button;
+pub mod branch_name;
+pub mod breadcrumb_chevron;
+pub mod check_box;
+pub mod context_menu;
+pub mod corner_badge;
+pub mod cover_header;
+pub mod dashed_outline;
+pub mod disclosure_chevron;
+#[cfg(any(target_os = "linux", test, feature = "test-support"))]
+pub mod drawn_alert;
+pub mod empty_drag_preview;
+pub mod empty_page;
+pub mod field_well;
+pub mod filled_button;
+pub mod find_bar;
+pub mod glyph_button;
+pub mod glyph_tabs;
+pub mod hover_popover;
+pub mod icon_picker;
+pub mod kept_drawing;
+pub mod keyboard_control;
+pub mod knob_toggle;
+pub mod middle_cut_text;
+pub mod moving_glyph;
+pub mod panel_footer;
+pub mod placeholder;
+pub mod pointer_exit;
+pub mod pop_up_button;
+pub mod popover;
+pub mod progress_spinner;
+pub mod project_icon;
+pub mod revealing_rows;
+pub mod row_insertion;
+pub mod screen_reader;
+pub mod scroll_bar;
+pub mod segmented_control;
+pub mod settings_style;
+pub mod sheet;
+pub mod sheet_form;
+pub mod sheet_text;
+pub mod slider;
+pub mod spacer;
+pub mod split_divider;
+pub mod state_dot;
+pub mod system_button;
+pub mod system_colors;
+pub mod system_segmented_control;
+pub mod tab_stepping;
+pub mod text_editor_box;
+pub mod text_field;
+pub mod text_highlight;
+pub mod themed_tooltip;
+pub mod title_bar;
+pub mod tooltip;
+pub mod window_cover;
+
+/// What a control runs on a click, boxed so a list of them can differ.
+pub type ClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;

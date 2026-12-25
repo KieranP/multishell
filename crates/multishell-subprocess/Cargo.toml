@@ -1,0 +1,30 @@
+[package]
+name = "multishell-subprocess"
+description = "Finds a program and runs it away from this process's terminal, to its end, a bound or a stop, and says how it ended."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+process-wrap.workspace = true
+# Gives a session's program its pty as controlling terminal, as std's setsid is unstable.
+pty-process = { version = "0.5.4", features = ["async"] }
+rustix.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# What a program used, which the kernel keeps until it is reaped.
+libproc.workspace = true
+objc2-core-foundation = { workspace = true, features = ["CFDate", "CFTimeZone"] }
+sysctl.workspace = true
+# A process's name, parent and arguments: libproc reads the last of no process.
+sysinfo.workspace = true
+
+[dev-dependencies]
+multishell-test-support.workspace = true
+
+[lints]
+workspace = true

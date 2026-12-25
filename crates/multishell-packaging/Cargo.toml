@@ -1,0 +1,24 @@
+[package]
+name = "multishell-packaging"
+description = "Writes the licence texts a packaged build carries, and tests the scripts that package it."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "third-party-licenses"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+multishell-test-support.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,39 @@
+//! Where a branch left another, or whether git could say.
+
+use std::path::Path;
+
+use multishell_subprocess::program_exit::ProgramExit;
+
+use super::head::head_commit;
+use super::{GitRefusal, output_of, run};
+
+/// `None` where git finds no common ancestor in a full clone, or `HEAD` is
+/// unborn; a shallow clone may lack the ancestor past its cut, no verdict.
+pub(crate) async fn merge_base(
+    git: &Path,
+    worktree: &Path,
+    base: &str,
+) -> Result<Option<String>, GitRefusal> {
+    let arguments = ["merge-base", "HEAD", base];
+    let output = run(git, worktree, &arguments)
+        .await
+        .map_err(|error| GitRefusal::unstarted(&error))?;
+    if output.succeeded() {
+        let found = String::from_utf8_lossy(&output.standard_output)
+            .trim()
+            .to_owned();
+        return Ok(Some(found));
+    }
+    let refusal = GitRefusal::of(&output, &arguments);
+    if output.exit == ProgramExit::Code(1) {
+        let shallow = output_of(git, worktree, &["rev-parse", "--is-shallow-repository"]).await;
+        let is_full = shallow.is_ok_and(|output| {
+            String::from_utf8_lossy(&output.standard_output).starts_with("false")
+        });
+        return if is_full { Ok(None) } else { Err(refusal) };
+    }
+    match head_commit(git, worktree).await {
+        Ok(None) => Ok(None),
+        _ => Err(refusal),
+    }
+}

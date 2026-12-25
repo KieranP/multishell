@@ -1,0 +1,34 @@
+shape: sequence-diagram
+
+workspace: "App: Workspace"
+state: "App: git_state"
+panel: "App: FilesPanel"
+listing: "Daemon: multishell-git's\nfile_listing"
+search: "Daemon: multishell-git's\ntext_search"
+git: "git"
+
+list: "Files and Changes" {
+  shape: edge-group
+  state -> panel: "the worktree's status moved"
+  panel -> listing: "ListFiles {since, counting, lists_ignored}"
+  listing -> git: "ls-files, status, merge-base, diff-index"
+  listing -> panel: "FileListing"
+  panel -> panel: "file_tree builds the page's rows"
+}
+
+find: "Search" {
+  shape: edge-group
+  panel -> search: "StopOperation, for the search before"
+  panel -> panel: "150 ms with no more typing"
+  panel -> search: "SearchText {query}"
+  search -> git: "grep --untracked"
+  search -> git: "ls-files --cached --ignored,\nthen grep over what it lists"
+  search -> panel: "TextFound, a batch of files at a time"
+  panel -> panel: "search_rows builds the page's rows"
+  search -> panel: "the reply: ended, or cut at 5,000 matches"
+}
+
+click: "A click on any page's file" {
+  shape: edge-group
+  panel -> workspace: "OpenFile: the All changes tab\nfrom Changes, else a file tab"
+}
