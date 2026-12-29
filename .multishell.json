@@ -14,7 +14,7 @@
     },
     {
       "command" : "make build",
-      "name" : "Build Debug App"
+      "name" : "Build"
     },
     {
       "command" : "make run",
@@ -27,11 +27,6 @@
     {
       "command" : "make install",
       "name" : "Install Release App"
-    },
-    {
-      "command" : "make theme-audit",
-      "name" : "Run Theme Audit"
     }
-  ],
-  "copiedPaths" : ".build/ghostty\n.build/grammars"
+  ]
 }

@@ -1,1 +1,0 @@
-struct TrashRefused: Error {}

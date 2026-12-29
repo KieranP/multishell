@@ -1,0 +1,7 @@
+# Options Clippy reads only from here. Which lints run, and how strictly, is in
+# Cargo.toml's [workspace.lints.clippy].
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true

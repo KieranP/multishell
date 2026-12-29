@@ -1,0 +1,34 @@
+shape: sequence-diagram
+
+app: "App"
+local: "This machine's daemon"
+ssh: "ssh, then the relay"
+remote: "Other host's daemon"
+
+quit: "The app quits" {
+  shape: edge-group
+  app -> app: "save state.json"
+  app -> local: "ShutDown: its shells end"
+  app -> ssh: "connection closes"
+  remote -> remote: "its sessions run on"
+}
+
+again: "The app starts again" {
+  shape: edge-group
+  app -> app: "load state.json: tabs, folders, conversations"
+  app -> local: "OpenSession {pane}, resuming the agent's conversation"
+  local -> app: "SessionOpened: a new session"
+  app -> ssh: "connect"
+  ssh -> remote: "daemon.sock"
+  app -> remote: "OpenSession {pane}"
+  remote -> app: "SessionOpened: the one running for that pane"
+  app -> remote: "Attach"
+  remote -> app: "Attached, Snapshot, then Output"
+}
+
+dropped: "Only the connection drops" {
+  shape: edge-group
+  app -> ssh: "connect again"
+  app -> remote: "Attach, to the session it had"
+  remote -> app: "Attached, Snapshot, then Output"
+}

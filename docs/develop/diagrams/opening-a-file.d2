@@ -1,0 +1,34 @@
+direction: down
+
+chosen: "A file is chosen" {shape: oval}
+changes: "On the Changes page?" {shape: diamond}
+review: "All changes tab,\nat the file" {shape: oval}
+inside: "Host connected, and the path's\nlinks stay in the worktree?" {shape: diamond}
+pdf: "A PDF?" {shape: diamond}
+here: "On disk, and on\nthis machine?" {shape: diamond}
+app: "The desktop's\napp for it" {shape: oval}
+disk: "On disk?" {shape: diamond}
+copy: "Does git hold a copy, in the\nindex or else HEAD?" {shape: diamond}
+image: "An image this\nsystem's app draws?" {shape: diamond}
+text: "Typed as text by its name,\nor does its start read as text?" {shape: diamond}
+image_tab: "Image tab" {shape: oval}
+file_tab: "File tab" {shape: oval}
+nothing: "Nothing opens: a click beeps,\na helper is told why" {shape: oval}
+
+chosen -> changes
+changes -> review: "yes"
+changes -> inside: "no"
+inside -> pdf: "yes"
+inside -> nothing: "no"
+pdf -> here: "yes"
+pdf -> disk: "no"
+here -> app: "yes"
+here -> nothing: "no"
+disk -> image: "yes"
+disk -> copy: "no"
+copy -> image: "yes: judged\non that copy"
+copy -> nothing: "no"
+image -> image_tab: "yes"
+image -> text: "no"
+text -> file_tab: "yes"
+text -> nothing: "no"

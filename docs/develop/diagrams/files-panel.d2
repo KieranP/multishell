@@ -1,0 +1,40 @@
+direction: down
+
+moved: "git's status, the query, the page,\nthe worktree or the scope moved" {shape: oval}
+page: "Which page shows?" {shape: diamond}
+nothing: "Nothing is read" {shape: oval}
+
+stale: "Is the list read for\nwhat stands now?" {shape: diamond}
+same: "Same worktree, scope and settings\nas the last read?" {shape: diamond}
+lands: "Let a read under way land, then wait\nten times what the last one cost"
+drop: "Drop a read under way"
+list: "Read the list" {shape: oval}
+
+what: "What moved?" {shape: diamond}
+running: "A search under way?" {shape: diamond}
+ends: "Let it end,\nthen look again"
+stop: "Stop the search under way,\nwait 150 ms for more typing"
+search: "Search"
+shown: "Do the rows shown\nanswer this query?" {shape: diamond}
+swap: "Swap the rows once it ends,\nso the list never shrinks" {shape: oval}
+grow: "Show files as\nthey are found" {shape: oval}
+
+moved -> page
+page -> nothing: "none, or one\nof the others"
+page -> stale: "Files or Changes"
+page -> what: "Search"
+stale -> nothing: "yes"
+stale -> same: "no"
+same -> lands: "yes"
+same -> drop: "no"
+lands -> list
+drop -> list
+what -> stop: "the query"
+what -> running: "git's status, now or\nwhile out of view"
+running -> ends: "yes"
+running -> search: "no"
+ends -> search
+stop -> search
+search -> shown
+shown -> swap: "yes"
+shown -> grow: "no"

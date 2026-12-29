@@ -1,0 +1,348 @@
+//! The Actions page's Keys column: an action's keys recorded in place as a Shortcuts row records a
+//! command's, judged by the same rules but never taken from a menu command; docs/design/actions.md.
+
+use gpui::{AnyElement, App, Context, Hsla, Keystroke, SharedString, div, prelude::*, px};
+use multishell_core::model::project::ProjectId;
+use multishell_core::model::settings::{
+    KeyCombination, ProjectAction, ProjectSettings, ShortcutOverrides, ShortcutPlatform,
+    UnavailableKeys,
+};
+use multishell_ui::components::screen_reader::ScreenReaderText;
+use multishell_ui::components::settings_style::colors::SettingsColors;
+use multishell_ui::components::settings_style::controls::{
+    keys_button, keys_face, tight_glyph_button,
+};
+use multishell_ui::icons::Icon;
+use uuid::Uuid;
+
+use super::override_table::override_start_button;
+use super::shortcuts::{RecorderInput, recorder_input, recorder_text, refusal_text, warning_text};
+use super::shortcuts_page::keys_note;
+use super::window::{KeysEdit, SettingsView};
+use crate::menus::{command_title, shortcuts_in_force};
+use crate::shared_settings::settings_in_file;
+use crate::words::t;
+use crate::workspace_state::{change_project_settings, listed_project};
+
+const KEYS_CELL_SPACING: f32 = 6.0;
+const NOTE_SPACING: f32 = 4.0;
+
+/// The line under an action's keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionKeysNote {
+    Refusal(UnavailableKeys),
+    /// Keys a pane gives up to the action.
+    Warning(KeyCombination),
+}
+
+/// The action row taking keys. By its row, as its name is only written on
+/// Return; the keys go to whatever name it has when they are typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ActionKeysRecording {
+    pub(super) project: ProjectId,
+    pub(super) row: Uuid,
+    pub(super) refusal: Option<UnavailableKeys>,
+}
+
+/// What a key typed on a recording action row does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionKeysAnswer {
+    Cancel,
+    /// The action's keys from now on, `None` for none; the recording ends.
+    Store(Option<KeyCombination>),
+    /// The recording goes on, saying why.
+    Refuse(UnavailableKeys),
+}
+
+fn answer(input: RecorderInput, overrides: &ShortcutOverrides) -> ActionKeysAnswer {
+    match input {
+        RecorderInput::Cancel => ActionKeysAnswer::Cancel,
+        RecorderInput::Clear => ActionKeysAnswer::Store(None),
+        RecorderInput::Keys(keys) => match overrides.judge_for_action(keys) {
+            Ok(()) => ActionKeysAnswer::Store(Some(keys)),
+            Err(refusal) => ActionKeysAnswer::Refuse(refusal),
+        },
+    }
+}
+
+/// While its row records, why the last keys were refused; after, the pane's
+/// warning, or the menu command since given the keys, which fires instead.
+fn note(
+    recording: Option<&ActionKeysRecording>,
+    keys: Option<KeyCombination>,
+    overrides: &ShortcutOverrides,
+) -> Option<ActionKeysNote> {
+    if let Some(recording) = recording {
+        return recording.refusal.map(ActionKeysNote::Refusal);
+    }
+    let keys = keys?;
+    match overrides.judge_for_action(keys) {
+        Ok(()) => keys
+            .is_taken_from_panes(overrides.platform())
+            .then_some(ActionKeysNote::Warning(keys)),
+        Err(refusal) => Some(ActionKeysNote::Refusal(refusal)),
+    }
+}
+
+fn note_line(
+    note: ActionKeysNote,
+    platform: ShortcutPlatform,
+    colors: SettingsColors,
+) -> Option<(String, Hsla)> {
+    match note {
+        ActionKeysNote::Refusal(UnavailableKeys::Refused(refusal)) => {
+            Some((refusal_text(refusal, platform), colors.destructive))
+        }
+        ActionKeysNote::Refusal(UnavailableKeys::HeldBy { keys, holder }) => Some((
+            t!(
+                "actions-keys-held",
+                keys = keys.label(platform),
+                command = command_title(holder)
+            ),
+            colors.destructive,
+        )),
+        ActionKeysNote::Warning(keys) => {
+            warning_text(keys, platform).map(|text| (text, colors.warning))
+        }
+    }
+}
+
+/// The name the recording row has now, an own row or one of the file's;
+/// `None` once it is gone or blank, which ends the recording.
+fn recorded_name(recording: &ActionKeysRecording, cx: &App) -> Option<String> {
+    let own = &listed_project(&recording.project, cx)?.settings.actions;
+    let in_file = settings_in_file(&recording.project, cx)
+        .and_then(|it| it.actions.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .filter(|action| holds_its_own_keys(action, own));
+    own.iter()
+        .chain(in_file)
+        .find(|it| it.row == recording.row)
+        .filter(|it| it.has_name())
+        .map(|it| it.name.clone())
+}
+
+/// Keys are held by name, so an own action of a file's action's name has them.
+pub(super) fn holds_its_own_keys(in_file: &ProjectAction, own: &[ProjectAction]) -> bool {
+    !own.iter().any(|it| it.name == in_file.name)
+}
+
+fn store_keys(project: &ProjectId, name: &str, keys: Option<KeyCombination>, cx: &mut App) {
+    let set = |settings: &mut ProjectSettings| settings.action_shortcuts.set(keys, name);
+    change_project_settings(project, set, cx);
+}
+
+/// Records keys on the action row in place of the window's own bindings,
+/// the menus included, while a row records.
+pub(super) fn intercept(
+    view: &mut SettingsView,
+    keystroke: &Keystroke,
+    cx: &mut Context<SettingsView>,
+) -> bool {
+    let Some(recording) = view.recording_action().cloned() else {
+        return false;
+    };
+    let Some(name) = recorded_name(&recording, cx) else {
+        view.end_keys_edit(cx);
+        return false;
+    };
+    let Some(input) = recorder_input(keystroke) else {
+        return true;
+    };
+    let overrides = shortcuts_in_force(cx);
+    view.keys_edit = match answer(input, &overrides) {
+        ActionKeysAnswer::Cancel => None,
+        ActionKeysAnswer::Store(keys) => {
+            store_keys(&recording.project, &name, keys, cx);
+            None
+        }
+        ActionKeysAnswer::Refuse(refusal) => Some(KeysEdit::RecordingAction(ActionKeysRecording {
+            refusal: Some(refusal),
+            ..recording
+        })),
+    };
+    cx.notify();
+    true
+}
+
+/// A named action's keys: the recorder while its row records, else its keys
+/// or the button that starts recording them, and the note under them.
+pub(super) fn keys_cell(
+    view: &SettingsView,
+    project: &ProjectId,
+    action: &ProjectAction,
+    keys: Option<KeyCombination>,
+    colors: SettingsColors,
+    cx: &Context<SettingsView>,
+) -> AnyElement {
+    let overrides = shortcuts_in_force(cx);
+    let platform = overrides.platform();
+    let row = action.row;
+    let recording = view
+        .recording_action()
+        .filter(|it| it.project == *project && it.row == row);
+    let id = SharedString::from(format!("action-keys-{row}"));
+    let help = t!("actions-keys-help", name = action.name.clone());
+    let start = {
+        let project = project.clone();
+        cx.listener(move |view, _, _, cx| view.start_recording_action(project.clone(), row, cx))
+    };
+    let controls: Vec<AnyElement> = if recording.is_some() {
+        vec![
+            keys_face(
+                id,
+                recorder_text(view.held_modifiers, platform),
+                true,
+                colors,
+            )
+            .reads_as(t!("shortcuts-type"))
+            .into_any_element(),
+        ]
+    } else if let Some(keys) = keys {
+        let cleared = project.clone();
+        let name = action.name.clone();
+        vec![
+            keys_button(id, keys.label(platform), help, colors)
+                .on_click(start)
+                .into_any_element(),
+            tight_glyph_button(
+                SharedString::from(format!("action-keys-clear-{row}")),
+                Icon::XCircle,
+                t!("actions-keys-clear-help", name = action.name.clone()),
+                colors,
+            )
+            .on_click(move |_, _, cx| store_keys(&cleared, &name, None, cx))
+            .into_any_element(),
+        ]
+    } else {
+        vec![
+            override_start_button(id, help, colors)
+                .on_click(start)
+                .into_any_element(),
+        ]
+    };
+    let note = note(recording, keys, &overrides).and_then(|it| note_line(it, platform, colors));
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(NOTE_SPACING))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(KEYS_CELL_SPACING))
+                .children(controls),
+        )
+        .children(note.map(|(text, color)| keys_note("keys-note", text, color)))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_core::model::settings::{
+        ShortcutCommand, ShortcutKey, ShortcutModifiers, ShortcutOverride,
+    };
+
+    use super::*;
+    use crate::settings::shortcuts::tests::command_keys;
+
+    fn control_option_s() -> KeyCombination {
+        KeyCombination::new(
+            ShortcutKey::Character('s'),
+            ShortcutModifiers::CONTROL.with_option(),
+        )
+    }
+
+    fn recording(refusal: Option<UnavailableKeys>) -> ActionKeysRecording {
+        ActionKeysRecording {
+            project: ProjectId::new("/repos/demo"),
+            row: Uuid::new_v4(),
+            refusal,
+        }
+    }
+
+    #[test]
+    fn keys_free_of_every_rule_are_stored_and_end_the_recording() {
+        assert_eq!(
+            answer(
+                RecorderInput::Keys(control_option_s()),
+                &ShortcutOverrides::on(ShortcutPlatform::Mac)
+            ),
+            ActionKeysAnswer::Store(Some(control_option_s()))
+        );
+    }
+
+    #[test]
+    fn keys_a_menu_command_holds_are_refused_naming_it_never_taken_from_it() {
+        assert_eq!(
+            answer(
+                RecorderInput::Keys(command_keys('t')),
+                &ShortcutOverrides::on(ShortcutPlatform::Mac)
+            ),
+            ActionKeysAnswer::Refuse(UnavailableKeys::HeldBy {
+                keys: command_keys('t'),
+                holder: ShortcutCommand::NewTab
+            })
+        );
+    }
+
+    #[test]
+    fn escape_cancels_and_delete_stores_no_keys() {
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        assert_eq!(
+            answer(RecorderInput::Cancel, &overrides),
+            ActionKeysAnswer::Cancel
+        );
+        assert_eq!(
+            answer(RecorderInput::Clear, &overrides),
+            ActionKeysAnswer::Store(None)
+        );
+    }
+
+    #[test]
+    fn a_refusal_is_noted_while_recording_and_the_panes_warning_only_once_it_ends() {
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        let keys = Some(control_option_s());
+        let refusal = UnavailableKeys::HeldBy {
+            keys: command_keys('t'),
+            holder: ShortcutCommand::NewTab,
+        };
+
+        assert_eq!(note(Some(&recording(None)), keys, &overrides), None);
+        assert_eq!(
+            note(Some(&recording(Some(refusal))), keys, &overrides),
+            Some(ActionKeysNote::Refusal(refusal))
+        );
+        assert_eq!(
+            note(None, keys, &overrides),
+            Some(ActionKeysNote::Warning(control_option_s()))
+        );
+    }
+
+    #[test]
+    fn keys_with_command_carry_no_warning_and_no_keys_no_note() {
+        let overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        assert_eq!(note(None, Some(command_keys('j')), &overrides), None);
+        assert_eq!(note(None, None, &overrides), None);
+    }
+
+    #[test]
+    fn keys_given_later_to_a_menu_command_show_as_held_by_it_under_the_action() {
+        let mut overrides = ShortcutOverrides::on(ShortcutPlatform::Mac);
+        overrides.set(
+            Some(ShortcutOverride::Keys(control_option_s())),
+            ShortcutCommand::NewTab,
+        );
+        assert_eq!(
+            note(None, Some(control_option_s()), &overrides),
+            Some(ActionKeysNote::Refusal(UnavailableKeys::HeldBy {
+                keys: control_option_s(),
+                holder: ShortcutCommand::NewTab
+            }))
+        );
+    }
+}

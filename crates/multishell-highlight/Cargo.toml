@@ -1,0 +1,68 @@
+[package]
+name = "multishell-highlight"
+description = "Tree-sitter highlighting for file tabs, diffs and rendered Markdown's code blocks."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+# Reports a grammar that fails to load.
+log = "0.4.35"
+# A slot filled once by code that may fail, which std's `OnceLock` has no stable call for.
+once_cell = "1.21.4"
+regex.workspace = true
+# The kind of iterator tree-sitter hands its matches over by.
+streaming-iterator = "0.1.9"
+strum.workspace = true
+thiserror.workspace = true
+# Parses source into the tree that highlighting reads.
+tree-sitter = "=0.27.3"
+# The type a grammar crate hands its grammar over as.
+tree-sitter-language = "0.1.9"
+# One grammar a language, each pinned: docs/develop/dependencies.md. A comment says which
+# language where the name does not.
+tree-sitter-bash = "=0.25.1"
+tree-sitter-c = "=0.24.2"
+# C#.
+tree-sitter-c-sharp = "=0.25.1"
+tree-sitter-cpp = "=0.23.4"
+# Dockerfiles.
+tree-sitter-containerfile = "=0.9.2"
+tree-sitter-css-orchard = "=0.1.4"
+tree-sitter-diff = { git = "https://github.com/tree-sitter-grammars/tree-sitter-diff", rev = "ada384ac7bfc1307f32de474620120add29998fb" }
+tree-sitter-fish = { git = "https://github.com/ram02z/tree-sitter-fish", rev = "b7f1d682941e0c62dfcd6bf9ef481638351bab16" }
+tree-sitter-gitattributes = { git = "https://github.com/tree-sitter-grammars/tree-sitter-gitattributes", rev = "8aa2846322d8d4f0711156418a51edcb149ff66a" }
+tree-sitter-go = { git = "https://github.com/stefanvanburen/tree-sitter-go", rev = "fde9a653e31cc9d2f35d41aeaec1599a4720efcb" }
+# Terraform's language.
+tree-sitter-hcl = { git = "https://github.com/tree-sitter-grammars/tree-sitter-hcl", rev = "64ad62785d442eb4d45df3a1764962dafd5bc98b" }
+tree-sitter-html = "=0.23.2"
+tree-sitter-ini = "=1.4.0"
+tree-sitter-java-orchard = "=0.5.25"
+tree-sitter-javascript = { git = "https://github.com/wotjr1649/tree-sitter-javascript", rev = "63a6eb56334b0f7a9045426e49986db1708a21b6" }
+tree-sitter-json = "=0.24.8"
+tree-sitter-json5-orchard = "=0.1.1"
+tree-sitter-kotlin = { git = "https://github.com/fwcd/tree-sitter-kotlin", rev = "d6af96d2e23ef0a8ff5ab512864378cf08fba311" }
+# Makefiles.
+tree-sitter-make = "=1.1.1"
+# Markdown.
+tree-sitter-md = "=0.5.4"
+tree-sitter-php = "=0.26.0"
+tree-sitter-python-orchard = "=0.6.2"
+tree-sitter-ruby = "=0.23.1"
+tree-sitter-rust-orchard = "=0.16.11"
+tree-sitter-scss-modern = "=0.4.1"
+# SQL.
+tree-sitter-sequel = "=0.3.13"
+tree-sitter-svelte-ng = { git = "https://github.com/SegaraRai/tree-sitter-svelte", rev = "f8f1da0f8ec6838635bf61b2776edd6585a69182" }
+tree-sitter-swift = "=0.7.4"
+tree-sitter-toml-ng = "=0.7.0"
+# TypeScript and TSX.
+tree-sitter-typescript-next = "=0.25.5"
+tree-sitter-xml = "=0.7.0"
+tree-sitter-yaml = "=0.7.2"
+tree-sitter-zig = { git = "https://codeberg.org/guifersv/tree-sitter-zig", rev = "56751d5375202536bbf95784064d118c6979e544" }
+
+[lints]
+workspace = true
