@@ -1,0 +1,38 @@
+shape: sequence-diagram
+
+launch: "App: agent_launch"
+store: "App: WorkspaceStore"
+panes: "App: OpenPanes"
+pane: "App: TerminalPane"
+daemon: "Daemon: Sessions"
+shell: "pty: login shell"
+
+made: "New Tab" {
+  shape: edge-group
+  launch -> store: "open_tab, set_session_agent"
+  store -> panes: "a session with no pane"
+  panes -> launch: "pane_start"
+  launch -> panes: "the agent's command line, none for a shell"
+  panes -> pane: "TerminalPane::new"
+}
+
+open: "First layout gives the size" {
+  shape: edge-group
+  pane -> daemon: "OpenSession {pane, command, directory, size, environment}"
+  daemon -> shell: "spawn in a new pty"
+  daemon -> pane: "SessionOpened {session}"
+}
+
+attach: "Attach" {
+  shape: edge-group
+  pane -> daemon: "Attach"
+  daemon -> pane: "Attached {size}, Snapshot, SessionChanged"
+}
+
+draw: "First output" {
+  shape: edge-group
+  shell -> shell: "runs the agent's command"
+  shell -> daemon: "bytes"
+  daemon -> pane: "Output frame"
+  pane -> pane: "its own Screen takes the bytes,\npane_element paints them"
+}

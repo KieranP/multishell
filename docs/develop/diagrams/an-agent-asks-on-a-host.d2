@@ -1,0 +1,19 @@
+shape: sequence-diagram
+
+agent: "Agent on the host"
+helper: "multishell on the host"
+daemon: "The host's daemon"
+app: "App"
+user: "You"
+
+agent -> helper: "runs its hook: permission needed"
+helper -> daemon: "one JSON line on the helper's socket"
+daemon -> daemon: "marks the session waiting"
+daemon -> app: "over ssh: SessionChanged, SessionNews"
+app -> user: "blue ring in the sidebar and board, a notification"
+user -> app: "clicks it, and answers in the pane"
+app -> daemon: "over ssh: Input"
+daemon -> agent: "the keys, through its pty"
+agent -> helper: "runs its hook: working again"
+helper -> daemon: "one JSON line"
+daemon -> app: "over ssh: SessionChanged"

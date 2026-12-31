@@ -1,0 +1,20 @@
+(version 1)
+; Writes only to the build tree, Cargo's caches and the temporary directories, and
+; connects only to this machine; see docs/develop/tests/conventions.md.
+(allow default)
+(deny network-outbound)
+(allow network-outbound
+  (remote ip "localhost:*")
+  (remote unix-socket))
+(deny file-write*)
+(allow file-write*
+  (subpath (string-append (param "REPO") "/target"))
+  (subpath (string-append (param "HOME") "/.cargo"))
+  (subpath "/private/tmp")
+  (subpath "/private/var/folders")
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/dtracehelper")
+  (literal "/dev/ptmx")
+  (regex #"^/dev/tty")
+  (regex #"^/dev/fd/"))

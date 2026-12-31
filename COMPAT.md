@@ -8,28 +8,78 @@ do.
 
 ## Platform
 
-| Item            | Value                           |
-| --------------- | ------------------------------- |
-| macOS           | 26 Tahoe and newer              |
-| Architecture    | Apple silicon; no Intel         |
-| Other platforms | None                            |
-| Build           | Xcode 26 or newer               |
-| libghostty      | Ghostty's Zig, Metal toolchain  |
-| git             | 2.39 or newer                   |
-| Release         | Source only, no notarised build |
-| Language        | English                         |
+| Item         | macOS                           | Linux                             |
+| ------------ | ------------------------------- | --------------------------------- |
+| Version      | 26 Tahoe and newer              | glibc, X11 or Wayland, Vulkan     |
+| Architecture | Apple silicon; no Intel         | x86_64 and arm64                  |
+| Build tools  | Rust 1.96, Zig 0.17, Xcode 26   | Rust 1.96, Zig 0.17, clang, CMake |
+| git          | 2.39 or newer                   | 2.39 or newer                     |
+| Release      | Source only, no notarised build | Source only, no package           |
+| Language     | English                         | English                           |
 
-`make build` builds for the machine it runs on, `arch=$(uname -m)` in
-`Scripts/build-lib.sh`, and libghostty for it alone,
-`-Dxcframework-target=native` in `Scripts/build-ghostty.sh`, so the binary is
-single-architecture rather than universal. Intel Macs are not supported, and the
-app has never been built on one. Only Xcode 27 has been built with, the floor of
-26 resting on `xcodebuild` behaving there as it does in 27; see
-[#23](https://github.com/KieranP/multishell/issues/23).
+`make release` builds for the machine it runs on. On a Mac the binary is
+single-architecture rather than universal, and the app has never been built on
+an Intel one. Only Xcode 27 has been built with. On Linux it has been built and
+run only on Debian 12 and arm64, and needs the glibc of the machine that built
+it, or newer.
+
+A project's host needs Linux on x86_64 or arm64, of any distribution, or macOS
+on Apple silicon where the app is on a Mac too, and `ssh HOST` working there
+without a prompt. Its git has the same floor.
 
 git 2.39 is required, not advised: Rebase onto Base passes `--no-update-refs`,
 and no git read keeps a fallback for an older version. The Command Line Tools
-for macOS 26 ship a later git, so an older one comes from a version manager.
+for macOS 26 ship a later git, so there an older one comes from a version
+manager. Debian 12 ships 2.39.
+
+### On macOS, not on Linux
+
+- **A Markdown or SVG page in the window**, with find, pinch zoom and its place
+  kept. On Linux the Rendered side has a button that opens the page in your
+  browser, where find is the browser's. A later save shows at the next press.
+- **An image tab for HEIC, AVIF, JPEG XL, ICNS, PSD, camera raws and the other
+  images macOS reads**, their colour profiles too. On Linux it draws BMP, GIF,
+  ICO, JPEG, PNG, TIFF and WebP.
+- **Copied files pasting as their paths.** On Linux the text beside them pastes,
+  as GPUI reads no file list there. Dropped files give their paths on both.
+- **Every image of a copy.** Linux pastes one. An office suite's cells can paste
+  as a picture under X11, and blank text hides an image under Wayland.
+- **Secure keyboard entry at a password prompt**, which keeps other apps from
+  reading it, and Ghostty's `toggle_secure_input`. Linux shows the lock cursor
+  alone.
+- **A menu bar.** On Linux a command is run by its key, from the quick
+  switcher's Commands or with `multishell ui menu`, which lists them all.
+- **Hiding the app**, and Ghostty's `toggle_visibility`.
+- **A sound with each banner.** On Linux the desktop decides.
+- **An alert when no app opens a web or mail link.** On Linux nothing says so.
+- **Editors with no command of their own**, Xcode and Zed Preview, in the editor
+  list.
+- **The right-hand modifier keys told apart from the left**, for a program that
+  asks. On Linux each reads as the left one.
+- **Mouse buttons past forward**, four of them, for a program that tracks the
+  mouse. On Linux they do nothing.
+- **The system's double-click speed.** On Linux it is 500 ms, unless your
+  Ghostty config sets `click-repeat-interval`.
+- **A project on a Mac host, with nothing to add.** A Linux app needs
+  `multishell-macos-aarch64`, built on a Mac, put beside it by hand.
+- **From `multishell`:** `window size` keeping the window on its screen, `info`
+  telling a minimized window from a covered one, and `debug mark` reaching
+  Instruments.
+- **In Debug Info:** wakeups, and the app's GPU and heap memory.
+
+### On Linux, not on macOS
+
+- **The selection clipboard.** Selecting text in a terminal copies it there, and
+  a middle click or Ghostty's `paste_from_selection` pastes it. A Mac has no
+  such clipboard, so a middle click pastes the ordinary one, and selecting
+  copies only where `copy-on-select` says so.
+- **x86_64.** The Mac build is for Apple silicon alone.
+
+Keys differ as well, since Ctrl belongs to the shell on Linux: most add Shift or
+Alt. Settings > Shortcuts lists them. GNOME keeps Ctrl+Alt+Left and
+Ctrl+Alt+Right for its workspaces, so Focus Previous Group and Focus Next Group
+need other keys there. The Dock badge needs a dock that draws launcher counts,
+such as Dash to Dock or Plasma's.
 
 ## Shells
 
@@ -65,7 +115,7 @@ rather than from its hooks. Any other shell reports only what you send it with
 | Agent            | Hooks | Waiting | Failed | Workers | `@` |
 | ---------------- | ----- | ------- | ------ | ------- | --- |
 | Claude Code      | Yes   | Yes     | Yes    | Yes     | Yes |
-| Codex            | Yes   | Yes     | No     | Yes     | No  |
+| Codex            | Yes   | Yes     | Yes    | Yes     | No  |
 | Gemini CLI       | Yes   | Yes     | No     | Shells  | No  |
 | Antigravity CLI  | Yes   | No      | Yes    | No      | No  |
 | Copilot CLI      | Yes   | Yes     | No     | Yes     | No  |
@@ -74,15 +124,20 @@ rather than from its hooks. Any other shell reports only what you send it with
 
 Waiting is a dot for an agent stopped at a permission prompt or a question,
 Workers the chip counting the subagents and background shells it has out, `@` a
-dropped or pasted file arriving as `@path` rather than a quoted one. Gemini has
-no subagent hooks, so its chip counts only the shells it backgrounded. Codex
-runs no hook until you trust it once with `/hooks`. Antigravity runs no hook
-while it waits for you, so its pane shows Working through a permission prompt,
-and its chip counts nothing. OpenCode 2 is given a plugin, and is the only one
-that reports your answer to a permission prompt, so its Waiting clears then
-rather than at the next tool call. An OpenCode running in its background
-service, as it does unless started with `--standalone`, marks the worktree
-rather than the tab.
+dropped or pasted file arriving as `@path` rather than a quoted one.
+
+- **Codex** runs no hook until you trust it once with `/hooks`, and says it
+  failed through the terminal, not a hook.
+- **Gemini CLI** has no subagent hooks, so its chip counts only the shells it
+  backgrounded.
+- **Antigravity CLI** runs no hook while it waits for you, so by its hooks its
+  pane shows Working through a permission prompt, and its chip counts nothing.
+  Its 1.5.3 binary can also report the wait to the terminal, which has not been
+  seen working here.
+- **OpenCode** 2 is given a plugin, and is the only one that reports your answer
+  to a permission prompt, so its Waiting clears then rather than at the next
+  tool call. One running in its background service, as it does unless started
+  with `--standalone`, marks the worktree rather than the tab.
 
 | Agent       | File                                      | Ours alone |
 | ----------- | ----------------------------------------- | ---------- |
@@ -123,13 +178,15 @@ agent.
 | Others   | None       | None            | Nowhere, the row shows no marks        |
 
 Both tools are optional and never shipped. They are found on the login shell's
-PATH and run with its environment, so `GH_TOKEN` or `CIRCLECI_CLI_TOKEN` set
-there reaches them; the app never reads or stores a token. A GitHub Enterprise
-host counts once `gh auth login` names it. Reads run while the app is in front:
-one call per project for the newest hundred pull requests, and one more for each
+PATH and run with its environment, so `GH_TOKEN` or `CIRCLE_TOKEN` set there
+reaches them; the app never reads or stores a token. A project on another host
+is read with this machine's tools and logins, so the host needs neither. A
+GitHub Enterprise host counts once `gh auth login` names it. An older `gh` is
+still read, less a failed job's log. Reads run while the app is in front: one
+call per project for the newest hundred pull requests, and one more for each
 pushed worktree branch the hundred left out. The writes to a remote are the push
-for Create Pull Request, which asks every time, and a merge or auto-merge sent
-from the pull request page's form.
+for Create Pull Request, which asks every time, a merge or auto-merge sent from
+the pull request page's form, and Cancel Auto-Merge.
 
 ## Reporting from anything else
 
@@ -137,8 +194,9 @@ Every terminal carries `MULTISHELL_PANE_ID`, `MULTISHELL_TAB_ID`,
 `MULTISHELL_WORKTREE_ID`, `MULTISHELL_WORKTREE_PATH`, `MULTISHELL_SOCKET` and
 `MULTISHELL_APP_PID`, plus `MULTISHELL_PORT` where its worktree holds a port
 block; `multishell help environment` lists them all. The helper sits at
-`~/Library/Application Support/Multishell/bin/multishell`. The states are
-`running`, `attention`, `done`, `error` and `idle`:
+`~/Library/Application Support/Multishell/bin/multishell`, or on Linux at
+`$XDG_DATA_HOME/multishell/bin/multishell`, under `~/.local/share` where that is
+unset. The states are `running`, `attention`, `done`, `error` and `idle`:
 
 ```sh
 multishell state running --message "building"

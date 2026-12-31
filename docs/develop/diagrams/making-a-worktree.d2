@@ -1,0 +1,45 @@
+shape: sequence-diagram
+
+sheet: "App: NewWorktreeSheet"
+creation: "App: worktrees::creation"
+row: "App: the worktree's\nrow and pane"
+daemon: "Daemon: worktrees"
+programs: "git, hook scripts"
+
+start: "Create" {
+  shape: edge-group
+  sheet -> creation: "NewWorktree order"
+  creation -> daemon: "ReadSharedSettings"
+  daemon -> creation: ".multishell.json, read now"
+  creation -> sheet: "stages::begin: the step it is at, with a Cancel"
+}
+
+add: "Before the worktree exists" {
+  shape: edge-group
+  creation -> daemon: "RunHook: pre-create"
+  daemon -> programs: "the hook, in the project's folder"
+  creation -> daemon: "ReadSharedSettings, as the hook may have changed it"
+  creation -> daemon: "AddWorktree"
+  daemon -> programs: "git worktree add"
+  creation -> daemon: "ListWorktrees"
+  daemon -> creation: "git's list, put in the store"
+  creation -> row: "the worktree git listed, now selected"
+  creation -> sheet: "closes"
+}
+
+setup: "Once it exists" {
+  shape: edge-group
+  creation -> daemon: "PlaceFiles: linked, then copied"
+  creation -> daemon: "RunHook: post-create"
+  daemon -> programs: "the hook, in the worktree"
+  creation -> row: "stages::end, then the first tab opens"
+}
+
+failed: "When a step fails" {
+  shape: edge-group
+  creation -> sheet: "pre-create hook or add: it closes, with an alert"
+  sheet -> creation: "Cancel, as the hook or the add runs"
+  creation -> daemon: "StopOperation"
+  daemon -> programs: "git worktree remove,\ngit branch -D where the add made it"
+  creation -> row: "files or post-create hook: the worktree stays,\nits pane says why"
+}

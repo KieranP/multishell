@@ -7,142 +7,175 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A pull request's newer push ends the run before it. Each push to main keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  # Each shard builds the package itself, alike, so only the first saves the caches.
-  # A shared build's 400 MB round trip through an artifact would outlast the builds.
-  test-shard:
-    name: test ${{ matrix.shard }} of ${{ strategy.job-total }}
+  macos:
+    # One job, as GitHub is short of Macs and drops a job none takes up in 15 minutes.
     runs-on: xcode-27
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     # A frozen run otherwise holds the runner for GitHub's six-hour default.
-    # Headroom for a cold libghostty build, which a cache hit skips.
-    timeout-minutes: 60
-    steps:
-      - name: Check out with submodules
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-      - name: Date files by their last commit
-        run: Scripts/restore-mtimes.sh
-      - name: Read Ghostty's Zig version
-        id: zig
-        run: |
-          version=$(Scripts/build-ghostty.sh --zig-version)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Its own cache saved 34 MB every run, Zig compiling only when libghostty's
-      # misses; the ghostty-zig cache below keeps what that rebuild needs.
-      - name: Install Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: ${{ steps.zig.outputs.version }}
-          use-cache: false
-      # libghostty by its build script's fingerprint, so a hit is a build it would keep;
-      # the package by its toolchain and libghostty's; continuous-integration.md.
-      - name: Compute cache keys
-        id: keys
-        run: |
-          fingerprint=$(Scripts/build-ghostty.sh --fingerprint)
-          swift=$(swift --version 2>&1)
-          echo "ghostty=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "swift=$(printf %s "$swift" | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
-      # Each save names its restore's paths through an anchor: under other paths
-      # it is another cache, which the restore never finds.
-      - name: Restore libghostty
-        id: ghostty-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: &ghostty-paths .build/ghostty
-          key: ghostty-${{ steps.keys.outputs.ghostty }}
-      # On a miss, the last build's Zig packages and compile cache, from any
-      # fingerprint, so a patch edit rebuilds only what it changed.
-      - name: Restore Zig's packages and compile cache
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        id: zig-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: &zig-cache-paths |
-            ThirdParty/ghostty/zig-pkg
-            ThirdParty/ghostty/.zig-cache
-          key: ghostty-zig-${{ steps.keys.outputs.ghostty }}
-          restore-keys: ghostty-zig-
-      # libghostty's own shaders; only a build needs the compiler.
-      - name: Download the Metal toolchain
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Build libghostty
-        run: Scripts/build-ghostty.sh
-      # Saved here rather than at the end, which a failing test would skip.
-      - name: Save libghostty
-        if: strategy.job-index == 0 && steps.ghostty-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: *ghostty-paths
-          key: ${{ steps.ghostty-cache.outputs.cache-primary-key }}
-      - name: Save Zig's packages and compile cache
-        if: strategy.job-index == 0 && steps.ghostty-cache.outputs.cache-hit != 'true' && steps.zig-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: *zig-cache-paths
-          key: ${{ steps.zig-cache.outputs.cache-primary-key }}
-      # The latest package build from any commit on the same libghostty; with files
-      # dated by their commits, SwiftPM recompiles only what changed since.
-      - name: Restore the package build
-        id: swift-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: &swift-build-paths |
-            .build
-            !.build/ghostty
-          key: swift-build-${{ steps.keys.outputs.swift }}-${{ steps.keys.outputs.ghostty }}-${{ github.sha }}
-          restore-keys: swift-build-${{ steps.keys.outputs.swift }}-${{ steps.keys.outputs.ghostty }}-
-      - name: Fetch the tree-sitter grammars
-        run: Scripts/fetch-grammars.sh
-      # No debug info: about a quarter off the build. Crash backtraces lose
-      # their line numbers; a failed expectation still names its own.
-      - name: Build the package and its tests
-        run: swift build --build-tests --disable-index-store --manifest-cache local -Xswiftc -gnone
-      # Main's alone, which pull requests restore too: 400 MB a run would fill the
-      # repository's 10 GB and evict libghostty's cache.
-      - name: Save the package build
-        if: strategy.job-index == 0 && github.event_name == 'push'
-        uses: actions/cache/save@v5
-        with:
-          path: *swift-build-paths
-          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
-      - name: Run the tests
-        env:
-          MULTISHELL_SLOW_TESTS: "1"
-        run: >-
-          Scripts/one-test-per-core.sh
-          Scripts/without-login-shell.sh
-          Scripts/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }}
-          swift test --skip-build --manifest-cache local
-
-  # The ruleset on main requires a check named test, which a matrix job never reports.
-  test:
-    needs: test-shard
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every shard to pass
-        run: test "${{ needs.test-shard.result }}" = success
-
-  # swift-format ships in the toolchain. SwiftLint is the version
-  # .swiftlint.yml names, which refuses to run under any other.
-  lint:
-    runs-on: xcode-27
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Install the pinned SwiftLint
+      # The Linux image names it, so both systems build with one.
+      - name: Read the Zig version
+        id: zig
         run: |
-          version=$(sed -n 's/^swiftlint_version: //p' .swiftlint.yml)
-          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
-            "https://github.com/realm/SwiftLint/releases/download/$version/portable_swiftlint.zip"
-          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
-          echo "$RUNNER_TEMP/swiftlint" >> "$GITHUB_PATH"
+          version=$(sed -n 's/^ARG ZIG_VERSION=//p' scripts/linux/Containerfile)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Zig
+        # A third party's tag can move, a commit cannot.
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.zig.outputs.version }}
+          use-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      # GPUI compiles its shaders as it builds.
+      - name: Download the Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+      - name: Read the Rust version
+        id: rust
+        run: |
+          version=$(rustc --version | cut -d ' ' -f 2)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The save names its restore's paths through an anchor: under other paths it
+      # is another cache, which the restore never finds.
+      - name: Restore the built dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: &macos-dependency-paths |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'scripts/linux/Containerfile') }}
+      # `make test` would rewrite a lock the manifests have left behind.
+      - name: Hold the lock to the manifests
+        run: cargo fetch --locked
+      - name: Test
+        run: make test
       - name: Lint
+        if: ${{ !cancelled() }}
         run: make lint
+      - name: Build the app
+        if: ${{ !cancelled() }}
+        env:
+          MULTISHELL_SIGN_IDENTITY: "-"
+        run: |
+          make release
+          codesign --verify --strict --deep target/bundle/release/Multishell.app
+      # The workspace's own crates are most of the folder and are built again anyway.
+      - name: Leave only the dependencies to save
+        id: leave-dependencies
+        if: ${{ success() && steps.dependencies.outputs.cache-hit != 'true' }}
+        run: |
+          cargo clean --workspace
+          rm -rf target/bundle
+      - name: Save the built dependencies
+        if: ${{ steps.leave-dependencies.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        with:
+          path: *macos-dependency-paths
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  # In the image scripts/linux-run.sh uses, so a failure here is one a Mac can repeat.
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      # One run reports every check that fails.
+      fail-fast: false
+      matrix:
+        check: [test, lint, release]
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Build the test image
+        run: docker build --tag multishell-linux --file scripts/linux/Containerfile scripts/linux
+      - name: Start the container
+        run: |
+          mkdir -p target/linux-cargo/registry target/linux-cargo/git
+          docker run --detach --init --name linux \
+            --volume "$PWD:/src" --workdir /src \
+            --volume "$PWD/target/linux-cargo/registry:/usr/local/cargo/registry" \
+            --volume "$PWD/target/linux-cargo/git:/usr/local/cargo/git" \
+            --env CARGO_INCREMENTAL \
+            --env CARGO_TARGET_DIR=/src/target/linux --env HISTFILE= \
+            multishell-linux sleep infinity
+      - name: Read the Rust version
+        id: rust
+        run: |
+          version=$(docker exec linux rustc --version | cut -d ' ' -f 2)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Restore the built dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: &linux-dependency-paths |
+            target/linux
+            target/linux-cargo
+          key: linux-${{ matrix.check }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'scripts/linux/Containerfile') }}
+      - name: Hold the lock to the manifests
+        run: docker exec linux scripts/linux/as-tester.sh cargo fetch --locked
+      - name: Test
+        if: ${{ matrix.check == 'test' }}
+        run: docker exec linux scripts/linux/as-tester.sh make test
+      - name: Lint
+        if: ${{ matrix.check == 'lint' }}
+        run: docker exec linux scripts/linux/as-tester.sh make lint
+      - name: Build the app
+        if: ${{ matrix.check == 'release' }}
+        run: docker exec linux scripts/linux/as-tester.sh make release
+      - name: Leave only the dependencies to save
+        id: leave-dependencies
+        if: ${{ success() && steps.dependencies.outputs.cache-hit != 'true' }}
+        run: |
+          docker exec linux cargo clean --workspace
+          docker exec linux rm -rf target/linux/bundle
+          docker exec linux chown -R "$(id -u):$(id -g)" target
+      - name: Save the built dependencies
+        if: ${{ steps.leave-dependencies.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        with:
+          path: *linux-dependency-paths
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install cargo-deny
+        run: cargo install --locked --version 0.22.3 cargo-deny
+      - name: Check where the crates come from and on what terms
+        run: cargo deny --locked check licenses sources
+
+  # The ruleset on main requires a check named test.
+  test:
+    needs: [macos, linux, dependencies]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both systems and the dependencies to pass
+        run: test "${{ needs.macos.result }} ${{ needs.linux.result }} ${{ needs.dependencies.result }}" = "success success success"

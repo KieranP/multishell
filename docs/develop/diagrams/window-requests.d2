@@ -1,0 +1,27 @@
+direction: down
+
+line: "A line on the\nhelper's socket" {shape: oval}
+report: "A session's report?" {shape: diamond}
+taken: "The session takes it, unanswered,\nso no hook or prompt waits" {shape: oval}
+known: "A request this build knows,\nin its wire version or older?" {shape: diamond}
+older: "Closed unanswered: the helper\nsays the app may be older" {shape: oval}
+offered: "Has a client offered\nto answer?" {shape: diamond}
+seen: "Does it read what the window draws,\nwith that closed, minimized or covered?" {shape: diamond}
+first: "What comes first?" {shape: diamond}
+refused: "Refused, saying why" {shape: oval}
+answered: "Its answer goes\nto the helper" {shape: oval}
+withdrawn: "Withdrawn: a fetch or a Send\nstops before it changes anything" {shape: oval}
+
+line -> report
+report -> taken: "yes"
+report -> known: "no"
+known -> older: "no"
+known -> offered: "yes"
+offered -> refused: "no"
+offered -> seen: "yes: the last\nto offer is asked"
+seen -> refused: "yes"
+seen -> first: "no"
+first -> answered: "the app's answer"
+first -> refused: "what it waited\non closes"
+first -> withdrawn: "the helper hangs up,\nor gives up waiting"
+first -> older: "the app goes"

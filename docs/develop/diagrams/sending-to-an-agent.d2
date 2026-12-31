@@ -1,0 +1,35 @@
+direction: down
+
+send: "Send, on Review, the pull\nrequest or the CI page" {shape: oval}
+open: "Is the picked pane open,\nand its host connected?" {shape: diamond}
+host: "Which host is\nthe agent on?" {shape: diamond}
+here: "The app writes the note\nto its drops directory"
+there: "The host's daemon writes the note\nto its own, where the agent can read it"
+written: "Was it written?" {shape: diamond}
+unwritten: "Nothing sent: an alert\nsays why" {shape: oval}
+still: "Is the same agent\nstill in the pane?" {shape: diamond}
+reads: "Does its prompt\nread mentions?" {shape: diamond}
+mention: "Paste a mention\nof the file"
+sentence: "Paste a sentence\naround its path"
+took: "Did the pane's connection\ntake the paste?" {shape: diamond}
+sent: "Marked sent, and left at the\nprompt for the user's Return" {shape: oval}
+missed: "Nothing sent: the page's foot says so,\nand the items stay to send" {shape: oval}
+
+send -> open
+open -> host: "yes"
+open -> missed: "no"
+host -> here: "this machine"
+host -> there: "another"
+here -> written
+there -> written
+written -> still: "yes"
+written -> unwritten: "no"
+written -> missed: "no: its host\nwent away"
+still -> reads: "yes"
+still -> missed: "no: a shell there would\nbe typed the text"
+reads -> mention: "yes"
+reads -> sentence: "no"
+mention -> took
+sentence -> took
+took -> sent: "yes"
+took -> missed: "no"

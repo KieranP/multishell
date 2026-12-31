@@ -1,0 +1,57 @@
+[package]
+name = "multishell-webview"
+description = "A Markdown or SVG file as an HTML page for a file tab's Rendered side, the fetching of its remote images, and the web view that draws it on macOS."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+base64.workspace = true
+# Markdown to HTML, as GitHub reads it.
+comrak = { version = "1.4", default-features = false, features = ["attributes"] }
+# Reads a response's body piece by piece.
+http-body-util = "0.1.5"
+# HTTP, for the remote images on a page.
+hyper = { version = "1.13", features = ["client", "http1"] }
+# Lets hyper run on tokio.
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+multishell-highlight.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+# The certificates this machine trusts.
+rustls-native-certs = "0.8.5"
+thiserror.workspace = true
+tokio.workspace = true
+# TLS, for `https` images.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+unicode-properties.workspace = true
+url.workspace = true
+
+# The page in WebKit's own view, on the Mac alone.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["std", "objc2-core-foundation", "NSColor", "NSImage", "NSResponder", "NSView"] }
+objc2-foundation = { workspace = true, features = ["std", "block2", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse"] }
+# WebKit: the Mac's web view.
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKScriptMessage", "WKScriptMessageHandler", "WKSnapshotConfiguration", "WKURLSchemeHandler", "WKURLSchemeTask", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore"] }
+
+[dev-dependencies]
+image = { workspace = true, features = ["tiff"] }
+multishell-test-support.workspace = true
+# Makes a certificate for the test server.
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSDate", "NSRunLoop"] }
+
+# WebKit's views are made on the main thread alone, which Rust's own test runner keeps.
+[[test]]
+name = "web_view"
+path = "tests/web_view/main.rs"
+harness = false
+
+[lints]
+workspace = true

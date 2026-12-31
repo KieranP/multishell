@@ -1,0 +1,33 @@
+[package]
+name = "multishell-ui"
+description = "What every part of the window is drawn with, and knows no feature."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+# What a test reads of a window it draws, for this crate's suite and the app's.
+test-support = ["gpui/test-support"]
+
+[dependencies]
+# Every face installed, by name, style and pitch, which GPUI does not say; usvg links this version.
+fontdb.workspace = true
+gpui.workspace = true
+multishell-core.workspace = true
+multishell-platform.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+multishell-platform = { workspace = true, features = ["test-support"] }
+
+# The Mac's text with no window, to measure its faces.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { workspace = true, features = ["font-kit", "test-support"] }
+
+[lints]
+workspace = true

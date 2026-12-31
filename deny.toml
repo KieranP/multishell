@@ -1,0 +1,53 @@
+# What cargo-deny holds the locked crates to; docs/develop/dependencies.md.
+
+[graph]
+targets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-unknown-linux-musl",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+]
+
+# Each may be combined with AGPL-3.0-only.
+[licenses]
+allow = [
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+]
+private = { ignore = true }
+
+# An unmaintained crate deep in GPUI's tree is not ours to replace.
+[advisories]
+unmaintained = "workspace"
+
+# Most names locked twice come with GPUI.
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
+required-git-spec = "rev"
+allow-git = [
+  "https://codeberg.org/guifersv/tree-sitter-zig",
+  "https://github.com/SegaraRai/tree-sitter-svelte",
+  "https://github.com/fwcd/tree-sitter-kotlin",
+  "https://github.com/ram02z/tree-sitter-fish",
+  "https://github.com/stefanvanburen/tree-sitter-go",
+  "https://github.com/tree-sitter-grammars/tree-sitter-diff",
+  "https://github.com/tree-sitter-grammars/tree-sitter-gitattributes",
+  "https://github.com/tree-sitter-grammars/tree-sitter-hcl",
+  "https://github.com/uzaaft/libghostty-rs",
+  "https://github.com/wotjr1649/tree-sitter-javascript",
+]

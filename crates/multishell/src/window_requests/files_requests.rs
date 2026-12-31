@@ -1,0 +1,114 @@
+//! The helper's requests of the Files panel: its rows, filter and folders,
+//! and its search.
+
+use gpui::App;
+use multishell_daemon::control::{ControlRefusal, ControlReply, control_id};
+use multishell_git::TextSearchQuery;
+
+use super::files_listing::{ListedPage, files_listing, search_listing};
+use super::json_reply;
+use super::lookups::in_main_window;
+use super::main_window_state::require_readable_main_window;
+use super::pending_answer::PendingAnswer;
+use crate::files_panel::{FilesPanel, PanelPage, SearchFailure, saved_page};
+use crate::workspace::worktree_in_view;
+use crate::workspace_state::saved_workspace;
+
+/// The page the helper reads rows from: refused with the window off screen, then
+/// with no worktree in view, then where the panel is shut or lists no files.
+fn listed_page(cx: &mut App) -> Result<PanelPage, ControlRefusal> {
+    require_readable_main_window(cx)?;
+    if worktree_in_view(cx).is_none() {
+        return Err(ControlRefusal::NothingInView {});
+    }
+    let workspace = saved_workspace(cx).ok_or(ControlRefusal::NothingInView {})?;
+    let page = saved_page(cx);
+    if !workspace.shows_files_panel || !page.lists_files() {
+        return Err(ControlRefusal::FilesPanelListsNoFiles {});
+    }
+    Ok(page)
+}
+
+/// Runs `act` on the panel, then answers with its rows.
+fn with_listing(
+    cx: &mut App,
+    act: impl FnOnce(
+        &mut FilesPanel,
+        PanelPage,
+        &mut gpui::Context<FilesPanel>,
+    ) -> Result<(), ControlRefusal>,
+) -> Result<ControlReply, ControlRefusal> {
+    let page = listed_page(cx)?;
+    let scope = saved_workspace(cx)
+        .map(|it| it.change_scope)
+        .unwrap_or_default();
+    in_main_window(cx, |workspace, _, cx| {
+        workspace.files_panel().clone().update(cx, |panel, cx| {
+            act(panel, page, cx)?;
+            let rows = panel.rows(page, cx);
+            let worktree = panel
+                .worktree()
+                .map_or_else(|| "".into(), control_id::worktree);
+            let listed = ListedPage {
+                worktree,
+                page,
+                scope,
+                filter: panel.filter(),
+                is_reading: panel.is_reading(page, cx),
+                shown_file: panel.shown_file(),
+            };
+            Ok(json_reply(&files_listing(listed, &rows)))
+        })
+    })?
+}
+
+pub(super) fn list_files(cx: &mut App) -> Result<ControlReply, ControlRefusal> {
+    with_listing(cx, |_, _, _| Ok(()))
+}
+
+/// As typed into the panel's field; empty clears it.
+pub(super) fn filter_files(text: &str, cx: &mut App) -> Result<ControlReply, ControlRefusal> {
+    with_listing(cx, |panel, _, cx| {
+        panel.set_filter(text, cx);
+        Ok(())
+    })
+}
+
+/// The folder's chevron, where it is not already that way.
+pub(super) fn set_folder_expanded(
+    path: &str,
+    expanded: bool,
+    cx: &mut App,
+) -> Result<ControlReply, ControlRefusal> {
+    with_listing(cx, |panel, _, cx| {
+        match panel.set_folder_expanded(path, expanded, cx) {
+            true => Ok(()),
+            false => Err(ControlRefusal::NoFilesFolder {
+                path: path.to_owned(),
+            }),
+        }
+    })
+}
+
+/// The query set and searched afresh, answered once git has; the panel may
+/// be shut, as only git runs.
+pub(super) fn search_files(query: TextSearchQuery, pending: PendingAnswer, cx: &mut App) {
+    let waiting = in_main_window(cx, |workspace, _, cx| {
+        workspace
+            .files_panel()
+            .update(cx, |panel, cx| panel.search_now(query.clone(), cx))
+    });
+    pending.answer_with(cx, async move |_| {
+        let (worktree, waiting) = waiting?.ok_or(ControlRefusal::NothingInView {})?;
+        match waiting.await {
+            Err(_) => Err(ControlRefusal::SearchCancelled {}),
+            Ok(answer) if answer.failure == Some(SearchFailure::NoGit) => {
+                Err(ControlRefusal::GitNotFound {})
+            }
+            Ok(answer) => {
+                let worktree = control_id::worktree(&worktree);
+                Ok(json_reply(&search_listing(worktree, &query, &answer)))
+            }
+        }
+    });
+}
